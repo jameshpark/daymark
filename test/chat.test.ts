@@ -28,12 +28,15 @@ async function demo() {
   return { store, send, world, holder };
 }
 
-test('the tour: fill, call-out, swap, undo and a rule change', async () => {
+test('the tour: fill, use the fix, call-out, swap, undo and a rule change', async () => {
   const { send, world, holder } = await demo();
 
   const fill = send('Fill all open shifts');
   assert.equal(fill.ok, true);
-  assert.equal(fill.reply, 'Filled 2 of 3 open shifts, Dec 14 – 20.');
+  assert.equal(
+    fill.reply,
+    'Filled 2 of 3 open shifts, Dec 14 – 20. One fix: move Owen from Sun Dec 20 night to day, and Nina covers the night (8/24h, prefers nights).',
+  );
   assert.deepEqual(fill.messages.at(-1)?.details.gaps, [
     {
       date: '2026-12-20',
@@ -48,6 +51,15 @@ test('the tour: fill, call-out, swap, undo and a rule change', async () => {
     openPosts(world(), weekDates(MON)).map((p) => `${p.date} ${p.shift} ${p.role}`),
     ['2026-12-20 day RN'],
   );
+
+  const suggestion = fill.messages.at(-1)?.details.suggestion;
+  assert.deepEqual(suggestion, {
+    label: 'Use this fix',
+    message: 'Move Owen Brooks to Sun Dec 20 day and have Nina Shah cover the night',
+  });
+  const fix = send(suggestion.message);
+  assert.equal(fix.reply, 'Moved Owen to Sun Dec 20 day; Nina covers night.');
+  assert.deepEqual(openPosts(world(), weekDates(MON)), []);
 
   const callout = send('Maria called out sick Saturday');
   assert.equal(callout.reply, 'Maria Garcia out sick Sat Dec 19.');

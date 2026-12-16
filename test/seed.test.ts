@@ -5,7 +5,8 @@ import type { Staff, World } from '../src/domain/model';
 import { Bookings, findBlocker } from '../src/scheduler/constraints';
 import { openPosts } from '../src/scheduler/coverage';
 import { fill } from '../src/scheduler/fill';
-import { planCallout, planSwap } from '../src/scheduler/plans';
+import { afterEdit, planAssign, planCallout, planSwap } from '../src/scheduler/plans';
+import { findRepair } from '../src/scheduler/repair';
 import { Store } from '../src/server/db';
 import { loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
@@ -55,10 +56,22 @@ for (const monday of [MON, '2026-12-28']) {
     assert.deepEqual(fill(world, openPosts(world, next)).gaps, [], 'next week fills completely');
   });
 
-  test(`${monday}: the first fill covers two and leaves Sunday day RN, explained`, async () => {
+  test(`${monday}: the first fill covers two and leaves Sunday day RN, which one move closes`, async () => {
     const world = await seeded(monday);
     const { added, gaps } = fill(world, openPosts(world, weekDates(monday)));
     assert.equal(added.length, 2);
+    const after = afterEdit(world, { add: added, remove: [], absences: [], rules: [] });
+    const gap = gaps[0]?.post;
+    assert.ok(gap);
+    const repair = findRepair(after, gap);
+    assert.deepEqual(
+      [repair?.mover.name, repair?.move.shift, repair?.backfill.staff.name],
+      ['Owen Brooks', 'night', 'Nina Shah'],
+    );
+    const owen = who(after, 'Owen');
+    const fix = planAssign(after, owen, { date: sun, shift: 'day', role: null }, who(after, 'Nina'));
+    assert.ok(fix.ok);
+    assert.deepEqual(openPosts(afterEdit(after, fix.edit), weekDates(monday)), []);
     assert.deepEqual(
       gaps.map((g) => [describe(g.post), g.reason]),
       [

@@ -32,6 +32,7 @@ import { Bookings, describeBlocker, findBlocker } from '../scheduler/constraints
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
+  afterEdit,
   planAssign,
   planCallout,
   planCoverage,
@@ -41,6 +42,7 @@ import {
   type Plan,
 } from '../scheduler/plans';
 import { describeCandidate, rank } from '../scheduler/rank';
+import { describeRepair, findRepair, noRepair, repairCommand } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
 import type { Outcome } from './turn';
 
@@ -116,15 +118,32 @@ function span(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
 
 const reply = (text: string, ok = true): Outcome => ({ kind: 'reply', ok, text });
 
-/** A plan becomes a write whose reply is the server's own summary, or a refusal. */
-function fromPlan(plan: Plan): Outcome {
+/**
+ * A plan becomes a write whose reply is the server's own summary, or a refusal.
+ * When it leaves a post nobody can take, the reply offers one same-day move that closes it.
+ */
+function fromPlan(world: World, plan: Plan): Outcome {
   if (!plan.ok) return reply(plan.reason, false);
+  const text = [`${plan.summary}.`, ...plan.notes];
+  const [gap] = plan.gaps;
+  const after = gap && afterEdit(world, plan.edit);
+  const repair = after && findRepair(after, gap.post);
+  if (repair) {
+    text.push(
+      `One fix${plan.gaps.length > 1 ? ` for ${describePost(gap.post)}` : ''}: ${describeRepair(repair)}.`,
+    );
+  } else if (after && plan.gaps.length === 1) {
+    text.push(noRepair(after, gap.post));
+  }
   return {
     kind: 'write',
     summary: plan.summary,
     edit: plan.edit,
-    text: [`${plan.summary}.`, ...plan.notes].join(' '),
-    details: { gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })) },
+    text: text.join(' '),
+    details: {
+      gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })),
+      ...(repair && { suggestion: { label: 'Use this fix', message: repairCommand(repair) } }),
+    },
   };
 }
 
@@ -191,7 +210,7 @@ export const OPERATIONS = {
         })),
       );
       const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.from) : null;
-      return fromPlan(planCoverage(world, targets, { from: ctx.from, fillDates }));
+      return fromPlan(world, planCoverage(world, targets, { from: ctx.from, fillDates }));
     },
   }),
 
@@ -209,7 +228,10 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       const dates = input.start ? span(input.start, input.end) : weekDates(ctx.week);
       editable(ctx, dates);
-      return fromPlan(planFill(world, dates, { shift: input.shift ?? null, role: input.role ?? null }));
+      return fromPlan(
+        world,
+        planFill(world, dates, { shift: input.shift ?? null, role: input.role ?? null }),
+      );
     },
   }),
 
@@ -227,6 +249,7 @@ export const OPERATIONS = {
       const dates = span(input.start, input.end);
       editable(ctx, dates);
       return fromPlan(
+        world,
         planCallout(world, person(world, input.staff), input.start, dates.at(-1) ?? input.start, input.kind),
       );
     },
@@ -238,7 +261,10 @@ export const OPERATIONS = {
     input: z.object({ first: name, second: name, date }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
-      return fromPlan(planSwap(world, person(world, input.first), person(world, input.second), input.date));
+      return fromPlan(
+        world,
+        planSwap(world, person(world, input.first), person(world, input.second), input.date),
+      );
     },
   }),
 
@@ -250,7 +276,7 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       const replacement = input.replacement ? person(world, input.replacement) : null;
-      return fromPlan(planReplace(world, person(world, input.staff), input.date, replacement));
+      return fromPlan(world, planReplace(world, person(world, input.staff), input.date, replacement));
     },
   }),
 
@@ -269,7 +295,7 @@ export const OPERATIONS = {
       editable(ctx, [input.date]);
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
-      return fromPlan(planAssign(world, person(world, input.staff), target, backfill));
+      return fromPlan(world, planAssign(world, person(world, input.staff), target, backfill));
     },
   }),
 

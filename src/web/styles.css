@@ -807,7 +807,9 @@ article small,
 .options b {
   font-weight: 650;
 }
-.options button {
+.options button,
+.fix button,
+.suggestion {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -819,8 +821,25 @@ article small,
   font-weight: 600;
   color: var(--pine);
 }
-.options button:hover {
+.options button:hover,
+.fix button:hover,
+.suggestion:hover {
   background: #f0f8f4;
+}
+.suggestion {
+  margin: -4px 0 14px 24px;
+  padding: 5px 10px;
+  background: white;
+}
+.fix {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid #f1d9c8;
+  border-radius: 8px;
+  background: #fff8f2;
+}
+.fix p {
+  color: #6b4a33;
 }
 details {
   margin-top: 16px;

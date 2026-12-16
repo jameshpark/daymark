@@ -83,6 +83,16 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
               ))}
             </ol>
           )}
+          {view.fix && (
+            <div className="fix">
+              <p>{view.fix.text}</p>
+              {view.fix.message && (
+                <button type="button" onClick={() => view.fix?.message && onDraft(view.fix.message)}>
+                  <MessageSquarePlus size={14} /> Use this fix
+                </button>
+              )}
+            </div>
+          )}
           {view.blocked.length > 0 && (
             <details open={view.options.length === 0}>
               <summary>Ruled out ({view.blocked.length})</summary>

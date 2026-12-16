@@ -123,6 +123,7 @@ export function App() {
           draft={draft}
           composer={composer}
           onDraft={setDraft}
+          onSuggest={draftCommand}
           onSend={(text) => void send(text)}
         />
       </main>

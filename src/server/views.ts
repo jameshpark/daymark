@@ -2,8 +2,9 @@ import type { CellView, InspectView, ScheduleView } from '../domain/api';
 import { addDays, weekDates, weekStartOf } from '../domain/dates';
 import { SHIFT_HOURS, samePost, type IsoDate, type Post, type World } from '../domain/model';
 import { Bookings, describeBlocker } from '../scheduler/constraints';
-import { coverageOn } from '../scheduler/coverage';
+import { coverageOn, openPosts } from '../scheduler/coverage';
 import { describeCandidate, rank } from '../scheduler/rank';
+import { describeRepair, findRepair, noRepair, repairCommand } from '../scheduler/repair';
 import type { Store } from './db';
 import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
@@ -59,9 +60,18 @@ export function inspectView(world: World, post: Post): InspectView {
   const holders = new Set(world.assignments.filter((a) => samePost(a, post)).map((a) => a.staffId));
   const others = world.staff.filter((s) => !holders.has(s.id));
   const { eligible, blocked } = rank(new Bookings(world), others, post);
+  const open = openPosts(world, [post.date]).some((p) => samePost(p, post));
   return {
     post,
     options: eligible.map((c) => ({ name: c.staff.name, note: describeCandidate(c) })),
     blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, post, b.blocker) })),
+    fix: open && eligible.length === 0 ? fixFor(world, post) : null,
   };
+}
+
+function fixFor(world: World, post: Post): InspectView['fix'] {
+  const repair = findRepair(world, post);
+  return repair
+    ? { text: `One fix: ${describeRepair(repair)}.`, message: repairCommand(repair) }
+    : { text: noRepair(world, post), message: null };
 }

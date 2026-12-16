@@ -43,11 +43,30 @@ function bookingOn(world: World, staff: Staff, date: IsoDate): Assignment | unde
   return world.assignments.find((a) => a.staffId === staff.id && a.date === date);
 }
 
+const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.weekday} ${r.shift} ${r.role}`;
+
+/** The schedule as it will be once `edit` commits. New rows get placeholder ids; planning never reads them. */
+export function afterEdit(world: World, edit: Edit): World {
+  const removed = new Set(edit.remove.map((a) => a.id));
+  const changed = new Set(edit.rules.map(ruleKey));
+  return {
+    staff: world.staff,
+    rules: [
+      ...world.rules.filter((r) => !changed.has(ruleKey(r))),
+      ...edit.rules.map((c) => ({ weekday: c.weekday, shift: c.shift, role: c.role, ...c.after })),
+    ],
+    absences: [...world.absences, ...edit.absences.map((a, i) => ({ ...a, id: -1 - i }))],
+    assignments: [
+      ...world.assignments.filter((a) => !removed.has(a.id)),
+      ...edit.add.map((a, i) => ({ ...a, id: -1 - i })),
+    ],
+  };
+}
+
 function without(world: World, removed: readonly Assignment[]): World {
   return { ...world, assignments: world.assignments.filter((a) => !removed.includes(a)) };
 }
 
-/** "Sat Dec 19 day CNA · memory care" */
 /** Records the absence even when the person has no shift, then backfills only the shifts they held. */
 export function planCallout(
   world: World,
@@ -220,8 +239,6 @@ export interface RuleTarget {
   total: number;
 }
 
-const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.weekday} ${r.shift} ${r.role}`;
-
 /** Groups rule lines that differ only by weekday: "Weekends day CNA 2 → 3; every day night RN 1 → 2". */
 function describeByDays<T extends { weekday: Weekday }>(
   items: readonly T[],
@@ -276,13 +293,7 @@ export function planCoverage(
   if (rules.length === 0) return refuse(`Nothing to change. ${already ?? ''}`);
 
   const changed = new Set(rules.map(ruleKey));
-  const after: World = {
-    ...world,
-    rules: [
-      ...world.rules.filter((r) => !changed.has(ruleKey(r))),
-      ...rules.map((c) => ({ weekday: c.weekday, shift: c.shift, role: c.role, ...c.after })),
-    ],
-  };
+  const after = afterEdit(world, edit({ rules }));
   const touches = (p: { date: IsoDate; shift: Shift; role: Role }) =>
     changed.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
 
@@ -299,10 +310,10 @@ export function planCoverage(
 
   const openings = options.fillDates ? openPosts(after, options.fillDates).filter(touches) : [];
   const { added, gaps } = fill(after, openings);
-  return done(
-    { rules, add: added },
-    describeByDays(rules, (c) => `${c.shift} ${ROLE_LABEL[c.role]} ${c.before.total} → ${c.after.total}`),
-    gaps,
-    notes,
+  const summary = describeByDays(
+    rules,
+    (c) => `${c.shift} ${ROLE_LABEL[c.role]} ${c.before.total} → ${c.after.total}`,
   );
+  const filled = openings.length ? `; filled ${added.length} of ${plural(openings.length, 'opening')}` : '';
+  return done({ rules, add: added }, `${summary}${filled}`, gaps, notes);
 }

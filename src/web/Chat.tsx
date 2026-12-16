@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   ListPlus,
+  PencilLine,
   Sparkles,
   Undo2,
   UserRoundMinus,
@@ -29,10 +30,22 @@ interface Props {
   draft: string;
   composer: RefObject<HTMLTextAreaElement | null>;
   onDraft: (text: string) => void;
+  /** Puts a suggested command in the composer for the manager to check and send. */
+  onSuggest: (text: string) => void;
   onSend: (text: string) => void;
 }
 
-export function Chat({ schedule, mode, messages, pending, draft, composer, onDraft, onSend }: Props) {
+export function Chat({
+  schedule,
+  mode,
+  messages,
+  pending,
+  draft,
+  composer,
+  onDraft,
+  onSuggest,
+  onSend,
+}: Props) {
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => {
     history.current?.scrollTo({ top: history.current.scrollHeight });
@@ -41,7 +54,6 @@ export function Chat({ schedule, mode, messages, pending, draft, composer, onDra
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const when =
     schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
-  const undo = schedule.undo && (() => onSend('Undo'));
 
   return (
     <aside>
@@ -92,20 +104,13 @@ export function Chat({ schedule, mode, messages, pending, draft, composer, onDra
               {m.text}
             </div>
           ) : (
-            <div key={m.id}>
-              <div className="reply">
-                <Sparkles size={16} />
-                <p>{m.text}</p>
-              </div>
-              {(m.change || (m.details.gaps?.length ?? 0) > 0) && (
-                <ChangeCard
-                  change={m.change}
-                  gaps={m.details.gaps ?? []}
-                  staff={schedule.staff}
-                  onUndo={m.change && m.change.id === schedule.undo?.id ? undo : null}
-                />
-              )}
-            </div>
+            <Reply
+              key={m.id}
+              message={m}
+              schedule={schedule}
+              onSuggest={onSuggest}
+              onUndo={() => onSend('Undo')}
+            />
           ),
         )}
         {pending && (
@@ -153,6 +158,38 @@ export function Chat({ schedule, mode, messages, pending, draft, composer, onDra
         <small>One change per message · Enter to send</small>
       </form>
     </aside>
+  );
+}
+
+interface ReplyProps {
+  message: MessageView;
+  schedule: ScheduleView;
+  onSuggest: (text: string) => void;
+  onUndo: () => void;
+}
+
+function Reply({ message: { text, change, details }, schedule, onSuggest, onUndo }: ReplyProps) {
+  const { gaps = [], suggestion } = details;
+  return (
+    <div>
+      <div className="reply">
+        <Sparkles size={16} />
+        <p>{text}</p>
+      </div>
+      {(change || gaps.length > 0) && (
+        <ChangeCard
+          change={change}
+          gaps={gaps}
+          staff={schedule.staff}
+          onUndo={change && change.id === schedule.undo?.id ? onUndo : null}
+        />
+      )}
+      {suggestion && (
+        <button type="button" className="suggestion" onClick={() => onSuggest(suggestion.message)}>
+          <PencilLine size={14} /> {suggestion.label}
+        </button>
+      )}
+    </div>
   );
 }
 
