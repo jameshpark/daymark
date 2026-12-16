@@ -56,3 +56,25 @@ export function formatWeek(weekStart: IsoDate): string {
   const sameMonth = start.getUTCMonth() === end.getUTCMonth();
   return `${from} – ${sameMonth ? '' : `${MONTHS[end.getUTCMonth()]} `}${end.getUTCDate()}`;
 }
+
+/** A run of dates as a manager would say it: "Sat Dec 19", "Dec 14 – 20" or "Thu Dec 17 – Sun Dec 20". */
+export function formatDates(dates: readonly IsoDate[]): string {
+  const first = dates[0];
+  const last = dates.at(-1);
+  if (!first || !last) return '';
+  if (first === last) return formatDay(first);
+  if (dates.length === 7 && weekdayOf(first) === 1) return formatWeek(first);
+  return `${formatDay(first)} – ${formatDay(last)}`;
+}
+
+/** "every day", "weekdays", "weekends" or "Tue, Thu". */
+export function formatWeekdays(weekdays: readonly Weekday[]): string {
+  const key = [...new Set(weekdays)].sort().join('');
+  if (key === '1234567') return 'every day';
+  if (key === '12345') return 'weekdays';
+  if (key === '67') return 'weekends';
+  return [...new Set(weekdays)]
+    .sort()
+    .map((d) => WEEKDAY_NAMES[d - 1]?.slice(0, 3))
+    .join(', ');
+}

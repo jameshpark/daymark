@@ -1,6 +1,8 @@
-import { formatDay, formatShift } from '../domain/dates';
+import { dayName, formatDates, formatDay, formatShift, formatWeekdays, weekdayOf } from '../domain/dates';
+import { plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
+  ROLE_LABEL,
   firstName,
   postLabel,
   postOf,
@@ -10,19 +12,34 @@ import {
   type IsoDate,
   type Post,
   type Role,
+  type RuleChange,
   type Shift,
   type Staff,
+  type Weekday,
   type World,
 } from '../domain/model';
 import { Bookings, describeBlocker, findBlocker } from './constraints';
-import { comparePosts, openPosts } from './coverage';
+import { comparePosts, coverageOn, openPosts } from './coverage';
 import { fill, type Gap } from './fill';
 import { pickReason, rank } from './rank';
 
-export type Plan = { ok: true; edit: Edit; summary: string; gaps: Gap[] } | { ok: false; reason: string };
+/**
+ * A change worked out against the current schedule, not yet written. `summary`
+ * names it (it's what Undo says), `gaps` are posts it couldn't fill and `notes`
+ * are anything else the manager should know.
+ */
+export type Plan =
+  { ok: true; edit: Edit; summary: string; gaps: Gap[]; notes: string[] } | { ok: false; reason: string };
 
 const refuse = (reason: string): Plan => ({ ok: false, reason });
 const edit = (parts: Partial<Edit>): Edit => ({ add: [], remove: [], absences: [], rules: [], ...parts });
+const done = (parts: Partial<Edit>, summary: string, gaps: Gap[] = [], notes: string[] = []): Plan => ({
+  ok: true,
+  edit: edit(parts),
+  summary,
+  gaps,
+  notes,
+});
 
 function bookingOn(world: World, staff: Staff, date: IsoDate): Assignment | undefined {
   return world.assignments.find((a) => a.staffId === staff.id && a.date === date);
@@ -53,12 +70,15 @@ export function planCallout(
   const held = world.assignments.filter((a) => a.staffId === staff.id && start <= a.date && a.date <= end);
   const after = { ...without(world, held), absences: [...world.absences, { ...absence, id: 0 }] };
   const { added, gaps } = fill(after, held.map(postOf));
-  return {
-    ok: true,
-    edit: edit({ absences: [absence], remove: held, add: added }),
-    summary: `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`,
+  const notes = held.length
+    ? []
+    : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
+  return done(
+    { absences: [absence], remove: held, add: added },
+    `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`,
     gaps,
-  };
+    notes,
+  );
 }
 
 /** Trades two people's shifts on one date. Both destinations are checked with both original shifts released. */
@@ -86,18 +106,16 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
     const blocker = findBlocker(bookings, person, post);
     if (blocker) return refuse(`Can't swap: ${describeBlocker(person, post, blocker)}.`);
   }
-  return {
-    ok: true,
-    edit: edit({
+  return done(
+    {
       remove: [aShift, bShift],
       add: [
         { ...postOf(bShift), staffId: a.id, reason: `Swapped with ${firstName(b)} by request` },
         { ...postOf(aShift), staffId: b.id, reason: `Swapped with ${firstName(a)} by request` },
       ],
-    }),
-    summary: `Swapped ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
-    gaps: [],
-  };
+    },
+    `Swapped ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
+  );
 }
 
 /** Hands someone's shift to a named person or the best eligible one. No absence is recorded. */
@@ -119,12 +137,10 @@ export function planReplace(world: World, staff: Staff, date: IsoDate, replaceme
   if (!taker)
     return refuse(`Nobody else can take ${firstName(staff)}'s ${describePost(post)}, so they stay on.`);
   const reason = replacement ? `Took over from ${firstName(staff)} by request` : pickReason(eligible);
-  return {
-    ok: true,
-    edit: edit({ remove: [current], add: [{ ...post, staffId: taker.id, reason }] }),
-    summary: `${firstName(taker)} took ${firstName(staff)}'s ${formatShift(date, post.shift)}`,
-    gaps: [],
-  };
+  return done(
+    { remove: [current], add: [{ ...post, staffId: taker.id, reason }] },
+    `${firstName(taker)} took ${firstName(staff)}'s ${formatShift(date, post.shift)}`,
+  );
 }
 
 /**
@@ -159,14 +175,7 @@ export function planAssign(
     staffId: staff.id,
     reason: current ? 'Moved here by request' : 'Assigned by request',
   };
-  if (!current) {
-    return {
-      ok: true,
-      edit: edit({ add: [placed] }),
-      summary: `${firstName(staff)} on ${describePost(post)}`,
-      gaps: [],
-    };
-  }
+  if (!current) return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
 
   bookings.book(placed);
   const freed = postOf(current);
@@ -183,10 +192,123 @@ export function planAssign(
     return refuse(`Nobody can cover ${firstName(staff)}'s ${describePost(freed)}, so I left them there.`);
   }
   const reason = backfill ? `Covering for ${firstName(staff)} by request` : pickReason(eligible);
-  return {
-    ok: true,
-    edit: edit({ remove: [current], add: [placed, { ...freed, staffId: taker.id, reason }] }),
-    summary: `Moved ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
-    gaps: [],
+  return done(
+    { remove: [current], add: [placed, { ...freed, staffId: taker.id, reason }] },
+    `Moved ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
+  );
+}
+
+/** Fills the open posts on `dates`, optionally just one shift or role. */
+export function planFill(
+  world: World,
+  dates: readonly IsoDate[],
+  only: { shift: Shift | null; role: Role | null },
+): Plan {
+  const posts = openPosts(world, dates).filter(
+    (p) => (!only.shift || p.shift === only.shift) && (!only.role || p.role === only.role),
+  );
+  const what = [only.shift, only.role && ROLE_LABEL[only.role], 'shift'].filter(Boolean).join(' ');
+  const when = formatDates(dates);
+  if (posts.length === 0) return refuse(`No open ${what}s ${when}.`);
+  const { added, gaps } = fill(world, posts);
+  return done(
+    { add: added },
+    `Filled ${added.length} of ${plural(posts.length, `open ${what}`)}, ${when}`,
+    gaps,
+  );
+}
+
+/** A new total for one role on one weekday shift. */
+export interface RuleTarget {
+  weekday: Weekday;
+  shift: Shift;
+  role: Role;
+  total: number;
+}
+
+const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.weekday} ${r.shift} ${r.role}`;
+
+/** Groups rule lines that differ only by weekday: "Weekends day CNA 2 → 3; every day night RN 1 → 2". */
+function describeByDays<T extends { weekday: Weekday }>(
+  items: readonly T[],
+  line: (item: T) => string,
+): string {
+  const groups = new Map<string, Weekday[]>();
+  for (const item of items) groups.set(line(item), [...(groups.get(line(item)) ?? []), item.weekday]);
+  const text = [...groups].map(([what, days]) => `${formatWeekdays(days)} ${what}`).join('; ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Sets totals. A total nobody could ever meet is refused with the math. Lowering
+ * one never takes anyone off: the notes say who is over and how to release them.
+ * With `fillDates`, the new openings on those dates are filled in the same change.
+ */
+export function planCoverage(
+  world: World,
+  targets: readonly RuleTarget[],
+  options: { from: IsoDate; fillDates: readonly IsoDate[] | null },
+): Plan {
+  for (const t of targets) {
+    const holders = world.staff.filter((s) => s.roles.includes(t.role)).length;
+    if (t.total > holders) {
+      const who = holders === 1 ? '1 person works' : `${holders} people work`;
+      return refuse(
+        `Only ${who} as ${ROLE_LABEL[t.role]}, so ${t.total} can never be met. Pick up to ${holders}.`,
+      );
+    }
+  }
+
+  const rules: RuleChange[] = [];
+  const unchanged: RuleTarget[] = [];
+  for (const t of new Map(targets.map((t) => [ruleKey(t), t])).values()) {
+    const rule = world.rules.find((r) => ruleKey(r) === ruleKey(t)) ?? { total: 0, skill: null, skilled: 0 };
+    if (rule.total === t.total) {
+      unchanged.push(t);
+      continue;
+    }
+    const skilled = Math.min(rule.skilled, t.total);
+    rules.push({
+      weekday: t.weekday,
+      shift: t.shift,
+      role: t.role,
+      before: { total: rule.total, skill: rule.skill, skilled: rule.skilled },
+      after: { total: t.total, skill: skilled ? rule.skill : null, skilled },
+    });
+  }
+  const already = unchanged.length
+    ? `${describeByDays(unchanged, (t) => `${t.shift} ${ROLE_LABEL[t.role]} already ${t.total}`)}.`
+    : null;
+  if (rules.length === 0) return refuse(`Nothing to change. ${already ?? ''}`);
+
+  const changed = new Set(rules.map(ruleKey));
+  const after: World = {
+    ...world,
+    rules: [
+      ...world.rules.filter((r) => !changed.has(ruleKey(r))),
+      ...rules.map((c) => ({ weekday: c.weekday, shift: c.shift, role: c.role, ...c.after })),
+    ],
   };
+  const touches = (p: { date: IsoDate; shift: Shift; role: Role }) =>
+    changed.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
+
+  const booked = [...new Set(world.assignments.map((a) => a.date))].filter((d) => d >= options.from).sort();
+  const over = booked.flatMap((date) => coverageOn(after, date).filter((c) => c.over > 0 && touches(c)));
+  const notes = over.slice(0, 3).map((c) => {
+    const last = world.staff.find((s) => s.id === c.assigned.at(-1)?.staffId);
+    const release = last ? ` Say "take ${firstName(last)} off ${dayName(c.date)}" to release someone.` : '';
+    return `${formatShift(c.date, c.shift)}: ${plural(c.assigned.length, ROLE_LABEL[c.role])} booked, ${c.over} over the rule.${release}`;
+  });
+  if (over.length > 3)
+    notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
+  if (already) notes.unshift(already);
+
+  const openings = options.fillDates ? openPosts(after, options.fillDates).filter(touches) : [];
+  const { added, gaps } = fill(after, openings);
+  return done(
+    { rules, add: added },
+    describeByDays(rules, (c) => `${c.shift} ${ROLE_LABEL[c.role]} ${c.before.total} → ${c.after.total}`),
+    gaps,
+    notes,
+  );
 }
