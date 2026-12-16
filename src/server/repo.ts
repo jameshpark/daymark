@@ -1,0 +1,153 @@
+import { z } from 'zod';
+import {
+  absenceKindSchema,
+  employmentSchema,
+  isoDateSchema,
+  roleSchema,
+  shiftSchema,
+  skillSchema,
+  weekdaySchema,
+  type Absence,
+  type AbsenceDraft,
+  type Assignment,
+  type AssignmentDraft,
+  type CoverageRule,
+  type Staff,
+  type World,
+} from '../domain/model';
+import type { Store } from './db';
+
+// Rows in and out. Every row is parsed on the way out, so the rest of the app gets real domain types.
+
+const staffRow = z.object({
+  id: z.string(),
+  name: z.string(),
+  employment: employmentSchema,
+  max_hours: z.number().int(),
+  preferred_shift: shiftSchema.nullable(),
+});
+const roleRow = z.object({ staff_id: z.string(), role: roleSchema });
+const skillRow = z.object({ staff_id: z.string(), skill: skillSchema });
+const availabilityRow = z.object({ staff_id: z.string(), weekday: weekdaySchema, shift: shiftSchema });
+const absenceRow = z.object({
+  id: z.number().int(),
+  staff_id: z.string(),
+  start_date: isoDateSchema,
+  end_date: isoDateSchema,
+  kind: absenceKindSchema,
+});
+const ruleRow = z.object({
+  weekday: weekdaySchema,
+  shift: shiftSchema,
+  role: roleSchema,
+  total: z.number().int(),
+  skill: skillSchema.nullable(),
+  skilled: z.number().int(),
+});
+const assignmentRow = z.object({
+  id: z.number().int(),
+  date: isoDateSchema,
+  shift: shiftSchema,
+  role: roleSchema,
+  skill: skillSchema.nullable(),
+  staff_id: z.string(),
+  reason: z.string(),
+});
+
+function listStaff(store: Store): Staff[] {
+  const roles = store.all(
+    'SELECT staff_id, role FROM staff_role ORDER BY is_primary DESC, role',
+    null,
+    roleRow,
+  );
+  const skills = store.all('SELECT staff_id, skill FROM staff_skill ORDER BY skill', null, skillRow);
+  const windows = store.all('SELECT * FROM availability ORDER BY weekday, shift', null, availabilityRow);
+  return store.all('SELECT * FROM staff ORDER BY name', null, staffRow).map((s) => ({
+    id: s.id,
+    name: s.name,
+    employment: s.employment,
+    maxHours: s.max_hours,
+    preferredShift: s.preferred_shift,
+    roles: roles.filter((r) => r.staff_id === s.id).map((r) => r.role),
+    skills: skills.filter((k) => k.staff_id === s.id).map((k) => k.skill),
+    availability: windows
+      .filter((w) => w.staff_id === s.id)
+      .map(({ weekday, shift }) => ({ weekday, shift })),
+  }));
+}
+
+/** Loads every row. A few hundred at this size, so each turn plans against the whole picture. */
+export function loadWorld(store: Store): World {
+  return {
+    staff: listStaff(store),
+    rules: store.all('SELECT * FROM coverage_rule ORDER BY weekday, shift, role', null, ruleRow),
+    absences: store
+      .all('SELECT * FROM absence ORDER BY start_date, id', null, absenceRow)
+      .map((a) => ({ id: a.id, staffId: a.staff_id, start: a.start_date, end: a.end_date, kind: a.kind })),
+    assignments: store
+      .all('SELECT * FROM assignment ORDER BY date, id', null, assignmentRow)
+      .map(({ staff_id, ...a }) => ({ ...a, staffId: staff_id })),
+  };
+}
+
+export function insertStaff(store: Store, staff: Staff): void {
+  store.run('INSERT INTO staff VALUES (?, ?, ?, ?, ?)', [
+    staff.id,
+    staff.name,
+    staff.employment,
+    staff.maxHours,
+    staff.preferredShift,
+  ]);
+  staff.roles.forEach((role, i) =>
+    store.run('INSERT INTO staff_role VALUES (?, ?, ?)', [staff.id, role, i === 0 ? 1 : 0]),
+  );
+  for (const skill of staff.skills) store.run('INSERT INTO staff_skill VALUES (?, ?)', [staff.id, skill]);
+  for (const w of staff.availability) {
+    store.run('INSERT INTO availability VALUES (?, ?, ?)', [staff.id, w.weekday, w.shift]);
+  }
+}
+
+export function saveRule(store: Store, r: CoverageRule): void {
+  store.run('INSERT OR REPLACE INTO coverage_rule VALUES (?, ?, ?, ?, ?, ?)', [
+    r.weekday,
+    r.shift,
+    r.role,
+    r.total,
+    r.skill,
+    r.skilled,
+  ]);
+}
+
+/** Inserts an absence, or restores a deleted one under its old id. */
+export function insertAbsence(store: Store, a: AbsenceDraft & { id?: number }): Absence {
+  const id = store.run('INSERT INTO absence VALUES (?, ?, ?, ?, ?)', [
+    a.id ?? null,
+    a.staffId,
+    a.start,
+    a.end,
+    a.kind,
+  ]);
+  return { ...a, id };
+}
+
+export function deleteAbsence(store: Store, id: number): void {
+  store.run('DELETE FROM absence WHERE id = ?', [id]);
+}
+
+/** Inserts an assignment, or restores a deleted one under its old id. */
+export function insertAssignment(store: Store, a: AssignmentDraft & { id?: number }): Assignment {
+  const id = store.run('INSERT INTO assignment VALUES (?, ?, ?, ?, ?, ?, ?)', [
+    a.id ?? null,
+    a.date,
+    a.shift,
+    a.role,
+    a.skill,
+    a.staffId,
+    a.reason,
+  ]);
+  return { ...a, id };
+}
+
+export function deleteAssignment(store: Store, id: number): void {
+  store.run('DELETE FROM assignment WHERE id = ?', [id]);
+}
