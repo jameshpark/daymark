@@ -1,0 +1,11 @@
+# Format only what the project ships.
+/*
+!/src/
+!/test/
+!/scripts/
+!/docs/
+!/*.md
+!/*.json
+!/*.js
+/package-lock.json
+/docs/*.png
