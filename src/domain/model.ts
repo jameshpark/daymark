@@ -127,3 +127,21 @@ export function samePost(a: Post, b: Post): boolean {
 export function postOf(a: Post): Post {
   return { date: a.date, shift: a.shift, role: a.role, skill: a.skill };
 }
+
+export type RuleCounts = Pick<CoverageRule, 'total' | 'skill' | 'skilled'>;
+
+export interface RuleChange {
+  weekday: Weekday;
+  shift: Shift;
+  role: Role;
+  before: RuleCounts;
+  after: RuleCounts;
+}
+
+/** What a plan wants to write. The store applies it in one transaction. */
+export interface Edit {
+  add: AssignmentDraft[];
+  remove: Assignment[];
+  absences: AbsenceDraft[];
+  rules: RuleChange[];
+}
