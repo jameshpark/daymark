@@ -2,8 +2,16 @@ import { createServer } from 'node:http';
 import react from '@vitejs/plugin-react';
 import express from 'express';
 import { createServer as createVite } from 'vite';
+import { localIsoDate, weekStartOf } from '../domain/dates';
+import { api } from './api';
+import { DEFAULT_DB_PATH, Store } from './db';
+import { seed } from './seed';
 
 const port = Number(process.env.PORT ?? 3030);
+const dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH;
+
+const { store, created } = await Store.open(dbPath);
+if (created) seed(store, weekStartOf(localIsoDate(new Date())));
 
 const app = express();
 const server = createServer(app);
@@ -14,6 +22,7 @@ const vite = await createVite({
   appType: 'spa',
   server: { middlewareMode: true, hmr: { server } },
 });
+app.use('/api', api(store));
 app.use(vite.middlewares);
 
 server.on('error', (error: NodeJS.ErrnoException) => {
@@ -21,11 +30,15 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   console.error(`Port ${port} is busy. Start on another one with PORT=${port + 1} npm run dev`);
   process.exit(1);
 });
-server.listen(port, '127.0.0.1', () => console.log(`Daymark is running at http://127.0.0.1:${port}`));
+server.listen(port, '127.0.0.1', () => {
+  console.log(`Daymark is running at http://127.0.0.1:${port}`);
+  if (created) console.log(`Seeded ${dbPath} with the Willow House demo. npm run reset starts it over.`);
+});
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     server.close();
+    store.close();
     void vite.close().then(() => process.exit(0));
   });
 }

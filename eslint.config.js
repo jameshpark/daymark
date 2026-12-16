@@ -7,6 +7,9 @@ export default ts.config(
   { ignores: ['*', '!src/', '!test/', '!scripts/', '!eslint.config.js'] },
   js.configs.recommended,
   ...ts.configs.strict,
-  { languageOptions: { globals: { ...globals.node, ...globals.browser } } },
+  {
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    rules: { '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
+  },
   { files: ['src/web/**/*.tsx'], ...hooks.configs.flat.recommended },
 );

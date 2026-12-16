@@ -1,0 +1,51 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { chatRequestSchema, inspectQuerySchema, type TranscriptView } from '../domain/api';
+import { localIsoDate } from '../domain/dates';
+import { isoDateSchema } from '../domain/model';
+import { chatMode, respond } from './chat';
+import type { Store } from './db';
+import { listMessages, loadWorld } from './repo';
+import { inspectView, scheduleView } from './views';
+
+/**
+ * The JSON API. Reads are plain GETs; the only write is a chat turn. A turn the
+ * server declines is still a 200 with `ok: false`, because the reply is the answer.
+ * 400 is kept for requests the web app would never send.
+ */
+export function api(store: Store, now = () => new Date()): express.Router {
+  const router = express.Router();
+  router.use(express.json({ limit: '16kb' }));
+
+  router.get('/schedule', (req, res) => {
+    const week = isoDateSchema.optional().safeParse(req.query.week);
+    if (!week.success) return badRequest(res, week.error);
+    res.json(scheduleView(store, week.data ?? null, localIsoDate(now())));
+  });
+
+  router.get('/chat', (_req, res) => {
+    res.json({ mode: chatMode(), messages: listMessages(store) } satisfies TranscriptView);
+  });
+
+  router.post('/chat', (req, res) => {
+    const request = chatRequestSchema.safeParse(req.body);
+    if (!request.success) return badRequest(res, request.error);
+    res.json(respond(store, request.data, now()));
+  });
+
+  router.get('/inspect', (req, res) => {
+    const post = inspectQuerySchema.safeParse(req.query);
+    if (!post.success) return badRequest(res, post.error);
+    res.json(inspectView(loadWorld(store), post.data));
+  });
+
+  router.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error(error);
+    res.status(500).json({ error: 'Something went wrong on the server.' });
+  });
+  return router;
+}
+
+function badRequest(res: Response, error: z.ZodError) {
+  res.status(400).json({ error: z.prettifyError(error) });
+}

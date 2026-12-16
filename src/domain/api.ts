@@ -6,6 +6,11 @@ import {
   shiftSchema,
   skillSchema,
   weekdaySchema,
+  type Absence,
+  type Assignment,
+  type IsoDate,
+  type Post,
+  type Staff,
 } from './model';
 
 // The HTTP contract between the server and the web app, and the shapes stored as JSON in SQLite.
@@ -93,4 +98,55 @@ export interface ChatResponse {
   ok: boolean;
   messages: MessageView[];
   head: number;
+}
+
+export interface ModeView {
+  kind: 'local' | 'model';
+  /** "Claude · claude-sonnet-5-5", or why the local interpreter is answering. */
+  label: string;
+}
+
+export interface TranscriptView {
+  mode: ModeView;
+  messages: MessageView[];
+}
+
+export interface StaffView extends Staff {
+  /** Hours booked in the week on screen. */
+  hours: number;
+}
+
+/** One role on one dated shift: who holds it and how it stands against the rule. */
+export interface CellView extends Post {
+  assigned: Assignment[];
+  openSkilled: number;
+  openGeneral: number;
+  over: number;
+}
+
+export interface ScheduleView {
+  week: IsoDate;
+  today: IsoDate;
+  /** Weeks before the current one are a record of what was worked, never edited. */
+  closed: boolean;
+  prevWeek: IsoDate | null;
+  nextWeek: IsoDate | null;
+  community: { name: string; tagline: string };
+  staff: StaffView[];
+  cells: CellView[];
+  absences: Absence[];
+  head: number;
+  undo: { id: number; summary: string } | null;
+}
+
+export const inspectQuerySchema = z.object({
+  ...postShape,
+  skill: skillSchema.nullable().default(null),
+});
+
+export interface InspectView {
+  post: Post;
+  /** Everyone who could take the post now, best first. */
+  options: { name: string; note: string }[];
+  blocked: { name: string; why: string }[];
 }

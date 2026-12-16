@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResponse } from '../../domain/api';
+import type { ChatRequest, ChatResponse, ModeView } from '../../domain/api';
 import { localIsoDate, weekStartOf } from '../../domain/dates';
 import type { World } from '../../domain/model';
 import type { Store } from '../db';
@@ -10,6 +10,10 @@ import { interpret, type Interpretation } from './local';
 export const MAX_MESSAGE = 500;
 const UNDO =
   /^(please )?(undo|revert|roll ?back)( (that|it|the last change|my last change|last change))?[.!]*$/i;
+
+export function chatMode(): ModeView {
+  return { kind: 'local', label: 'Local interpreter · no API key' };
+}
 
 export function contextFor(week: string, now: Date): Context {
   const today = localIsoDate(now);

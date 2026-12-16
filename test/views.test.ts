@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { respond } from '../src/server/chat';
+import { Store } from '../src/server/db';
+import { headChange, loadWorld } from '../src/server/repo';
+import { seed } from '../src/server/seed';
+import { inspectView, scheduleView } from '../src/server/views';
+import { MON } from './fixtures';
+
+const TODAY = '2026-12-16';
+const NOW = new Date(2026, 11, 16, 9);
+
+async function seeded() {
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  return store;
+}
+
+const open = (view: ReturnType<typeof scheduleView>) =>
+  view.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+const booked = (view: ReturnType<typeof scheduleView>) =>
+  view.cells.reduce((n, c) => n + c.assigned.length, 0);
+
+test('the schedule opens on this week and moves across the seeded weeks', async () => {
+  const store = await seeded();
+
+  const now = scheduleView(store, null, TODAY);
+  assert.equal(now.week, MON);
+  assert.equal(now.closed, false);
+  assert.deepEqual([now.prevWeek, now.nextWeek], ['2026-12-07', '2026-12-21']);
+  assert.deepEqual([booked(now), open(now)], [60, 3]);
+  assert.equal(now.staff.find((s) => s.id === 'maria-garcia')?.hours, 24);
+  assert.deepEqual(
+    now.absences.map((a) => a.staffId),
+    ['tessa-martin'],
+  );
+
+  const last = scheduleView(store, '2026-12-09', TODAY);
+  assert.deepEqual([last.week, last.closed, last.prevWeek], ['2026-12-07', true, null]);
+  assert.deepEqual([booked(last), open(last)], [63, 0]);
+
+  const next = scheduleView(store, '2026-12-21', TODAY);
+  assert.deepEqual([next.nextWeek, booked(next), open(next)], [null, 0, 63]);
+  assert.equal(scheduleView(store, '2030-01-07', TODAY).week, '2026-12-21');
+});
+
+test('a closed week stays as worked after a rule change, and the undo target is named', async () => {
+  const store = await seeded();
+  respond(store, { message: 'Weekends need 3 CNAs on day shift', head: headChange(store), week: MON }, NOW);
+
+  assert.equal(open(scheduleView(store, '2026-12-07', TODAY)), 0);
+  const now = scheduleView(store, null, TODAY);
+  assert.equal(open(now), 5);
+  assert.deepEqual(now.undo, { id: 1, summary: 'Weekends day CNA 2 → 3' });
+  assert.equal(now.head, 1);
+});
+
+test('the inspector ranks who could take a post and says why everyone else in the role cannot', async () => {
+  const store = await seeded();
+  const world = loadWorld(store);
+
+  const thursday = inspectView(world, { date: '2026-12-17', shift: 'day', role: 'CNA', skill: null });
+  assert.equal(thursday.options[0]?.name, 'Hannah Schmidt');
+  assert.ok(thursday.blocked.every((b) => b.why.length > 0));
+
+  const sunday = inspectView(world, { date: '2026-12-20', shift: 'day', role: 'RN', skill: null });
+  assert.deepEqual(sunday.options, []);
+  assert.ok(sunday.blocked.some((b) => b.why === 'Tessa is out sick Sun Dec 20'));
+
+  const held = world.assignments.find((a) => a.staffId === 'maria-garcia' && a.date === '2026-12-19');
+  assert.ok(held);
+  const saturday = inspectView(world, held);
+  assert.ok(!saturday.blocked.some((b) => b.name === 'Maria Garcia'));
+  assert.ok(!saturday.options.some((o) => o.name === 'Maria Garcia'));
+});
