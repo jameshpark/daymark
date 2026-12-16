@@ -1,0 +1,58 @@
+import { SHIFT_INFO, WEEKDAY_NAMES, type IsoDate, type Shift, type Weekday } from './model';
+
+// Calendar math on YYYY-MM-DD strings, in UTC so no date moves with daylight saving or the server's zone.
+
+const DAY_MS = 86_400_000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const toUtc = (date: IsoDate) => new Date(`${date}T00:00:00Z`);
+
+export function dayNumber(date: IsoDate): number {
+  return Math.round(toUtc(date).getTime() / DAY_MS);
+}
+
+export function addDays(date: IsoDate, days: number): IsoDate {
+  return new Date(toUtc(date).getTime() + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function weekdayOf(date: IsoDate): Weekday {
+  return ((toUtc(date).getUTCDay() + 6) % 7) + 1;
+}
+
+export function weekStartOf(date: IsoDate): IsoDate {
+  return addDays(date, 1 - weekdayOf(date));
+}
+
+export function weekDates(weekStart: IsoDate): IsoDate[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+}
+
+export function dayName(date: IsoDate): string {
+  return WEEKDAY_NAMES[weekdayOf(date) - 1] ?? '';
+}
+
+/** The local calendar date of `now`, which is what a manager means by "today". */
+export function localIsoDate(now: Date): IsoDate {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** "Sat Dec 19" */
+export function formatDay(date: IsoDate): string {
+  const d = toUtc(date);
+  return `${dayName(date).slice(0, 3)} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+/** "Sat Dec 19 night" */
+export function formatShift(date: IsoDate, shift: Shift): string {
+  return `${formatDay(date)} ${SHIFT_INFO[shift].label.toLowerCase()}`;
+}
+
+/** "Dec 14 – 20" or "Dec 28 – Jan 3" */
+export function formatWeek(weekStart: IsoDate): string {
+  const start = toUtc(weekStart);
+  const end = toUtc(addDays(weekStart, 6));
+  const from = `${MONTHS[start.getUTCMonth()]} ${start.getUTCDate()}`;
+  const sameMonth = start.getUTCMonth() === end.getUTCMonth();
+  return `${from} – ${sameMonth ? '' : `${MONTHS[end.getUTCMonth()]} `}${end.getUTCDate()}`;
+}

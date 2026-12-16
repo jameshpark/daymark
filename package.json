@@ -10,7 +10,9 @@
     "dev": "tsx src/server/main.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test": "tsx --test test/*.test.ts",
+    "check": "npm run typecheck && npm run lint && prettier --check . && npm test"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

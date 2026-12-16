@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+export const ROLES = ['RN', 'LPN', 'CNA', 'MED_TECH'] as const;
+export const roleSchema = z.enum(ROLES);
+export type Role = z.infer<typeof roleSchema>;
+
+export const ROLE_LABEL: Record<Role, string> = { RN: 'RN', LPN: 'LPN', CNA: 'CNA', MED_TECH: 'Med Tech' };
+
+export const SKILLS = ['memory_care', 'med_pass'] as const;
+export const skillSchema = z.enum(SKILLS);
+export type Skill = z.infer<typeof skillSchema>;
+
+export const SKILL_LABEL: Record<Skill, string> = { memory_care: 'memory care', med_pass: 'med pass' };
+
+export const SHIFTS = ['day', 'evening', 'night'] as const;
+export const shiftSchema = z.enum(SHIFTS);
+export type Shift = z.infer<typeof shiftSchema>;
+
+/** Hours from midnight of the date a shift starts on. Nights end the next morning. */
+export const SHIFT_INFO: Record<Shift, { label: string; start: number; hours: string }> = {
+  day: { label: 'Day', start: 7, hours: '7am – 3pm' },
+  evening: { label: 'Evening', start: 15, hours: '3pm – 11pm' },
+  night: { label: 'Night', start: 23, hours: '11pm – 7am' },
+};
+export const SHIFT_HOURS = 8;
+export const MIN_REST_HOURS = 10;
+
+/** ISO weekday: 1 is Monday, 7 is Sunday. */
+export const weekdaySchema = z.number().int().min(1).max(7);
+export type Weekday = number;
+export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+export type IsoDate = string;
+export const isoDateSchema = z.iso.date();
+
+export const EMPLOYMENT = ['full_time', 'part_time', 'prn'] as const;
+export const employmentSchema = z.enum(EMPLOYMENT);
+export type Employment = z.infer<typeof employmentSchema>;
+export const EMPLOYMENT_LABEL: Record<Employment, string> = {
+  full_time: 'Full-time',
+  part_time: 'Part-time',
+  prn: 'PRN',
+};
+
+export const ABSENCE_KINDS = ['sick', 'pto', 'personal'] as const;
+export const absenceKindSchema = z.enum(ABSENCE_KINDS);
+export type AbsenceKind = z.infer<typeof absenceKindSchema>;
+export const ABSENCE_LABEL: Record<AbsenceKind, string> = { sick: 'Sick', pto: 'PTO', personal: 'Personal' };
+/** Reads after a name: "Maria is out sick". */
+export const ABSENCE_PHRASE: Record<AbsenceKind, string> = {
+  sick: 'out sick',
+  pto: 'on PTO',
+  personal: 'out on a personal day',
+};
+
+export interface Staff {
+  id: string;
+  name: string;
+  /** The first role is the person's primary one. */
+  roles: readonly Role[];
+  skills: readonly Skill[];
+  employment: Employment;
+  maxHours: number;
+  preferredShift: Shift | null;
+  availability: readonly { weekday: Weekday; shift: Shift }[];
+}
+
+export interface Absence {
+  id: number;
+  staffId: string;
+  start: IsoDate;
+  end: IsoDate;
+  kind: AbsenceKind;
+}
+export type AbsenceDraft = Omit<Absence, 'id'>;
+
+/**
+ * Staffing for one role on one weekday shift: `total` people, of whom `skilled`
+ * must hold `skill`. "3 CNAs, 1 with memory care" is total 3, skilled 1.
+ */
+export interface CoverageRule {
+  weekday: Weekday;
+  shift: Shift;
+  role: Role;
+  total: number;
+  skill: Skill | null;
+  skilled: number;
+}
+
+/** One position on a dated shift. `skill` is set when the post needs that certification. */
+export interface Post {
+  date: IsoDate;
+  shift: Shift;
+  role: Role;
+  skill: Skill | null;
+}
+
+export interface AssignmentDraft extends Post {
+  staffId: string;
+  /** Why this person got the post, recorded when they were picked. */
+  reason: string;
+}
+export interface Assignment extends AssignmentDraft {
+  id: number;
+}
+
+/** Every row the scheduler reasons over. Small enough to load whole for each turn. */
+export interface World {
+  staff: readonly Staff[];
+  rules: readonly CoverageRule[];
+  absences: readonly Absence[];
+  assignments: readonly Assignment[];
+}
+
+export function postLabel(post: Pick<Post, 'role' | 'skill'>): string {
+  return post.skill ? `${ROLE_LABEL[post.role]} · ${SKILL_LABEL[post.skill]}` : ROLE_LABEL[post.role];
+}
+
+export function firstName(staff: Pick<Staff, 'name'>): string {
+  return staff.name.split(' ')[0] ?? staff.name;
+}
+
+export function samePost(a: Post, b: Post): boolean {
+  return a.date === b.date && a.shift === b.shift && a.role === b.role && a.skill === b.skill;
+}
+
+export function postOf(a: Post): Post {
+  return { date: a.date, shift: a.shift, role: a.role, skill: a.skill };
+}
