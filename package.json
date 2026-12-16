@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "tsx src/server/main.ts",
+    "reset": "tsx src/server/reset.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",

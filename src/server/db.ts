@@ -96,6 +96,8 @@ CREATE TABLE message (
 );
 `;
 
+export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
+
 let sqlJs: Promise<SqlJsStatic> | undefined;
 
 /**
