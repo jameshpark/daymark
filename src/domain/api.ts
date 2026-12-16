@@ -79,6 +79,15 @@ export interface MessageView {
   details: Details;
 }
 
+export const chatRequestSchema = z.object({
+  message: z.string().min(1).max(4000),
+  /** The newest change the tab has seen. A turn from an older view is refused. */
+  head: z.number().int().min(0),
+  /** Monday of the week on screen, where bare weekdays resolve. */
+  week: isoDateSchema,
+});
+export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
 export interface ChatResponse {
   /** False when nothing could be done: a refusal, a question back or a stale tab. */
   ok: boolean;

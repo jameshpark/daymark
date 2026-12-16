@@ -1,0 +1,90 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { weekDates } from '../src/domain/dates';
+import { openPosts } from '../src/scheduler/coverage';
+import { respond } from '../src/server/chat';
+import { Store } from '../src/server/db';
+import { headChange, loadWorld } from '../src/server/repo';
+import { seed } from '../src/server/seed';
+import { MON } from './fixtures';
+
+// The README tour, end to end through the local interpreter, checked against the schedule rather than the reply.
+
+const NOW = new Date(2026, 11, 16, 9);
+
+async function demo() {
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  const send = (message: string, week = MON) => {
+    const response = respond(store, { message, head: headChange(store), week }, NOW);
+    return { ...response, reply: response.messages.at(-1)?.text ?? '' };
+  };
+  const world = () => loadWorld(store);
+  const holder = (date: string, shift: string, role: string) =>
+    world()
+      .assignments.filter((a) => a.date === date && a.shift === shift && a.role === role)
+      .map((a) => a.staffId)
+      .sort();
+  return { store, send, world, holder };
+}
+
+test('the tour: fill, call-out, swap, undo and a rule change', async () => {
+  const { send, world, holder } = await demo();
+
+  const fill = send('Fill all open shifts');
+  assert.equal(fill.ok, true);
+  assert.match(fill.reply, /^Filled 2 of 3 open shifts, Dec 14 – 20\. Sun Dec 20 day RN is still open: /);
+  assert.deepEqual(
+    openPosts(world(), weekDates(MON)).map((p) => `${p.date} ${p.shift} ${p.role}`),
+    ['2026-12-20 day RN'],
+  );
+
+  const callout = send('Maria called out sick Saturday');
+  assert.equal(callout.reply, 'Maria Garcia out sick Sat Dec 19.');
+  assert.deepEqual(holder('2026-12-19', 'day', 'CNA'), ['caleb-reed', 'rose-baker']);
+  assert.ok(world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === '2026-12-19'));
+
+  send('Swap Jordan and Priya on Tuesday');
+  assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'priya-rao']);
+  assert.deepEqual(holder('2026-12-15', 'evening', 'CNA'), ['jordan-park', 'leo-scott']);
+
+  const undo = send('undo that');
+  assert.equal(undo.reply, 'Undid: Swapped Jordan and Priya on Tue Dec 15.');
+  assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'jordan-park']);
+
+  const rule = send('Weekends need 3 CNAs on day shift and 1 RN on nights');
+  assert.equal(rule.reply, 'Weekends day CNA 2 → 3. Weekends night RN already 1.');
+  assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
+});
+
+test('questions, negations and refusals change nothing', async () => {
+  const { send, store, world } = await demo();
+  const before = world();
+  const replies: [string, RegExp][] = [
+    ['Can Lily cover for Maria Saturday?', /^No: Lily isn't certified for memory care\. Caleb Reed \(/],
+    [
+      "Who's working Friday evening?",
+      /^Fri Dec 18 evening\nEvening: Priya Rao \(CNA · memory care\), Dani Lewis \(CNA\), 1 LPN open\.$/,
+    ],
+    ["Don't fill anything yet", /^OK, I won't change anything\.$/],
+    ['never mind', /^OK, I won't change anything\.$/],
+    ['Fill last week', /^Dec 7 – 13 is closed; I can change this week and later\.$/],
+    ['12 RNs every night', /^Only 6 people work as RN, so 12 can never be met\. Pick up to 6\.$/],
+    ['Zelda called out Saturday', /^I don't know anyone named Zelda\./],
+    ['Swap Jordan and Lily on Tuesday', /^Lily isn't working Tue Dec 15/],
+    ['x'.repeat(501), /^That's over 500 characters/],
+  ];
+  for (const [message, expected] of replies) {
+    const response = send(message);
+    assert.match(response.reply, expected, message);
+    assert.equal(response.messages.at(-1)?.change, null, message);
+  }
+  assert.equal(headChange(store), 0);
+  assert.deepEqual(world(), before);
+});
+
+test('"can you…" is a request and runs', async () => {
+  const { send, world } = await demo();
+  assert.equal(send('Can you fill the open shifts?').ok, true);
+  assert.equal(openPosts(world(), weekDates(MON)).length, 1);
+});
