@@ -15,6 +15,8 @@ export interface TurnInput {
   /** The newest change the sender had seen. */
   head: number;
   handledBy: HandledBy;
+  /** Set when the model failed and the local interpreter answered; shown on the reply. */
+  fallback?: string;
 }
 
 export const STALE_REPLY =
@@ -36,7 +38,13 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
       details: {},
     });
     const say = (text: string, changeId: number | null = null, details: Details = {}) =>
-      repo.insertMessage(store, { role: 'assistant', text, handledBy: input.handledBy, changeId, details });
+      repo.insertMessage(store, {
+        role: 'assistant',
+        text,
+        handledBy: input.handledBy,
+        changeId,
+        details: input.fallback ? { ...details, fallback: input.fallback } : details,
+      });
 
     let ok = true;
     if (input.head !== repo.headChange(store)) {

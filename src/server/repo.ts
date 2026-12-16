@@ -229,6 +229,17 @@ export function insertMessage(
   );
 }
 
+/** The last few exchanges as plain text, oldest first, so a model can resolve "that" and "her". */
+export function recentText(store: Store, limit: number): { role: 'user' | 'assistant'; text: string }[] {
+  return store
+    .all(
+      'SELECT role, text FROM message ORDER BY id DESC LIMIT ?',
+      [limit],
+      messageRow.pick({ role: true, text: true }),
+    )
+    .reverse();
+}
+
 /** The transcript, oldest first, each reply with the change it made. */
 export function listMessages(store: Store, afterId = 0): MessageView[] {
   const changes = new Map(

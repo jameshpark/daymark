@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { chatRequestSchema, inspectQuerySchema, type TranscriptView } from '../domain/api';
 import { localIsoDate } from '../domain/dates';
 import { isoDateSchema } from '../domain/model';
-import { chatMode, respond } from './chat';
+import { respond, type Chat } from './chat';
 import type { Store } from './db';
 import { listMessages, loadWorld } from './repo';
 import { inspectView, scheduleView } from './views';
@@ -13,7 +13,7 @@ import { inspectView, scheduleView } from './views';
  * server declines is still a 200 with `ok: false`, because the reply is the answer.
  * 400 is kept for requests the web app would never send.
  */
-export function api(store: Store, now = () => new Date()): express.Router {
+export function api(store: Store, chat: Chat, now = () => new Date()): express.Router {
   const router = express.Router();
   router.use(express.json({ limit: '16kb' }));
 
@@ -24,13 +24,13 @@ export function api(store: Store, now = () => new Date()): express.Router {
   });
 
   router.get('/chat', (_req, res) => {
-    res.json({ mode: chatMode(), messages: listMessages(store) } satisfies TranscriptView);
+    res.json({ mode: chat.mode, messages: listMessages(store) } satisfies TranscriptView);
   });
 
-  router.post('/chat', (req, res) => {
+  router.post('/chat', async (req, res) => {
     const request = chatRequestSchema.safeParse(req.body);
     if (!request.success) return badRequest(res, request.error);
-    res.json(respond(store, request.data, now()));
+    res.json(await respond(store, chat.translator, request.data, now()));
   });
 
   router.get('/inspect', (req, res) => {

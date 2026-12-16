@@ -15,8 +15,8 @@ const NOW = new Date(2026, 11, 16, 9);
 async function demo() {
   const { store } = await Store.open(null);
   seed(store, MON);
-  const send = (message: string, week = MON) => {
-    const response = respond(store, { message, head: headChange(store), week }, NOW);
+  const send = async (message: string, week = MON) => {
+    const response = await respond(store, null, { message, head: headChange(store), week }, NOW);
     return { ...response, reply: response.messages.at(-1)?.text ?? '' };
   };
   const world = () => loadWorld(store);
@@ -31,7 +31,7 @@ async function demo() {
 test('the tour: fill, use the fix, call-out, swap, undo and a rule change', async () => {
   const { send, world, holder } = await demo();
 
-  const fill = send('Fill all open shifts');
+  const fill = await send('Fill all open shifts');
   assert.equal(fill.ok, true);
   assert.equal(
     fill.reply,
@@ -57,24 +57,24 @@ test('the tour: fill, use the fix, call-out, swap, undo and a rule change', asyn
     label: 'Use this fix',
     message: 'Move Owen Brooks to Sun Dec 20 day and have Nina Shah cover the night',
   });
-  const fix = send(suggestion.message);
+  const fix = await send(suggestion.message);
   assert.equal(fix.reply, 'Moved Owen to Sun Dec 20 day; Nina covers night.');
   assert.deepEqual(openPosts(world(), weekDates(MON)), []);
 
-  const callout = send('Maria called out sick Saturday');
+  const callout = await send('Maria called out sick Saturday');
   assert.equal(callout.reply, 'Maria Garcia out sick Sat Dec 19.');
   assert.deepEqual(holder('2026-12-19', 'day', 'CNA'), ['caleb-reed', 'rose-baker']);
   assert.ok(world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === '2026-12-19'));
 
-  send('Swap Jordan and Priya on Tuesday');
+  await send('Swap Jordan and Priya on Tuesday');
   assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'priya-rao']);
   assert.deepEqual(holder('2026-12-15', 'evening', 'CNA'), ['jordan-park', 'leo-scott']);
 
-  const undo = send('undo that');
+  const undo = await send('undo that');
   assert.equal(undo.reply, 'Undid: Swapped Jordan and Priya on Tue Dec 15.');
   assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'jordan-park']);
 
-  const rule = send('Weekends need 3 CNAs on day shift and 1 RN on nights');
+  const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
   assert.equal(rule.reply, 'Weekends day CNA 2 → 3. Weekends night RN already 1.');
   assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
 });
@@ -97,7 +97,7 @@ test('questions, negations and refusals change nothing', async () => {
     ['x'.repeat(501), /^That's over 500 characters/],
   ];
   for (const [message, expected] of replies) {
-    const response = send(message);
+    const response = await send(message);
     assert.match(response.reply, expected, message);
     assert.equal(response.messages.at(-1)?.change, null, message);
   }
@@ -107,6 +107,6 @@ test('questions, negations and refusals change nothing', async () => {
 
 test('"can you…" is a request and runs', async () => {
   const { send, world } = await demo();
-  assert.equal(send('Can you fill the open shifts?').ok, true);
+  assert.equal((await send('Can you fill the open shifts?')).ok, true);
   assert.equal(openPosts(world(), weekDates(MON)).length, 1);
 });

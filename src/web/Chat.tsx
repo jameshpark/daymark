@@ -169,12 +169,15 @@ interface ReplyProps {
 }
 
 function Reply({ message: { text, change, details }, schedule, onSuggest, onUndo }: ReplyProps) {
-  const { gaps = [], suggestion } = details;
+  const { gaps = [], suggestion, fallback } = details;
   return (
     <div>
       <div className="reply">
         <Sparkles size={16} />
-        <p>{text}</p>
+        <div>
+          <p>{text}</p>
+          {fallback && <small>{fallback}</small>}
+        </div>
       </div>
       {(change || gaps.length > 0) && (
         <ChangeCard

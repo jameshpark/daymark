@@ -16,7 +16,10 @@
     "check": "npm run typecheck && npm run lint && prettier --check . && npm test"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^3.0.146",
+    "@ai-sdk/openai": "^3.0.147",
     "@fontsource-variable/dm-sans": "^5.3.1",
+    "ai": "^6.0.341",
     "express": "^5.3.0",
     "lucide-react": "^1.93.0",
     "react": "^19.3.1",

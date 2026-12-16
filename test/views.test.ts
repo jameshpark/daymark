@@ -46,7 +46,12 @@ test('the schedule opens on this week and moves across the seeded weeks', async 
 
 test('a closed week stays as worked after a rule change, and the undo target is named', async () => {
   const store = await seeded();
-  respond(store, { message: 'Weekends need 3 CNAs on day shift', head: headChange(store), week: MON }, NOW);
+  await respond(
+    store,
+    null,
+    { message: 'Weekends need 3 CNAs on day shift', head: headChange(store), week: MON },
+    NOW,
+  );
 
   assert.equal(open(scheduleView(store, '2026-12-07', TODAY)), 0);
   const now = scheduleView(store, null, TODAY);

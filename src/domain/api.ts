@@ -64,6 +64,8 @@ export const detailsSchema = z.object({
   gaps: z.array(z.object({ ...postShape, count: z.number().int(), reason: z.string() })).optional(),
   /** A follow-up command the manager can send. The web app drafts it; it never runs on click. */
   suggestion: z.object({ label: z.string(), message: z.string() }).optional(),
+  /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
+  fallback: z.string().optional(),
 });
 export type Details = z.infer<typeof detailsSchema>;
 

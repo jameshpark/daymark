@@ -1,11 +1,17 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import react from '@vitejs/plugin-react';
 import express from 'express';
 import { createServer as createVite } from 'vite';
 import { localIsoDate, weekStartOf } from '../domain/dates';
 import { api } from './api';
+import { createChat } from './chat';
+import { chatConfig } from './config';
 import { DEFAULT_DB_PATH, Store } from './db';
 import { seed } from './seed';
+
+// Variables already set in the shell win over .env.
+if (existsSync('.env')) process.loadEnvFile('.env');
 
 const port = Number(process.env.PORT ?? 3030);
 const dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH;
@@ -13,6 +19,7 @@ const dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH;
 const { store, created } = await Store.open(dbPath);
 if (created) seed(store, weekStartOf(localIsoDate(new Date())));
 
+const chat = createChat(chatConfig(process.env));
 const app = express();
 const server = createServer(app);
 const vite = await createVite({
@@ -22,7 +29,7 @@ const vite = await createVite({
   appType: 'spa',
   server: { middlewareMode: true, hmr: { server } },
 });
-app.use('/api', api(store));
+app.use('/api', api(store, chat));
 app.use(vite.middlewares);
 
 server.on('error', (error: NodeJS.ErrnoException) => {
@@ -31,7 +38,7 @@ server.on('error', (error: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Daymark is running at http://127.0.0.1:${port}`);
+  console.log(`Daymark is running at http://127.0.0.1:${port} (chat: ${chat.mode.label})`);
   if (created) console.log(`Seeded ${dbPath} with the Willow House demo. npm run reset starts it over.`);
 });
 
