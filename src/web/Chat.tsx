@@ -33,6 +33,8 @@ interface Props {
   /** Puts a suggested command in the composer for the manager to check and send. */
   onSuggest: (text: string) => void;
   onSend: (text: string) => void;
+  /** Flips when a narrow screen switches to the chat, which was hidden while it updated. */
+  shown: boolean;
 }
 
 export function Chat({
@@ -45,11 +47,12 @@ export function Chat({
   onDraft,
   onSuggest,
   onSend,
+  shown,
 }: Props) {
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => {
     history.current?.scrollTo({ top: history.current.scrollHeight });
-  }, [messages, pending]);
+  }, [messages, pending, shown]);
 
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const when =

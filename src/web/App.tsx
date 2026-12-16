@@ -132,6 +132,7 @@ export function App() {
           onDraft={setDraft}
           onSuggest={draftCommand}
           onSend={(text) => void send(text)}
+          shown={chatOpen}
         />
       </main>
       {focus === 'team' && <Team schedule={schedule} onClose={() => setFocus(null)} />}
