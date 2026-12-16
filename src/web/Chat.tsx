@@ -1,0 +1,175 @@
+import {
+  ArrowRightLeft,
+  ArrowUp,
+  ArrowUpRight,
+  ListPlus,
+  Sparkles,
+  Undo2,
+  UserRoundMinus,
+  WandSparkles,
+} from 'lucide-react';
+import { useEffect, useRef, type RefObject } from 'react';
+import { MAX_MESSAGE, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
+import { formatWeek, weekStartOf } from '../domain/dates';
+import { plural } from '../domain/text';
+import { ChangeCard } from './ChangeCard';
+
+const STARTERS = [
+  { icon: WandSparkles, text: 'Fill all open shifts' },
+  { icon: ListPlus, text: 'Weekends need 3 CNAs on day shift and 1 RN on nights' },
+  { icon: UserRoundMinus, text: 'Maria called out sick Saturday' },
+  { icon: ArrowRightLeft, text: 'Swap Jordan and Priya on Tuesday' },
+];
+
+interface Props {
+  schedule: ScheduleView;
+  mode: ModeView | null;
+  messages: MessageView[];
+  pending: string | null;
+  draft: string;
+  composer: RefObject<HTMLTextAreaElement | null>;
+  onDraft: (text: string) => void;
+  onSend: (text: string) => void;
+}
+
+export function Chat({ schedule, mode, messages, pending, draft, composer, onDraft, onSend }: Props) {
+  const history = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    history.current?.scrollTo({ top: history.current.scrollHeight });
+  }, [messages, pending]);
+
+  const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+  const when =
+    schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
+  const undo = schedule.undo && (() => onSend('Undo'));
+
+  return (
+    <aside>
+      <div className="assistant-title">
+        <span>
+          <Sparkles size={17} />
+        </span>
+        <div>
+          Schedule assistant
+          {mode && <small className={mode.kind}>{mode.label}</small>}
+        </div>
+      </div>
+
+      <div className="history" ref={history} aria-live="polite">
+        {messages.length === 0 && !pending && (
+          <div className="intro">
+            <div className="welcome">
+              <Landscape />
+              <h2>
+                Let’s plan
+                <br />
+                the week.
+              </h2>
+            </div>
+            <p>
+              {open ? (
+                <>
+                  You have <b>{plural(open, 'open shift')}</b> {when}. Tell me what changed and I’ll show what
+                  I did and why.
+                </>
+              ) : (
+                'Every shift is covered. Tell me about a call-out or a staffing change.'
+              )}
+            </p>
+            <div className="eyebrow">Try one</div>
+            {STARTERS.map(({ icon: Icon, text }) => (
+              <button key={text} type="button" onClick={() => onSend(text)}>
+                <Icon size={16} />
+                {text}
+                <ArrowUpRight size={15} />
+              </button>
+            ))}
+          </div>
+        )}
+        {messages.map((m) =>
+          m.role === 'user' ? (
+            <div key={m.id} className="user">
+              {m.text}
+            </div>
+          ) : (
+            <div key={m.id}>
+              <div className="reply">
+                <Sparkles size={16} />
+                <p>{m.text}</p>
+              </div>
+              {(m.change || (m.details.gaps?.length ?? 0) > 0) && (
+                <ChangeCard
+                  change={m.change}
+                  gaps={m.details.gaps ?? []}
+                  staff={schedule.staff}
+                  onUndo={m.change && m.change.id === schedule.undo?.id ? undo : null}
+                />
+              )}
+            </div>
+          ),
+        )}
+        {pending && (
+          <>
+            <div className="user">{pending}</div>
+            <div className="reply working">
+              <Sparkles size={16} />
+              <p>Working on it…</p>
+            </div>
+          </>
+        )}
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.trim() && !pending) onSend(draft.trim());
+        }}
+      >
+        {schedule.undo && (
+          <button type="button" className="undo" disabled={!!pending} onClick={() => onSend('Undo')}>
+            <Undo2 size={14} /> Undo: {schedule.undo.summary}
+          </button>
+        )}
+        <div className="compose">
+          <textarea
+            ref={composer}
+            rows={2}
+            maxLength={MAX_MESSAGE}
+            aria-label="Message the schedule assistant"
+            placeholder="Tell me what changed…"
+            value={draft}
+            onChange={(e) => onDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button type="submit" disabled={!!pending || !draft.trim()} aria-label="Send">
+            <ArrowUp size={20} />
+          </button>
+        </div>
+        <small>One change per message · Enter to send</small>
+      </form>
+    </aside>
+  );
+}
+
+function Landscape() {
+  return (
+    <svg className="landscape" aria-hidden="true" viewBox="0 0 180 90" fill="none">
+      <circle cx="123" cy="50" r="30" fill="#ffcb75" />
+      <path d="M32 90Q91 30 180 60V90" fill="#c4e0bd" />
+      <path d="M0 90Q64 51 163 90" fill="#95c7ad" />
+      <path d="M69 90Q122 79 180 40V90" fill="#5a9c88" />
+      <path
+        d="M90 30q5 -2 8 3q2 -6 7 -7M65 48q4 -1 6 2q1 -4 5 -5"
+        stroke="#377768"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <path d="M123 90q35 -20 57 -19V90" fill="#327969" />
+    </svg>
+  );
+}

@@ -1,28 +1,60 @@
 import { Building2, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { ScheduleView } from '../domain/api';
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } from '../domain/api';
+import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
 import { api } from './api';
+import { Chat } from './Chat';
 import { Inspector, type Focus } from './Inspector';
 import { Team } from './Team';
 import { Week } from './Week';
 
+/** The week a change touched, when none of it is on screen. */
+function weekOf(change: ChangeView, shown: IsoDate): IsoDate | null {
+  const { added, removed, absencesAdded, absencesRemoved } = change.diff;
+  const dates = [...added, ...removed].map((a) => a.date);
+  const starts = [...absencesAdded, ...absencesRemoved].map((a) => a.start);
+  const touched = [...dates, ...starts].sort();
+  if (touched.length === 0 || touched.some((d) => d >= shown && d <= addDays(shown, 6))) return null;
+  return weekStartOf(touched[0] ?? shown);
+}
+
 export function App() {
-  const [week, setWeek] = useState<IsoDate | null>(null);
   const [schedule, setSchedule] = useState<ScheduleView>();
   const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState<ModeView | null>(null);
+  const [messages, setMessages] = useState<MessageView[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [lastChange, setLastChange] = useState<ChangeView | null>(null);
   const [focus, setFocus] = useState<Focus | 'team' | null>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const requested = useRef(0);
+
+  async function load(week: IsoDate | null) {
+    const id = ++requested.current;
+    try {
+      const view = await api.schedule(week);
+      if (id === requested.current) setSchedule(view);
+    } catch {
+      note('Couldn’t refresh the schedule. Reload the page to see the latest.');
+    }
+  }
+
+  function note(text: string) {
+    setMessages((all) => [...all, localNote(text)]);
+  }
 
   useEffect(() => {
-    let current = true;
-    api.schedule(week).then(
-      (view) => current && setSchedule(view),
-      () => current && setFailed(true),
+    Promise.all([api.schedule(null), api.transcript()]).then(
+      ([view, transcript]) => {
+        setSchedule(view);
+        setMode(transcript.mode);
+        setMessages(transcript.messages);
+      },
+      () => setFailed(true),
     );
-    return () => {
-      current = false;
-    };
-  }, [week]);
+  }, []);
 
   if (!schedule) {
     return (
@@ -30,6 +62,32 @@ export function App() {
         {failed ? 'Couldn’t load the schedule. Refresh to retry.' : 'Loading the schedule…'}
       </p>
     );
+  }
+
+  async function send(message: string) {
+    if (!schedule || pending) return;
+    setPending(message);
+    setDraft('');
+    let response: ChatResponse;
+    try {
+      response = await api.chat({ message, head: schedule.head, week: schedule.week });
+    } catch {
+      setPending(null);
+      setDraft(message);
+      note('Couldn’t reach the server. Your message is back in the box.');
+      return;
+    }
+    const change = response.messages.findLast((m) => m.change)?.change ?? null;
+    setMessages((all) => [...all, ...response.messages]);
+    setLastChange(change);
+    await load((change && weekOf(change, schedule.week)) ?? schedule.week);
+    setPending(null);
+  }
+
+  function draftCommand(text: string) {
+    setFocus(null);
+    setDraft(text);
+    composer.current?.focus();
   }
 
   return (
@@ -51,7 +109,22 @@ export function App() {
         </nav>
       </header>
       <main>
-        <Week schedule={schedule} onWeek={setWeek} onInspect={setFocus} />
+        <Week
+          schedule={schedule}
+          lastChange={lastChange}
+          onWeek={(week) => void load(week)}
+          onInspect={setFocus}
+        />
+        <Chat
+          schedule={schedule}
+          mode={mode}
+          messages={messages}
+          pending={pending}
+          draft={draft}
+          composer={composer}
+          onDraft={setDraft}
+          onSend={(text) => void send(text)}
+        />
       </main>
       {focus === 'team' && <Team schedule={schedule} onClose={() => setFocus(null)} />}
       {focus && focus !== 'team' && (
@@ -60,10 +133,24 @@ export function App() {
           focus={focus}
           schedule={schedule}
           onClose={() => setFocus(null)}
+          onDraft={draftCommand}
         />
       )}
     </>
   );
+}
+
+/** A note shown only in this tab, for when the server couldn't be reached. */
+function localNote(text: string): MessageView {
+  return {
+    id: -Date.now(),
+    at: new Date().toISOString(),
+    role: 'assistant',
+    text,
+    handledBy: null,
+    change: null,
+    details: {},
+  };
 }
 
 function Logo() {

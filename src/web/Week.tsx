@@ -11,7 +11,7 @@ import {
   Sunset,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { CellView, ScheduleView } from '../domain/api';
+import type { CellView, ChangeView, ScheduleView } from '../domain/api';
 import { dayName, weekDates } from '../domain/dates';
 import {
   ABSENCE_LABEL,
@@ -47,17 +47,28 @@ const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c
 
 interface Props {
   schedule: ScheduleView;
+  /** The change this tab just made: its people glow and the people it removed show struck through. */
+  lastChange: ChangeView | null;
   onWeek: (week: IsoDate) => void;
   onInspect: (focus: Focus) => void;
 }
 
-export function Week({ schedule, onWeek, onInspect }: Props) {
+export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const days = weekDates(schedule.week);
   const staff = new Map(schedule.staff.map((s) => [s.id, s]));
   const total = schedule.cells.reduce((n, c) => n + required(c), 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
+  const added = new Set(lastChange?.diff.added.map((a) => a.id));
+  const newAbsences = new Set(lastChange?.diff.absencesAdded.map((a) => a.id));
+  const working = new Set(
+    schedule.cells.flatMap((c) => c.assigned.map((a) => `${a.staffId} ${a.date} ${a.shift}`)),
+  );
+  const ghosts = (lastChange?.diff.removed ?? []).filter(
+    (a) => !working.has(`${a.staffId} ${a.date} ${a.shift}`),
+  );
+  const nameOf = (staffId: string) => shortName(staff.get(staffId) ?? { name: staffId });
 
   const visible = (c: CellView) =>
     filter === 'all' || filter === c.role || (filter === 'open' && c.openSkilled + c.openGeneral > 0);
@@ -161,11 +172,24 @@ export function Week({ schedule, onWeek, onInspect }: Props) {
                             key={p.key}
                             post={p.post}
                             holder={p.holder}
-                            name={
-                              p.holder && shortName(staff.get(p.holder.staffId) ?? { name: p.holder.staffId })
-                            }
+                            name={p.holder && nameOf(p.holder.staffId)}
+                            changed={!!p.holder && added.has(p.holder.id)}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
+                        ))}
+                      {ghosts
+                        .filter(
+                          (g) => g.date === date && g.shift === shift && cells.some((c) => c.role === g.role),
+                        )
+                        .map((g) => (
+                          <span
+                            key={g.id}
+                            className={`ghost ${ROLE_COLOR[g.role]}`}
+                            title="Removed by the last change"
+                          >
+                            {nameOf(g.staffId)}
+                            <small>{ROLE_LABEL[g.role]}</small>
+                          </span>
                         ))}
                       {cells
                         .filter((c) => c.over > 0)
@@ -191,19 +215,16 @@ export function Week({ schedule, onWeek, onInspect }: Props) {
               <div key={date} className={`cell ${date === schedule.today ? 'today' : ''}`}>
                 {schedule.absences
                   .filter((a) => a.start <= date && date <= a.end)
-                  .map((a) => {
-                    const person = staff.get(a.staffId);
-                    return (
-                      <span
-                        key={a.id}
-                        className={`absence ${a.kind}`}
-                        title={`${person?.name}: ${ABSENCE_LABEL[a.kind]}`}
-                      >
-                        {person ? shortName(person) : a.staffId}
-                        <small>{ABSENCE_LABEL[a.kind]}</small>
-                      </span>
-                    );
-                  })}
+                  .map((a) => (
+                    <span
+                      key={a.id}
+                      className={`absence ${a.kind} ${newAbsences.has(a.id) ? 'changed' : ''}`}
+                      title={`${staff.get(a.staffId)?.name}: ${ABSENCE_LABEL[a.kind]}`}
+                    >
+                      {nameOf(a.staffId)}
+                      <small>{ABSENCE_LABEL[a.kind]}</small>
+                    </span>
+                  ))}
               </div>
             ))}
           </div>
@@ -245,14 +266,15 @@ interface PositionProps {
   post: Post;
   holder: Assignment | null;
   name: string | null;
+  changed: boolean;
   onClick: () => void;
 }
 
-function Position({ post, holder, name, onClick }: PositionProps) {
+function Position({ post, holder, name, changed, onClick }: PositionProps) {
   return (
     <button
       type="button"
-      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'}`}
+      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${changed ? 'changed' : ''}`}
       title={`${postLabel(post)} · ${name ?? 'Open'}`}
       onClick={onClick}
     >

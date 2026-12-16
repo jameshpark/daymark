@@ -84,6 +84,9 @@ export interface MessageView {
   details: Details;
 }
 
+/** Longer messages get a polite refusal; the composer stops at this length. */
+export const MAX_MESSAGE = 500;
+
 export const chatRequestSchema = z.object({
   message: z.string().min(1).max(4000),
   /** The newest change the tab has seen. A turn from an older view is refused. */

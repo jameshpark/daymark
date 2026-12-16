@@ -27,12 +27,11 @@ import {
   type Staff,
   type World,
 } from '../domain/model';
-import { listOf, plural } from '../domain/text';
+import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, findBlocker } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
-  describePost,
   planAssign,
   planCallout,
   planCoverage,
@@ -117,13 +116,6 @@ function span(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
 
 const reply = (text: string, ok = true): Outcome => ({ kind: 'reply', ok, text });
 
-function gapLine(g: { post: Post; count: number; reason: string }): string {
-  const what = describePost(g.post);
-  return g.count === 1
-    ? `${what} is still open: ${g.reason}.`
-    : `${what} has ${g.count} still open: ${g.reason}.`;
-}
-
 /** A plan becomes a write whose reply is the server's own summary, or a refusal. */
 function fromPlan(plan: Plan): Outcome {
   if (!plan.ok) return reply(plan.reason, false);
@@ -131,7 +123,7 @@ function fromPlan(plan: Plan): Outcome {
     kind: 'write',
     summary: plan.summary,
     edit: plan.edit,
-    text: [`${plan.summary}.`, ...plan.notes, ...plan.gaps.map(gapLine)].join(' '),
+    text: [`${plan.summary}.`, ...plan.notes].join(' '),
     details: { gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })) },
   };
 }

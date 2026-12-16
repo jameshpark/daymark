@@ -33,7 +33,17 @@ test('the tour: fill, call-out, swap, undo and a rule change', async () => {
 
   const fill = send('Fill all open shifts');
   assert.equal(fill.ok, true);
-  assert.match(fill.reply, /^Filled 2 of 3 open shifts, Dec 14 – 20\. Sun Dec 20 day RN is still open: /);
+  assert.equal(fill.reply, 'Filled 2 of 3 open shifts, Dec 14 – 20.');
+  assert.deepEqual(fill.messages.at(-1)?.details.gaps, [
+    {
+      date: '2026-12-20',
+      shift: 'day',
+      role: 'RN',
+      skill: null,
+      count: 1,
+      reason: '3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick',
+    },
+  ]);
   assert.deepEqual(
     openPosts(world(), weekDates(MON)).map((p) => `${p.date} ${p.shift} ${p.role}`),
     ['2026-12-20 day RN'],

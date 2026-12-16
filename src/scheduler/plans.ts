@@ -1,16 +1,14 @@
 import { dayName, formatDates, formatDay, formatShift, formatWeekdays, weekdayOf } from '../domain/dates';
-import { plural } from '../domain/text';
+import { describePost, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
   firstName,
-  postLabel,
   postOf,
   type AbsenceKind,
   type Assignment,
   type Edit,
   type IsoDate,
-  type Post,
   type Role,
   type RuleChange,
   type Shift,
@@ -50,10 +48,6 @@ function without(world: World, removed: readonly Assignment[]): World {
 }
 
 /** "Sat Dec 19 day CNA · memory care" */
-export function describePost(post: Post): string {
-  return `${formatShift(post.date, post.shift)} ${postLabel(post)}`;
-}
-
 /** Records the absence even when the person has no shift, then backfills only the shifts they held. */
 export function planCallout(
   world: World,

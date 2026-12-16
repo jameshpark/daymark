@@ -1,4 +1,4 @@
-import type { ChatRequest, ChatResponse, ModeView } from '../../domain/api';
+import { MAX_MESSAGE, type ChatRequest, type ChatResponse, type ModeView } from '../../domain/api';
 import { localIsoDate, weekStartOf } from '../../domain/dates';
 import type { World } from '../../domain/model';
 import type { Store } from '../db';
@@ -7,7 +7,6 @@ import { runTurn, type Outcome } from '../turn';
 import { isInquiry, isNegated } from './inquiry';
 import { interpret, type Interpretation } from './local';
 
-export const MAX_MESSAGE = 500;
 const UNDO =
   /^(please )?(undo|revert|roll ?back)( (that|it|the last change|my last change|last change))?[.!]*$/i;
 

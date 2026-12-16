@@ -1,14 +1,21 @@
-import type { InspectView, ScheduleView } from '../domain/api';
+import type { ChatRequest, ChatResponse, InspectView, ScheduleView, TranscriptView } from '../domain/api';
 import type { IsoDate, Post } from '../domain/model';
 
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
   if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return (await response.json()) as T;
 }
 
 export const api = {
-  schedule: (week: IsoDate | null) => get<ScheduleView>(`/api/schedule${week ? `?week=${week}` : ''}`),
+  schedule: (week: IsoDate | null) => call<ScheduleView>(`/api/schedule${week ? `?week=${week}` : ''}`),
+  transcript: () => call<TranscriptView>('/api/chat'),
+  chat: (request: ChatRequest) =>
+    call<ChatResponse>('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    }),
   inspect: ({ date, shift, role, skill }: Post) =>
-    get<InspectView>(`/api/inspect?${new URLSearchParams({ date, shift, role, ...(skill && { skill }) })}`),
+    call<InspectView>(`/api/inspect?${new URLSearchParams({ date, shift, role, ...(skill && { skill }) })}`),
 };

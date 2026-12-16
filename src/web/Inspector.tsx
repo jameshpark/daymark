@@ -1,7 +1,8 @@
+import { MessageSquarePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { InspectView, ScheduleView } from '../domain/api';
-import { formatDay } from '../domain/dates';
-import { SHIFT_INFO, firstName, postLabel, type Assignment, type Post } from '../domain/model';
+import { dayName, formatDay } from '../domain/dates';
+import { ROLE_LABEL, SHIFT_INFO, firstName, postLabel, type Assignment, type Post } from '../domain/model';
 import { api } from './api';
 import { Drawer } from './Drawer';
 
@@ -14,12 +15,19 @@ interface Props {
   focus: Focus;
   schedule: ScheduleView;
   onClose: () => void;
+  /** Puts a command in the chat box. The inspector never changes the schedule itself. */
+  onDraft: (text: string) => void;
 }
 
 /** One position: why its holder got it, who else could take it, and what stops everyone else in the role. */
-export function Inspector({ focus: { post, holder }, schedule, onClose }: Props) {
+export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
+  const day = dayName(post.date);
+  const command = (name: string) =>
+    person
+      ? `Give ${person.name}'s ${day} to ${name}`
+      : `Put ${name} on ${day} ${post.shift} as ${ROLE_LABEL[post.role]}`;
 
   useEffect(() => {
     if (schedule.closed) return;
@@ -63,8 +71,14 @@ export function Inspector({ focus: { post, holder }, schedule, onClose }: Props)
             <ol className="options">
               {view.options.map((o) => (
                 <li key={o.name}>
-                  <b>{o.name}</b>
-                  <span>{o.note}</span>
+                  <div>
+                    <b>{o.name}</b>
+                    <span>{o.note}</span>
+                  </div>
+                  <button type="button" onClick={() => onDraft(command(o.name))}>
+                    <MessageSquarePlus size={14} />
+                    {person ? 'Give to' : 'Assign'} {o.name.split(' ')[0]}
+                  </button>
                 </li>
               ))}
             </ol>
