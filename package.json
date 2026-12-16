@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "tsx --test test/*.test.ts",
+    "proof": "tsx scripts/proof.ts",
     "check": "npm run typecheck && npm run lint && prettier --check . && npm test"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.5.0",
+    "playwright": "^1.65.2",
     "prettier": "^3.10.1",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
