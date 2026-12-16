@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { CellView, ChangeView, ScheduleView } from '../domain/api';
-import { dayName, weekDates } from '../domain/dates';
+import { dayName, formatDay, weekDates } from '../domain/dates';
 import {
   ABSENCE_LABEL,
   ROLES,
@@ -45,6 +45,17 @@ function period(week: IsoDate): string {
 
 const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c.openGeneral;
 
+/** The first day in the week a change touched, so the phone's day picker can open on it. */
+function firstChanged(change: ChangeView | null, days: readonly IsoDate[]): IsoDate | undefined {
+  if (!change) return undefined;
+  const { added, removed, absencesAdded, absencesRemoved } = change.diff;
+  return days.find(
+    (d) =>
+      [...added, ...removed].some((a) => a.date === d) ||
+      [...absencesAdded, ...absencesRemoved].some((a) => a.start <= d && d <= a.end),
+  );
+}
+
 interface Props {
   schedule: ScheduleView;
   /** The change this tab just made: its people glow and the people it removed show struck through. */
@@ -55,7 +66,14 @@ interface Props {
 
 export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
+  const [picked, setPicked] = useState<{ day: IsoDate; change: number | undefined }>();
   const days = weekDates(schedule.week);
+  // Phones show one day. A new change moves the picker to the first day it touched.
+  const selected =
+    (picked?.change === lastChange?.id && days.find((d) => d === picked?.day)) ||
+    firstChanged(lastChange, days) ||
+    days.find((d) => d === schedule.today) ||
+    schedule.week;
   const staff = new Map(schedule.staff.map((s) => [s.id, s]));
   const total = schedule.cells.reduce((n, c) => n + required(c), 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
@@ -69,6 +87,9 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
     (a) => !working.has(`${a.staffId} ${a.date} ${a.shift}`),
   );
   const nameOf = (staffId: string) => shortName(staff.get(staffId) ?? { name: staffId });
+
+  const dayClass = (base: string, date: IsoDate) =>
+    [base, date === schedule.today && 'today', date === selected && 'selected'].filter(Boolean).join(' ');
 
   const visible = (c: CellView) =>
     filter === 'all' || filter === c.role || (filter === 'open' && c.openSkilled + c.openGeneral > 0);
@@ -144,9 +165,18 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
         <div className="grid">
           <div className="corner">Shift</div>
           {days.map((date) => (
-            <div key={date} className={`date ${date === schedule.today ? 'today' : ''}`}>
+            <div key={date} className={dayClass('date', date)}>
               <span>{dayName(date).slice(0, 3)}</span>
               <b>{Number(date.slice(8))}</b>
+              <button
+                type="button"
+                aria-label={formatDay(date)}
+                aria-pressed={date === selected}
+                onClick={() => setPicked({ day: date, change: lastChange?.id })}
+              />
+              {schedule.cells.some((c) => c.date === date && c.openSkilled + c.openGeneral > 0) && (
+                <i className="gap-dot" title="Open shifts" />
+              )}
             </div>
           ))}
 
@@ -164,7 +194,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
                     (c) => c.date === date && c.shift === shift && visible(c),
                   );
                   return (
-                    <div key={date} className={`cell ${date === schedule.today ? 'today' : ''}`}>
+                    <div key={date} className={dayClass('cell', date)}>
                       {cells
                         .flatMap((c) => positions(c, filter === 'open'))
                         .map((p) => (
@@ -212,7 +242,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
               <b>Away</b>
             </div>
             {days.map((date) => (
-              <div key={date} className={`cell ${date === schedule.today ? 'today' : ''}`}>
+              <div key={date} className={dayClass('cell', date)}>
                 {schedule.absences
                   .filter((a) => a.start <= date && date <= a.end)
                   .map((a) => (

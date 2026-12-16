@@ -1,4 +1,4 @@
-import { Building2, Users } from 'lucide-react';
+import { Building2, CalendarDays, MessageCircle, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } from '../domain/api';
 import { addDays, weekStartOf } from '../domain/dates';
@@ -28,6 +28,8 @@ export function App() {
   const [draft, setDraft] = useState('');
   const [lastChange, setLastChange] = useState<ChangeView | null>(null);
   const [focus, setFocus] = useState<Focus | 'team' | null>(null);
+  /** Narrow screens show the week or the chat, not both. */
+  const [chatOpen, setChatOpen] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const requested = useRef(0);
 
@@ -86,6 +88,7 @@ export function App() {
 
   function draftCommand(text: string) {
     setFocus(null);
+    setChatOpen(true);
     setDraft(text);
     composer.current?.focus();
   }
@@ -106,9 +109,13 @@ export function App() {
           <button type="button" className="team-button" onClick={() => setFocus('team')}>
             <Users size={17} /> Team <b>{schedule.staff.length}</b>
           </button>
+          <button type="button" className="mobile" onClick={() => setChatOpen(!chatOpen)}>
+            {chatOpen ? <CalendarDays size={16} /> : <MessageCircle size={16} />}
+            {chatOpen ? 'Week' : 'Chat'}
+          </button>
         </nav>
       </header>
-      <main>
+      <main className={chatOpen ? 'chat-open' : ''}>
         <Week
           schedule={schedule}
           lastChange={lastChange}

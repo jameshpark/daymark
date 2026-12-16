@@ -108,6 +108,11 @@ nav button {
 .team-button {
   margin-left: auto;
 }
+.mobile,
+.date button,
+.gap-dot {
+  display: none;
+}
 nav button:hover {
   border-color: #8cb7a7;
   background: #f5faf7;
@@ -296,6 +301,7 @@ select {
   background: #fafbf9;
 }
 .date {
+  position: relative;
   flex-direction: column;
   gap: 2px;
   border-left: 1px solid var(--line);
@@ -943,5 +949,161 @@ summary {
   }
   .welcome {
     padding-block: 17px;
+  }
+}
+
+@media (max-width: 999px) {
+  main {
+    display: block;
+  }
+  nav {
+    height: 58px;
+    gap: 12px;
+  }
+  .mobile {
+    display: flex;
+    border-color: var(--pine);
+    color: white;
+    background: var(--pine);
+  }
+  .mobile:hover {
+    background: #0b5241;
+  }
+  main:not(.chat-open) aside,
+  .chat-open .calendar {
+    display: none;
+  }
+  aside {
+    position: static;
+    max-width: 620px;
+    height: calc(100dvh - 105px);
+    margin: auto;
+  }
+}
+@media (max-width: 750px) {
+  .location,
+  .corner,
+  .team-button b {
+    display: none;
+  }
+  .brand {
+    gap: 6px;
+    font-size: 19px;
+  }
+  nav,
+  main {
+    padding-inline: 12px;
+  }
+  main {
+    padding-block: 14px 4px;
+  }
+  nav button {
+    gap: 5px;
+    padding: 7px 9px;
+    font-size: 13px;
+  }
+  .heading {
+    align-items: end;
+    margin-bottom: 14px;
+  }
+  h1 {
+    font-size: clamp(16px, 5vw, 24px);
+    letter-spacing: -0.6px;
+  }
+  .ring {
+    display: none;
+  }
+  .coverage,
+  .coverage span {
+    font-size: 11px;
+  }
+  .toolbar {
+    padding: 10px;
+  }
+  .legend {
+    gap: 9px;
+  }
+  .legend span,
+  select {
+    gap: 4px;
+    font-size: 11px;
+  }
+  .legend i {
+    width: 7px;
+    height: 7px;
+  }
+  select {
+    padding: 5px;
+  }
+  .grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+  .cell {
+    display: none;
+    min-height: 0;
+    padding: 7px;
+  }
+  .cell.selected {
+    display: flex;
+  }
+  .position {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    height: 38px;
+    padding: 0 12px;
+  }
+  .position strong,
+  .position small {
+    font-size: 14px;
+  }
+  .date button {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: none;
+  }
+  .date.today b {
+    color: var(--pine);
+    background: none;
+  }
+  .date.selected b {
+    border-radius: 50%;
+    color: white;
+    background: var(--pine);
+  }
+  .gap-dot {
+    display: block;
+    position: absolute;
+    top: 14px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
+    pointer-events: none;
+  }
+  aside {
+    height: calc(100dvh - 87px);
+  }
+  .history {
+    padding: 14px;
+  }
+  textarea {
+    font-size: 16px;
+  }
+  dialog.drawer {
+    width: 100vw;
+    max-width: 100vw;
+    height: fit-content;
+    max-height: 85dvh;
+    margin: auto 0 0;
+    border-radius: 18px 18px 0 0;
   }
 }
