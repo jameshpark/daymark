@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, formatDay, formatWeek, weekdayOf, weekStartOf, weekDates } from '../src/domain/dates';
+import {
+  addDays,
+  formatDay,
+  formatWeek,
+  formatWeekdays,
+  weekdayOf,
+  weekStartOf,
+  weekDates,
+} from '../src/domain/dates';
 
 test('weeks run Monday to Sunday', () => {
   assert.equal(weekdayOf('2026-12-14'), 1);
@@ -19,4 +27,12 @@ test('formats days and weeks the way a schedule reads', () => {
   assert.equal(formatDay('2026-12-19'), 'Sat Dec 19');
   assert.equal(formatWeek('2026-12-14'), 'Dec 14 – 20');
   assert.equal(formatWeek('2026-12-28'), 'Dec 28 – Jan 3');
+});
+
+test('weekdays read the way a manager says them', () => {
+  assert.equal(formatWeekdays([1, 2, 3, 4, 5, 6, 7]), 'every day');
+  assert.equal(formatWeekdays([6, 7]), 'weekends');
+  assert.equal(formatWeekdays([2, 4]), 'Tue, Thu');
+  assert.equal(formatWeekdays([1, 2, 3, 4, 6]), 'Mon – Thu, Sat');
+  assert.equal(formatWeekdays([1, 2, 3, 4, 5, 6]), 'Mon – Sat');
 });

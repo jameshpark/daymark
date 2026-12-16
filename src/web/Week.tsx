@@ -1,0 +1,273 @@
+import {
+  BadgeCheck,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  MoonStar,
+  Plane,
+  Plus,
+  Sun,
+  Sunset,
+} from 'lucide-react';
+import { useState } from 'react';
+import type { CellView, ScheduleView } from '../domain/api';
+import { dayName, weekDates } from '../domain/dates';
+import {
+  ABSENCE_LABEL,
+  ROLES,
+  ROLE_LABEL,
+  SHIFTS,
+  SHIFT_INFO,
+  SKILL_LABEL,
+  postLabel,
+  type Assignment,
+  type IsoDate,
+  type Post,
+} from '../domain/model';
+import type { Focus } from './Inspector';
+import { ROLE_COLOR, shortName } from './ui';
+
+const SHIFT_ICON = { day: Sun, evening: Sunset, night: MoonStar };
+const FILTERS = ['all', 'open', ...ROLES] as const;
+type Filter = (typeof FILTERS)[number];
+const FILTER_LABEL: Record<Filter, string> = { all: 'All roles', open: 'Open shifts', ...ROLE_LABEL };
+
+const month = (date: IsoDate) =>
+  new Date(`${date}T00:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+
+/** "December 14 – 20, 2026" */
+function period(week: IsoDate): string {
+  const end = weekDates(week)[6] ?? week;
+  const to = `${month(end) === month(week) ? '' : `${month(end)} `}${Number(end.slice(8))}`;
+  return `${month(week)} ${Number(week.slice(8))} – ${to}, ${end.slice(0, 4)}`;
+}
+
+const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c.openGeneral;
+
+interface Props {
+  schedule: ScheduleView;
+  onWeek: (week: IsoDate) => void;
+  onInspect: (focus: Focus) => void;
+}
+
+export function Week({ schedule, onWeek, onInspect }: Props) {
+  const [filter, setFilter] = useState<Filter>('all');
+  const days = weekDates(schedule.week);
+  const staff = new Map(schedule.staff.map((s) => [s.id, s]));
+  const total = schedule.cells.reduce((n, c) => n + required(c), 0);
+  const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+  const percent = total ? Math.round((100 * (total - open)) / total) : 100;
+
+  const visible = (c: CellView) =>
+    filter === 'all' || filter === c.role || (filter === 'open' && c.openSkilled + c.openGeneral > 0);
+
+  return (
+    <section className="calendar">
+      <div className="heading">
+        <div>
+          <div className="eyebrow">
+            <CalendarDays size={15} /> Weekly schedule
+            {schedule.closed && (
+              <span className="chip">
+                <Lock size={11} /> Closed week
+              </span>
+            )}
+          </div>
+          <div className="period">
+            <h1>{period(schedule.week)}</h1>
+            <button
+              type="button"
+              aria-label="Previous week"
+              disabled={!schedule.prevWeek}
+              onClick={() => schedule.prevWeek && onWeek(schedule.prevWeek)}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label="Next week"
+              disabled={!schedule.nextWeek}
+              onClick={() => schedule.nextWeek && onWeek(schedule.nextWeek)}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </div>
+        <div className="coverage">
+          <div className="ring" style={{ background: `conic-gradient(var(--pine) ${percent}%, #e2e8e3 0)` }}>
+            <span>{percent}%</span>
+          </div>
+          <div>
+            <b>
+              {total - open} of {total} filled
+            </b>
+            <span className={open ? 'warning' : ''}>{open ? `${open} open` : 'Fully staffed'}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="sheet">
+        <div className="toolbar">
+          <div className="legend">
+            {ROLES.map((role) => (
+              <span key={role}>
+                <i className={ROLE_COLOR[role]} />
+                {ROLE_LABEL[role]}
+              </span>
+            ))}
+          </div>
+          <select
+            aria-label="Filter positions"
+            value={filter}
+            onChange={(e) => setFilter(FILTERS.find((f) => f === e.target.value) ?? 'all')}
+          >
+            {FILTERS.map((f) => (
+              <option key={f} value={f}>
+                {FILTER_LABEL[f]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid">
+          <div className="corner">Shift</div>
+          {days.map((date) => (
+            <div key={date} className={`date ${date === schedule.today ? 'today' : ''}`}>
+              <span>{dayName(date).slice(0, 3)}</span>
+              <b>{Number(date.slice(8))}</b>
+            </div>
+          ))}
+
+          {SHIFTS.map((shift) => {
+            const Icon = SHIFT_ICON[shift];
+            return (
+              <div key={shift} className="row">
+                <div className={`shift ${shift}`}>
+                  <Icon size={21} />
+                  <b>{SHIFT_INFO[shift].label}</b>
+                  <span>{SHIFT_INFO[shift].hours}</span>
+                </div>
+                {days.map((date) => {
+                  const cells = schedule.cells.filter(
+                    (c) => c.date === date && c.shift === shift && visible(c),
+                  );
+                  return (
+                    <div key={date} className={`cell ${date === schedule.today ? 'today' : ''}`}>
+                      {cells
+                        .flatMap((c) => positions(c, filter === 'open'))
+                        .map((p) => (
+                          <Position
+                            key={p.key}
+                            post={p.post}
+                            holder={p.holder}
+                            name={
+                              p.holder && shortName(staff.get(p.holder.staffId) ?? { name: p.holder.staffId })
+                            }
+                            onClick={() => onInspect({ post: p.post, holder: p.holder })}
+                          />
+                        ))}
+                      {cells
+                        .filter((c) => c.over > 0)
+                        .map((c) => (
+                          <span key={c.role} className="over" title="Booked beyond the coverage rule">
+                            +{c.over} {ROLE_LABEL[c.role]} over
+                          </span>
+                        ))}
+                      {cells.length === 0 && <span className="blank">–</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          <div className="row away">
+            <div className="shift">
+              <Plane size={19} />
+              <b>Away</b>
+            </div>
+            {days.map((date) => (
+              <div key={date} className={`cell ${date === schedule.today ? 'today' : ''}`}>
+                {schedule.absences
+                  .filter((a) => a.start <= date && date <= a.end)
+                  .map((a) => {
+                    const person = staff.get(a.staffId);
+                    return (
+                      <span
+                        key={a.id}
+                        className={`absence ${a.kind}`}
+                        title={`${person?.name}: ${ABSENCE_LABEL[a.kind]}`}
+                      >
+                        {person ? shortName(person) : a.staffId}
+                        <small>{ABSENCE_LABEL[a.kind]}</small>
+                      </span>
+                    );
+                  })}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <footer>
+        <BadgeCheck size={15} /> Certification required <span /> Select any position for details
+      </footer>
+    </section>
+  );
+}
+
+interface Slot {
+  key: string;
+  post: Post;
+  holder: Assignment | null;
+}
+
+/** People first, then each open position, so a cell keeps the same footprint as it fills. */
+function positions(cell: CellView, openOnly: boolean): Slot[] {
+  const post = { date: cell.date, shift: cell.shift, role: cell.role };
+  const open = (skill: CellView['skill'], count: number, tag: string) =>
+    Array.from({ length: count }, (_, i) => ({
+      key: `${cell.role}-${tag}-${i}`,
+      post: { ...post, skill },
+      holder: null,
+    }));
+  const people = [...cell.assigned]
+    .sort((a, b) => Number(b.skill !== null) - Number(a.skill !== null))
+    .map((a) => ({ key: String(a.id), post: { ...post, skill: a.skill }, holder: a }));
+  return [
+    ...(openOnly ? [] : people),
+    ...open(cell.skill, cell.openSkilled, 'skilled'),
+    ...open(null, cell.openGeneral, 'open'),
+  ];
+}
+
+interface PositionProps {
+  post: Post;
+  holder: Assignment | null;
+  name: string | null;
+  onClick: () => void;
+}
+
+function Position({ post, holder, name, onClick }: PositionProps) {
+  return (
+    <button
+      type="button"
+      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'}`}
+      title={`${postLabel(post)} · ${name ?? 'Open'}`}
+      onClick={onClick}
+    >
+      <strong>
+        {name ?? (
+          <>
+            <Plus size={13} />
+            Open
+          </>
+        )}
+      </strong>
+      <small>
+        {ROLE_LABEL[post.role]}
+        {post.skill && <BadgeCheck size={13} aria-label={SKILL_LABEL[post.skill]} />}
+      </small>
+    </button>
+  );
+}

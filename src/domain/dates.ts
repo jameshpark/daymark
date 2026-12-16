@@ -67,14 +67,25 @@ export function formatDates(dates: readonly IsoDate[]): string {
   return `${formatDay(first)} – ${formatDay(last)}`;
 }
 
-/** "every day", "weekdays", "weekends" or "Tue, Thu". */
+/** "every day", "weekdays", "weekends", "Mon – Thu, Sat" or "Tue, Thu". Runs of three or more collapse. */
 export function formatWeekdays(weekdays: readonly Weekday[]): string {
-  const key = [...new Set(weekdays)].sort().join('');
+  const days = [...new Set(weekdays)].sort();
+  const key = days.join('');
   if (key === '1234567') return 'every day';
   if (key === '12345') return 'weekdays';
   if (key === '67') return 'weekends';
-  return [...new Set(weekdays)]
-    .sort()
-    .map((d) => WEEKDAY_NAMES[d - 1]?.slice(0, 3))
+  const runs: { first: Weekday; last: Weekday }[] = [];
+  for (const day of days) {
+    const run = runs.at(-1);
+    if (run && run.last === day - 1) run.last = day;
+    else runs.push({ first: day, last: day });
+  }
+  const short = (d: Weekday) => WEEKDAY_NAMES[d - 1]?.slice(0, 3) ?? '';
+  return runs
+    .flatMap(({ first, last }) =>
+      last - first >= 2
+        ? [`${short(first)} – ${short(last)}`]
+        : Array.from({ length: last - first + 1 }, (_, i) => short(first + i)),
+    )
     .join(', ');
 }

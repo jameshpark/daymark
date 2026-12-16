@@ -22,7 +22,7 @@ import * as repo from './repo';
  * three open shifts, next week an empty draft. The open shifts are a fixture:
  * a test holds the story the README tour tells.
  */
-export const COMMUNITY = { name: 'Willow House', tagline: 'Assisted living and memory care' };
+export const COMMUNITY = { name: 'Willow House', tagline: 'assisted living and memory care' };
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const SHIFT_CODE: Record<string, Shift> = { D: 'day', E: 'evening', N: 'night' };
