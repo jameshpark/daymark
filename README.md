@@ -1,0 +1,73 @@
+# Daymark
+
+A weekly staffing desk for a senior care community. Tell it what changed; it shows what it did and why.
+
+![The week after "Fill all open shifts": two posts filled with reasons, one honest gap and a one-move fix](docs/screenshot.png)
+
+The demo is Willow House, an assisted living and memory care community: 30 staff across RN, LPN, CNA and Med Tech, two certifications (memory care, med pass), full-time, part-time and PRN, each with their own availability, preferred shift and time off. Last week is closed, this week is in progress with a few gaps, and next week is an empty draft.
+
+## Run
+
+```sh
+npm install && npm run dev
+```
+
+Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`; `npm run reset` starts the demo over. No API key needed. Add one to chat through Claude or OpenAI (see Config).
+
+## The 60-second tour
+
+1. Click **Fill all open shifts**. Two posts fill, each with why that person won. Sunday's day RN stays open with a tally of who was ruled out and why, and the reply offers one fix.
+2. Click **Use this fix**. It drafts "Move Owen Brooks to Sun … day and have Nina Shah cover the night" into the box; press Enter. 63 of 63.
+3. Type "Maria called out sick Saturday". She moves to the Away row, her shift shows struck through, and her replacement glows.
+4. Type "Swap Jordan and Priya on Tuesday".
+5. Press **Undo**. The reply names exactly what it reversed. Reload the page: the schedule, the chat and the undo target are all still there.
+
+Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it in one message, and last week refuses changes.
+
+## How it decides
+
+- **Hard rules never bend**, and one function checks them all (`src/scheduler/constraints.ts`): role, certification, time off, availability, one shift a day, 10 hours' rest (across week boundaries too) and the weekly hour cap. The database refuses a double booking, a wrong role or a missing certification whatever the caller does.
+- **Who gets a shift:** core staff before PRN, then the lowest share of contracted hours, then whoever prefers that shift, then fewest certifications another post might need. Every pick carries that reason.
+- **Fill is greedy, most constrained post first.** A post nobody can take stays open and says why. If nobody can take it directly, it looks for one same-day move plus a backfill and offers it as a draft, applied both or neither.
+- **Rule changes never unassign anyone.** Lower a total and the extra people show as "over" so you decide who goes. Ask for more people than hold the role and it refuses with the math.
+
+## Where the AI sits
+
+- The model translates; the server decides. Each message is one model call that picks one typed operation (`src/server/operations.ts`) or asks a short question back. The server plans it, writes it in one transaction and replies with its own summary of the change.
+- With no key, a local interpreter maps messages to the same operations. The badge under "Schedule assistant" says which one is answering.
+- The model gets today's date, the week on screen, the vocabulary and the last 8 messages. It never sees the roster or the schedule; names go to the server as typed. Questions are only offered read operations, and the server answers them from the schedule.
+- If the provider fails, the local interpreter answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429"). A slow answer that lands after another tab changed the schedule is refused as stale.
+
+## Scope
+
+- "Can you fill Saturday?" is a request and runs. "Can Lily cover Saturday?" is a question and changes nothing.
+- A bare weekday, "this week" and "next week" count from the week on screen. "Next Saturday" could be either, so it asks.
+- Coverage numbers are totals per shift: "Weekends need 3 CNAs on day shift" sets 3. "One more CNA" asks for the total.
+- One change per message. Undo walks back through changes in order.
+
+## Tradeoffs
+
+- Greedy fill plus one move, not a solver: every pick is explainable, but a gap that needs two moves stays a gap.
+- sql.js writes the whole file after each change: no native build on any Node version, fine for one desk, wrong for many writers.
+- Each turn loads every row. That's instant at 30 people and a few weeks; past a few hundred staff I'd query by week.
+- One certified subset per shift and role ("2 of the 4 day CNAs need memory care"), not arbitrary skill mixes.
+- Weeks close, not days: you can still correct Monday on Wednesday.
+
+## Config
+
+| Chat                 | Set                                                                             | Default model                   |
+| -------------------- | ------------------------------------------------------------------------------- | ------------------------------- |
+| Claude               | `ANTHROPIC_API_KEY`, optional `ANTHROPIC_MODEL`, `ANTHROPIC_BASE_URL`           | `claude-opus-5-5`               |
+| OpenAI or compatible | `OPENAI_API_KEY`, optional `OPENAI_MODEL`, `OPENAI_BASE_URL` (Chat Completions) | `gpt-6.3-astra` (Responses API) |
+| Local interpreter    | no key, or `CHAT_MODE=local`                                                    | none                            |
+
+Set them in your shell or a `.env` (see `.env.example`). With both keys, Claude answers unless `CHAT_MODE=openai`. The defaults were measured, not assumed: [docs/model-eval.md](docs/model-eval.md).
+
+## Checks
+
+```sh
+npm run check   # typecheck, lint, format and tests
+npm run proof   # the tour and every chat action in a headless browser, checked against the schedule
+```
+
+`npm run proof` needs `npx playwright install chromium-headless-shell` once, and uses whatever chat mode your environment selects.
