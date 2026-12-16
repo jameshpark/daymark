@@ -1,0 +1,87 @@
+import { z } from 'zod';
+import {
+  absenceKindSchema,
+  isoDateSchema,
+  roleSchema,
+  shiftSchema,
+  skillSchema,
+  weekdaySchema,
+} from './model';
+
+// The HTTP contract between the server and the web app, and the shapes stored as JSON in SQLite.
+
+const postShape = {
+  date: isoDateSchema,
+  shift: shiftSchema,
+  role: roleSchema,
+  skill: skillSchema.nullable(),
+};
+const assignmentSchema = z.object({
+  ...postShape,
+  id: z.number().int(),
+  staffId: z.string(),
+  reason: z.string(),
+});
+const absenceSchema = z.object({
+  id: z.number().int(),
+  staffId: z.string(),
+  start: isoDateSchema,
+  end: isoDateSchema,
+  kind: absenceKindSchema,
+});
+const countsSchema = z.object({
+  total: z.number().int(),
+  skill: skillSchema.nullable(),
+  skilled: z.number().int(),
+});
+
+/** What one change wrote, with row ids, so it can be shown and reversed exactly. */
+export const diffSchema = z.object({
+  added: z.array(assignmentSchema),
+  removed: z.array(assignmentSchema),
+  absencesAdded: z.array(absenceSchema),
+  absencesRemoved: z.array(absenceSchema),
+  rules: z.array(
+    z.object({
+      weekday: weekdaySchema,
+      shift: shiftSchema,
+      role: roleSchema,
+      before: countsSchema,
+      after: countsSchema,
+    }),
+  ),
+});
+export type Diff = z.infer<typeof diffSchema>;
+
+/** Facts a reply carries beyond its text, stored with the message so its card rebuilds after a reload. */
+export const detailsSchema = z.object({
+  /** Posts still open after the change, each with why nobody could take it. */
+  gaps: z.array(z.object({ ...postShape, count: z.number().int(), reason: z.string() })).optional(),
+});
+export type Details = z.infer<typeof detailsSchema>;
+
+export type HandledBy = 'local' | 'model' | 'fallback';
+
+export interface ChangeView {
+  id: number;
+  kind: 'edit' | 'undo';
+  summary: string;
+  diff: Diff;
+}
+
+export interface MessageView {
+  id: number;
+  at: string;
+  role: 'user' | 'assistant';
+  text: string;
+  handledBy: HandledBy | null;
+  change: ChangeView | null;
+  details: Details;
+}
+
+export interface ChatResponse {
+  /** False when nothing could be done: a refusal, a question back or a stale tab. */
+  ok: boolean;
+  messages: MessageView[];
+  head: number;
+}

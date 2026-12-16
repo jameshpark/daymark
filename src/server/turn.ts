@@ -1,0 +1,84 @@
+import type { ChatResponse, Details, HandledBy } from '../domain/api';
+import type { Edit, World } from '../domain/model';
+import type { Store } from './db';
+import { applyDiff, applyEdit, invertDiff, isEmptyEdit } from './diff';
+import * as repo from './repo';
+
+/** What a message comes to once it's been understood and planned against the current schedule. */
+export type Outcome =
+  | { kind: 'reply'; ok: boolean; text: string; details?: Details }
+  | { kind: 'write'; summary: string; edit: Edit; text: string; details?: Details }
+  | { kind: 'undo' };
+
+export interface TurnInput {
+  message: string;
+  /** The newest change the sender had seen. */
+  head: number;
+  handledBy: HandledBy;
+}
+
+export const STALE_REPLY =
+  "The schedule changed in another tab. I've loaded the latest; send again if it still applies.";
+
+/**
+ * The only code that writes the schedule. One message is one transaction: it checks
+ * the sender saw the latest change, plans against the rows as they are now, writes
+ * the edit, logs it as one undoable change and records both sides of the exchange.
+ * Anything that throws leaves no trace.
+ */
+export function runTurn(store: Store, input: TurnInput, decide: (world: World) => Outcome): ChatResponse {
+  return store.transaction(() => {
+    const userId = repo.insertMessage(store, {
+      role: 'user',
+      text: input.message,
+      handledBy: null,
+      changeId: null,
+      details: {},
+    });
+    const say = (text: string, changeId: number | null = null, details: Details = {}) =>
+      repo.insertMessage(store, { role: 'assistant', text, handledBy: input.handledBy, changeId, details });
+
+    let ok = true;
+    if (input.head !== repo.headChange(store)) {
+      ok = false;
+      say(STALE_REPLY);
+    } else {
+      const outcome = decide(repo.loadWorld(store));
+      if (outcome.kind === 'reply') {
+        ok = outcome.ok;
+        say(outcome.text, null, outcome.details);
+      } else if (outcome.kind === 'write') {
+        const change = isEmptyEdit(outcome.edit)
+          ? null
+          : repo.insertChange(store, {
+              kind: 'edit',
+              summary: outcome.summary,
+              diff: applyEdit(store, outcome.edit),
+              reverts: null,
+            });
+        say(outcome.text, change?.id ?? null, outcome.details);
+      } else {
+        ok = undo(store, say);
+      }
+    }
+    return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
+  });
+}
+
+function undo(store: Store, say: (text: string, changeId: number | null) => void): boolean {
+  const target = repo.undoTarget(store);
+  if (!target) {
+    say("There's nothing to undo.", null);
+    return false;
+  }
+  const diff = invertDiff(target.diff);
+  applyDiff(store, diff);
+  const change = repo.insertChange(store, {
+    kind: 'undo',
+    summary: `Undid: ${target.summary}`,
+    diff,
+    reverts: target.id,
+  });
+  say(`${change.summary}.`, change.id);
+  return true;
+}

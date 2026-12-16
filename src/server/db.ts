@@ -92,7 +92,7 @@ CREATE TABLE message (
   text       TEXT NOT NULL,
   change_id  INTEGER REFERENCES change (id),
   handled_by TEXT CHECK (handled_by IN ('local', 'model', 'fallback')),
-  details    TEXT
+  details    TEXT NOT NULL
 );
 `;
 

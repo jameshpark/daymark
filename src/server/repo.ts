@@ -1,5 +1,14 @@
 import { z } from 'zod';
 import {
+  detailsSchema,
+  diffSchema,
+  type ChangeView,
+  type Details,
+  type Diff,
+  type HandledBy,
+  type MessageView,
+} from '../domain/api';
+import {
   absenceKindSchema,
   employmentSchema,
   isoDateSchema,
@@ -150,4 +159,94 @@ export function insertAssignment(store: Store, a: AssignmentDraft & { id?: numbe
 
 export function deleteAssignment(store: Store, id: number): void {
   store.run('DELETE FROM assignment WHERE id = ?', [id]);
+}
+
+const changeRow = z.object({
+  id: z.number().int(),
+  kind: z.enum(['edit', 'undo']),
+  summary: z.string(),
+  diff: z.string(),
+});
+const messageRow = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  role: z.enum(['user', 'assistant']),
+  text: z.string(),
+  handled_by: z.enum(['local', 'model', 'fallback']).nullable(),
+  details: z.string(),
+  change_id: z.number().int().nullable(),
+});
+
+const parseDiff = (json: string): Diff => diffSchema.parse(JSON.parse(json));
+
+export function insertChange(
+  store: Store,
+  change: { kind: 'edit' | 'undo'; summary: string; diff: Diff; reverts: number | null },
+): ChangeView {
+  const id = store.run('INSERT INTO change (at, kind, summary, diff, reverts) VALUES (?, ?, ?, ?, ?)', [
+    new Date().toISOString(),
+    change.kind,
+    change.summary,
+    JSON.stringify(change.diff),
+    change.reverts,
+  ]);
+  return { id, kind: change.kind, summary: change.summary, diff: change.diff };
+}
+
+/** The newest change id. A tab that saw an older one is looking at a stale schedule. */
+export function headChange(store: Store): number {
+  return (
+    store.all('SELECT COALESCE(MAX(id), 0) AS id FROM change', null, z.object({ id: z.number().int() }))[0]
+      ?.id ?? 0
+  );
+}
+
+/** The newest edit that hasn't been undone. Undo walks back through edits in order. */
+export function undoTarget(store: Store): ChangeView | null {
+  const [row] = store.all(
+    `SELECT id, kind, summary, diff FROM change c
+     WHERE kind = 'edit' AND NOT EXISTS (SELECT 1 FROM change u WHERE u.reverts = c.id)
+     ORDER BY id DESC LIMIT 1`,
+    null,
+    changeRow,
+  );
+  return row ? { ...row, diff: parseDiff(row.diff) } : null;
+}
+
+export function insertMessage(
+  store: Store,
+  m: {
+    role: 'user' | 'assistant';
+    text: string;
+    handledBy: HandledBy | null;
+    changeId: number | null;
+    details: Details;
+  },
+): number {
+  return store.run(
+    'INSERT INTO message (at, role, text, change_id, handled_by, details) VALUES (?, ?, ?, ?, ?, ?)',
+    [new Date().toISOString(), m.role, m.text, m.changeId, m.handledBy, JSON.stringify(m.details)],
+  );
+}
+
+/** The transcript, oldest first, each reply with the change it made. */
+export function listMessages(store: Store, afterId = 0): MessageView[] {
+  const changes = new Map(
+    store
+      .all(
+        'SELECT id, kind, summary, diff FROM change WHERE id IN (SELECT change_id FROM message WHERE id > ?)',
+        [afterId],
+        changeRow,
+      )
+      .map((c) => [c.id, { ...c, diff: parseDiff(c.diff) }]),
+  );
+  return store.all('SELECT * FROM message WHERE id > ? ORDER BY id', [afterId], messageRow).map((m) => ({
+    id: m.id,
+    at: m.at,
+    role: m.role,
+    text: m.text,
+    handledBy: m.handled_by,
+    details: detailsSchema.parse(JSON.parse(m.details)),
+    change: m.change_id === null ? null : (changes.get(m.change_id) ?? null),
+  }));
 }
