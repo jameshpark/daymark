@@ -96,6 +96,28 @@ test('a message the reader cannot place changes nothing and offers what it could
   assert.ok(c.pending());
 });
 
+test('a call-out that also asks for cover is the call-out, whose preview proposes the cover', async () => {
+  for (const message of [
+    "Rose can't make it Saturday, find cover",
+    "Rose can't make it Saturday, fill her spot",
+    'Rose called out Saturday, find someone for her shift',
+    'Rose is out sick Saturday so get someone to cover',
+  ]) {
+    const c = await conversation();
+    const reply = await c.say(message);
+    assert.match(reply.text, /^Rose Baker (?:unavailable|out sick) Sat Dec 19/, message);
+    c.apply();
+    const saturday = c
+      .world()
+      .assignments.filter((a) => a.date === '2026-12-19' && a.shift === 'day')
+      .map((a) => a.staffId);
+    assert.ok(
+      !saturday.includes('rose-baker') && saturday.includes('lily-chen'),
+      `${message}: ${saturday.join(', ')}`,
+    );
+  }
+});
+
 test('two changes in one message change nothing and come back as one-at-a-time choices', async () => {
   const c = await conversation();
   const before = c.world();

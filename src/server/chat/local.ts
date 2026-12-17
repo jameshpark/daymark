@@ -78,7 +78,7 @@ const given = (parts: Record<string, unknown>) =>
 const RESERVED = [
   'and|or|with|on|for|to|off|from|at|in|this|next|last|a|an|his|her|their|its|it|them|him|she|he|they|we|you|i|me|my|our',
   'is|was|will|has|had|be|out|sick|can|could|would|should|cover|covers|take|takes|work|works|swap|switch|trade',
-  'give|put|move|fill|who|what|replace|have|let|get|as|shift|shifts|nobody|someone|anyone|everyone|somebody|anybody',
+  'give|put|move|fill|find|who|what|replace|have|let|get|as|shift|shifts|nobody|someone|anyone|everyone|somebody|anybody',
 ].join('|');
 const N = `(?:@n\\d+|(?!(?:${RESERVED})(?: |$))[a-z][a-z'-]*)`;
 const D = '@d\\d+(?: (?:(?:and|&|on|in|of|for) )?@d\\d+)*';
@@ -92,6 +92,11 @@ const FOR_THEM = `(?: (?:for (?:her|him|them|it|(?<for>${N}))|(?:her|his|their) 
 // "Ask" isn't here: asking someone is a message to send, not a booking (see OUTREACH).
 const ASKS = '(?:and |then |with |so |but )?(?:have |let |get |make |put )?';
 const COVER = ` ${ASKS}(?<cover>${N})(?: (?:to|can|will|should|is going to))? ${DOING}${FOR_THEM}`;
+/** A post the message points back to: "her shift", "it", "that one". */
+const REF =
+  '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|the (?:shift|post|spot|gap|opening)';
+// "Rose is out Saturday, find cover": the call-out's preview already proposes cover, so naming nobody adds nothing.
+const SEEK = ` (?:(?:and|so|then|please) )*(?:(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to (?:cover|fill in)|in))?|(?:fill|cover) (?:${REF}))(?: for (?:${REF}))?`;
 const OUT = [
   "(?:(?:has|had|is|was|'s|will be|just) )?(?:called|calls|call) (?:out|in|off)(?: sick)?",
   "(?:is|was|'s|will be|is going to be) (?:out|off|away|sick|unavailable|ill)(?: sick| on (?:pto|vacation|leave)| pto| personal)?",
@@ -323,16 +328,16 @@ function calledOutOn(
   );
 }
 command(
-  `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? (?<when>${WHEN}))?(?:${COVER})?$`,
+  `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? (?<when>${WHEN}))?(?:${COVER}|${SEEK})?$`,
   callout,
 );
 command(
-  `^(?<who>${N}) (?:needs|wants|requested|asked for|has|is taking|took|gets|will take) (?<when>${WHEN}) off(?:${COVER})?$`,
+  `^(?<who>${N}) (?:needs|wants|requested|asked for|has|is taking|took|gets|will take) (?<when>${WHEN}) off(?:${COVER}|${SEEK})?$`,
   callout,
 );
 command(`^give (?<who>${N}) (?<when>${WHEN}) off$`, callout);
 command(
-  `^(?:mark|log) (?<who>${N}) (?:as )?(?:out|off|sick)(?: sick| on pto| pto| personal)?(?: (?<when>${WHEN}))?(?:${COVER})?$`,
+  `^(?:mark|log) (?<who>${N}) (?:as )?(?:out|off|sick)(?: sick| on pto| pto| personal)?(?: (?<when>${WHEN}))?(?:${COVER}|${SEEK})?$`,
   callout,
 );
 
@@ -715,9 +720,6 @@ const QW =
   '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|with|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
 const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?| (?<object>@n\\d+))?`;
 const HOURS = '(?:hours|weekly hours|contracted hours|contract hours|max|limit)';
-/** A post the message points back to: "her shift", "it", "that one". */
-const REF =
-  '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|the (?:shift|post|spot|gap|opening)';
 const QUESTIONS: [RegExp, Answer][] = [
   [
     new RegExp(
