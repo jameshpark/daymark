@@ -657,9 +657,10 @@ select:hover {
 }
 .absence {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 4px;
+  gap: 0 4px;
   padding: 4px 8px;
   border-radius: 7px;
   font-size: 12px;
@@ -686,10 +687,11 @@ select:hover {
 }
 .ghost {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 4px;
-  height: 28px;
+  gap: 0 4px;
+  min-height: 28px;
   padding: 0 clamp(6px, 0.65vw, 12px);
   border: 1px dashed var(--mark);
   border-radius: 8px;
@@ -1396,10 +1398,7 @@ article section h3::before {
   }
   .ghost,
   .absence {
-    flex-direction: column;
-    height: auto;
-    padding: 3px;
-    gap: 0;
+    padding: 3px 5px;
   }
 }
 @media (max-height: 810px) and (min-width: 1000px) {
@@ -1652,7 +1651,7 @@ article section h3::before {
     font-size: 14px;
   }
   .ghost {
-    height: 34px;
+    min-height: 34px;
     padding-inline: 14px 12px;
     font-size: 13.5px;
   }
