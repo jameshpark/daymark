@@ -48,13 +48,15 @@ Then try "Fill all open shifts" on next week's empty draft: it staffs it in one 
 
 ## Where the AI sits
 
-No message writes. The local grammar, a model and the fallback all produce the same typed operations (`src/server/operations.ts`), and a change comes back as a preview; only your **Apply** on it, or Undo, writes. `test/boundary.test.ts` runs 100 hand-written messages (`test/table.ts`) with no model, a scripted model that misreads on purpose and a failing one, and checks the schedule is unchanged after each until Apply.
+With a key, the model reads every message you type, the server decides what can change, and Apply is the boundary. The grammar is the keyless path and the instant path for the app's own buttons.
 
-- The grammar (`src/server/chat/local.ts`) reads every message first, with no model call. Undo, Cancel and anything with "not" or "don't" stay with it. A command it reads whole is planned, a question it can answer is answered from the schedule, and anything missing or left over gets a question back with complete messages to send.
-- A message the grammar can't read in full goes to the model when there is one: wording like "Maria is under the weather Saturday", and questions like "What if Maria is out Saturday?" or "Who is on the floor tomorrow?". A question can only be answered, never turned into a change. The model picks one typed operation or asks back; the server plans it into the same preview card.
+No message writes. The grammar, a model and the fallback all produce the same typed operations (`src/server/operations.ts`), and a change comes back as a preview; only your **Apply** on it, or Undo, writes. `test/boundary.test.ts` runs 100 hand-written messages (`test/table.ts`) with no model, a scripted model that misreads on purpose and a failing one, and checks the schedule is unchanged after each until Apply.
+
+- With a key, every typed message goes to the model, even one the grammar could read: "Maria is under the weather Saturday", "Ben says he'll take it", "sorry, I meant Friday night". It picks one typed operation or asks back; the server plans it into the same preview card and refuses what the rules don't allow. A question is only answered, never turned into a change.
+- The grammar (`src/server/chat/local.ts`) reads Undo, Cancel and the app's own commands (a choice, a button's draft, an example) with no model call. With no key it reads everything: a command it reads whole is planned, a question it can answer is answered from the schedule, and anything missing or left over gets a question back with complete messages to send.
 - Every reply says which reader handled it, under its text: "Read by the local interpreter", "Read by Claude · claude-opus-5-5" and the like, or the fallback and why. The badge under "Schedule assistant" says which model is configured.
-- The model sees a system prompt (today's date, the week on screen, the vocabulary and the rules above) and your last 4 messages, never the server's replies, the roster or the schedule.
-- If the provider fails, the grammar answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429").
+- The model sees the team (roles, certifications, contracted hours), the week on screen with who holds each post and what's open, who's away, open asks by id, the preview waiting for Apply, its own last reply and your last 4 messages. The rules and the team are a cached prefix on Claude; OpenAI caches on its own.
+- If the provider fails, the grammar reads that message and the reply says so ("Read locally: the model didn't answer (Anthropic returned 429).").
 - Not supported, with or without a model: adding people to the team (it says so), more than one change per message, "except", conditions ("If Maria is out Saturday, have Caleb cover" is only answered), languages other than English, and without a model "her" or "him" for a person.
 
 ## Scope
@@ -101,7 +103,7 @@ No message writes. The local grammar, a model and the fallback all produce the s
 | OpenAI or compatible | `OPENAI_API_KEY`, optional `OPENAI_MODEL`, `OPENAI_BASE_URL` (Chat Completions) | `gpt-6.3-astra` (Responses API) |
 | Local interpreter    | no key, or `CHAT_MODE=local`                                                    | none                            |
 
-Set them in your shell or a `.env` (see `.env.example`). With both keys, Claude answers unless `CHAT_MODE=openai`. How both defaults did on the paraphrase set, at a named revision: [docs/model-eval.md](docs/model-eval.md).
+Set them in your shell or a `.env` (see `.env.example`). With both keys, Claude answers unless `CHAT_MODE=openai`. How both defaults did with the model reading first and with the grammar reading first, on the table and seven multi-turn jobs: [docs/model-eval.md](docs/model-eval.md).
 
 ## Checks
 
