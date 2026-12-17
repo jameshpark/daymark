@@ -695,20 +695,30 @@ try {
   const otherTab = await openPage(1440, 900);
   reply = await turn(page, 'Maria is out next Saturday');
   const choices = reply?.details.choices ?? [];
+  // The grammar offers the Saturday on screen first; a model asks in its own words and order, maybe without choices.
+  const pick = choices.find(
+    (c) => c.message.includes(formatDay(nextSat).slice(4)) || c.message.includes(nextSat),
+  );
   check(
-    '"next Saturday" asks which, with both dates as drafts',
-    !reply?.change && !reply?.details.proposal && choices.length === 2 && (reply?.text ?? '').includes('?'),
+    keyed ? '"next Saturday" asks which' : '"next Saturday" asks which, with both dates as drafts',
+    !reply?.change &&
+      !reply?.details.proposal &&
+      (reply?.text ?? '').includes('?') &&
+      (keyed || (choices.length === 2 && pick === choices[0])),
     said(reply),
   );
+  const answer = pick?.message ?? `Maria is out ${formatDay(nextSat)}`;
   head = (await week()).head;
-  await page.locator('.choice').first().click();
+  if (pick) {
+    await page.locator('.choice', { hasText: pick.label }).last().click();
+    check(
+      'a choice drafts its message into the composer without sending it',
+      (await composer.inputValue()) === pick.message && (await week()).head === head,
+    );
+  }
+  reply = await change(page, pick ? () => page.keyboard.press('Enter') : answer, 'next Saturday');
   check(
-    'a choice drafts its message into the composer without sending it',
-    (await composer.inputValue()) === choices[0]?.message && (await week()).head === head,
-  );
-  reply = await change(page, () => page.keyboard.press('Enter'), 'next Saturday');
-  check(
-    'applying the first draft (the Saturday on screen) logs leave on that date only',
+    'applying the Saturday on screen logs leave on that date only',
     wrote(reply).includes(`away maria-garcia ${nextSat} ${nextSat}`),
     said(reply),
   );
@@ -719,7 +729,7 @@ try {
     'a tab that missed a change is refused, then shows the turns it missed',
     (await week()).head === head &&
       !reply?.change &&
-      (await otherTab.locator('.history .user').allInnerTexts()).includes(choices[0]?.message ?? ''),
+      (await otherTab.locator('.history .user').allInnerTexts()).includes(answer),
     said(reply),
   );
 
