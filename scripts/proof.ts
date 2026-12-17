@@ -5,15 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page, type Route } from 'playwright';
 import type { Diff, MessageView, ScheduleView, TranscriptView } from '../src/domain/api';
-import { addDays, formatDay } from '../src/domain/dates';
+import { addDays, formatDay, weekStartOf } from '../src/domain/dates';
+import { interpret } from '../src/server/chat/local';
 
 /**
  * The README tour, the hard Saturday, and every kind of chat message, driven in a headless browser
  * against a fresh copy of the demo, at desktop and phone widths. Each step is
  * checked against the schedule API and the exact rows its change wrote, not the reply. Screenshots go to the folder
  * given (default data/proof). Chat mode comes from the environment, as for `npm run dev`; with no
- * API key, a scripted stand-in for the model answers the two paraphrases, so previews and Apply
- * are checked either way.
+ * API key, a scripted stand-in for the model answers the two paraphrases and reads everything else
+ * as the grammar does, so previews and Apply are checked either way.
  *
  *   npx playwright install chromium-headless-shell   (once)
  *   npm run proof
@@ -35,6 +36,35 @@ const PARAPHRASES: Record<string, { name: string; input: object }> = {
     input: { staff: 'Sam', start: '__FRI__', kind: 'pto' },
   },
 };
+interface ChatMessage {
+  role: string;
+  content: string | { text?: string }[];
+}
+const text = (m: ChatMessage | undefined) =>
+  typeof m?.content === 'string' ? m.content : (m?.content.map((p) => p.text ?? '').join('') ?? '');
+
+/** The stand-in's tool call: a paraphrase as scripted, anything else as the grammar reads it. */
+async function standIn(request: { messages: ChatMessage[] }) {
+  const said = text(request.messages.at(-1)).split('New message:\n').at(-1)?.trim() ?? '';
+  const system = request.messages
+    .filter((m) => m.role === 'system')
+    .map(text)
+    .join('\n');
+  const today = /Today is [^(]*\((\d{4}-\d{2}-\d{2})\)/.exec(system)?.[1] ?? '';
+  const monday = addDays(/the week after starts (\d{4}-\d{2}-\d{2})/.exec(system)?.[1] ?? '', -7);
+  const hit = PARAPHRASES[said];
+  if (hit)
+    return { name: hit.name, arguments: JSON.stringify(hit.input).replace('__FRI__', addDays(monday, 4)) };
+  const { staff } = await week(monday);
+  const reading = interpret(said, { today, week: monday, from: weekStartOf(today) }, staff);
+  if (reading.kind === 'call') return { name: reading.name, arguments: JSON.stringify(reading.input) };
+  const choices = (reading.choices ?? []).slice(0, 3).map((c) => c.message);
+  return {
+    name: 'ask',
+    arguments: JSON.stringify({ question: reading.text, ...(choices.length && { choices }) }),
+  };
+}
+
 const keyed =
   Boolean(process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY) && process.env.CHAT_MODE !== 'local';
 const stand_in = keyed ? null : scriptedModel(port + 1);
@@ -67,38 +97,29 @@ function scriptedModel(at: number) {
     let body = '';
     req.on('data', (chunk: Buffer) => (body += chunk.toString()));
     req.on('end', () => {
-      const request = JSON.parse(body) as { messages: { role: string; content: unknown }[] };
-      // The newest message comes last; earlier ones are listed above it.
-      const said =
-        JSON.stringify(request.messages.at(-1)?.content ?? '')
-          .split('New message:')
-          .at(-1) ?? '';
-      const friday = /Fri = (\d{4}-\d{2}-\d{2})/.exec(JSON.stringify(request.messages))?.[1] ?? '';
-      const hit = Object.entries(PARAPHRASES).find(([text]) => said.includes(text))?.[1];
-      const call = hit
-        ? { name: hit.name, arguments: JSON.stringify(hit.input).replace('__FRI__', friday) }
-        : { name: 'ask', arguments: JSON.stringify({ question: "I didn't catch that." }) };
-      res.setHeader('Content-Type', 'application/json');
-      res.end(
-        JSON.stringify({
-          id: 'scripted',
-          object: 'chat.completion',
-          created: 0,
-          model: 'scripted',
-          choices: [
-            {
-              index: 0,
-              message: {
-                role: 'assistant',
-                content: null,
-                tool_calls: [{ id: 'call-1', type: 'function', function: call }],
+      void standIn(JSON.parse(body) as { messages: ChatMessage[] }).then((call) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            id: 'scripted',
+            object: 'chat.completion',
+            created: 0,
+            model: 'scripted',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [{ id: 'call-1', type: 'function', function: call }],
+                },
+                finish_reason: 'tool_calls',
               },
-              finish_reason: 'tool_calls',
-            },
-          ],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      );
+            ],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          }),
+        );
+      });
     });
   });
   stub.listen(at, '127.0.0.1');
