@@ -108,3 +108,15 @@ test('the inspector ranks who could take a post and says why everyone else in th
   assert.ok(!saturday.blocked.some((b) => b.name === 'Maria Garcia'));
   assert.ok(!saturday.options.some((o) => o.name === 'Maria Garcia'));
 });
+
+test('weeks with only leave in them can be reached', async () => {
+  const store = await seeded();
+  await respond(store, null, { message: 'Maria is out Jan 5', head: headChange(store), week: MON }, NOW);
+  const view = scheduleView(store, '2027-01-04', TODAY);
+  assert.equal(view.week, '2027-01-04');
+  assert.deepEqual(
+    view.absences.map((a) => [a.staffId, a.start]),
+    [['maria-garcia', '2027-01-05']],
+  );
+  assert.equal(scheduleView(store, '2026-12-28', TODAY).nextWeek, '2027-01-04');
+});

@@ -10,11 +10,14 @@ import { earliestDate } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
 
-/** The week on screen, clamped to the weeks that have data plus the next one to plan. */
+/** The week on screen, clamped to the weeks with shifts or leave in them, plus the next one to plan. */
 export function scheduleView(store: Store, requested: IsoDate | null, today: IsoDate): ScheduleView {
   const world = loadWorld(store);
   const from = weekStartOf(today);
-  const dates = world.assignments.map((a) => a.date).sort();
+  const dates = [
+    ...world.assignments.map((a) => a.date),
+    ...world.absences.flatMap((a) => [a.start, a.end]),
+  ].sort();
   const first = weekStartOf(dates[0] ?? from);
   const last = [addDays(from, 7), weekStartOf(dates.at(-1) ?? from)].sort().at(-1) ?? from;
   const wanted = weekStartOf(requested ?? from);
