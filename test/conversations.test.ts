@@ -942,3 +942,9 @@ test('a no to a named shift is recorded even when the ask was made off the app',
     [['hannah-schmidt', '2026-12-17', 'day', 'CNA', 'declined']],
   );
 });
+
+test('a need past the roster for one date says it stays open that day, not every time', async () => {
+  const c = await conversation();
+  const one = (await c.say('Saturday Dec 19 needs 12 RNs on day shift')).text;
+  assert.match(one, /so at least 7 would stay open that day\. Set it anyway\?$/);
+});

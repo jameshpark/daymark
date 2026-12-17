@@ -767,7 +767,7 @@ export const OPERATIONS = {
         const role = ROLE_LABEL[beyond.role];
         const holders = world.staff.filter((s) => s.roles.includes(beyond.role)).length;
         return reply(
-          `No change made. ${plural(beyond.total, role)} is more than the ${plural(holders, 'person', 'people')} on the team who work as ${role}, so at least ${beyond.total - holders} would stay open every time. Set it anyway?`,
+          `No change made. ${plural(beyond.total, role)} is more than the ${plural(holders, 'person', 'people')} on the team who work as ${role}, so at least ${beyond.total - holders} would stay open ${only ? (only.length > 1 ? 'on those days' : 'that day') : 'every time'}. Set it anyway?`,
           false,
           choices([
             {
