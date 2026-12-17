@@ -14,7 +14,7 @@ import {
   Sunset,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { CellView, ChangeView, ScheduleView } from '../domain/api';
+import type { CellView, ChangeView, Diff, ScheduleView } from '../domain/api';
 import { dayName, formatDay, weekDates, weekdayOf } from '../domain/dates';
 import {
   ABSENCE_LABEL,
@@ -65,13 +65,15 @@ interface Props {
   schedule: ScheduleView;
   /** The change this tab just made: its people glow and the people it removed show struck through. */
   lastChange: ChangeView | null;
+  /** The preview waiting for Apply: who it would add, dashed, and who it would take off, struck through. */
+  proposed: Diff | null;
   onWeek: (week: IsoDate) => void;
   onInspect: (focus: Focus) => void;
   /** Puts a command in the chat box. */
   onDraft: (text: string) => void;
 }
 
-export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props) {
+export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraft }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<{ day: IsoDate; change: number | undefined }>();
   const days = weekDates(schedule.week);
@@ -102,6 +104,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
   const ghosts = (lastChange?.diff.removed ?? []).filter(
     (a) => !working.has(`${a.staffId} ${a.date} ${a.shift}`),
   );
+  const leaving = new Set(proposed?.removed.map((a) => a.id));
   const nameOf = (staffId: string) => shortName(staff.get(staffId) ?? { name: staffId });
 
   const dayClass = (base: string, date: IsoDate) =>
@@ -269,6 +272,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
                             name={p.holder && nameOf(p.holder.staffId)}
                             landing={p.holder ? landing.get(p.holder.id) : undefined}
                             thin={!!p.holder && thin.has(p.holder.id)}
+                            leaving={!!p.holder && leaving.has(p.holder.id)}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
                         ))}
@@ -284,6 +288,20 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
                           >
                             {nameOf(g.staffId)}
                             <small>{ROLE_LABEL[g.role]}</small>
+                          </span>
+                        ))}
+                      {(proposed?.added ?? [])
+                        .filter(
+                          (a) => a.date === date && a.shift === shift && cells.some((c) => c.role === a.role),
+                        )
+                        .map((a) => (
+                          <span
+                            key={`p${a.id}`}
+                            className={`ghost proposed ${ROLE_COLOR[a.role]}`}
+                            title="Proposed: not on the schedule until you apply"
+                          >
+                            {nameOf(a.staffId)}
+                            <small>Proposed</small>
                           </span>
                         ))}
                       {cells
@@ -318,6 +336,18 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
                     >
                       {nameOf(a.staffId)}
                       <small>{ABSENCE_LABEL[a.kind]}</small>
+                    </span>
+                  ))}
+                {(proposed?.absencesAdded ?? [])
+                  .filter((a) => a.start <= date && date <= a.end)
+                  .map((a) => (
+                    <span
+                      key={`p${a.id}`}
+                      className="ghost proposed away-ghost"
+                      title="Proposed: not on the schedule until you apply"
+                    >
+                      {nameOf(a.staffId)}
+                      <small>{ABSENCE_LABEL[a.kind]}?</small>
                     </span>
                   ))}
               </div>
@@ -366,16 +396,18 @@ interface PositionProps {
   landing: number | undefined;
   /** Nobody else could take this post without asking. */
   thin: boolean;
+  /** The preview waiting for Apply would take this person off. */
+  leaving: boolean;
   onClick: () => void;
 }
 
-function Position({ post, holder, name, landing, thin, onClick }: PositionProps) {
+function Position({ post, holder, name, landing, thin, leaving, onClick }: PositionProps) {
   return (
     <button
       type="button"
-      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'} ${thin ? 'thin' : ''}`}
+      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'} ${thin ? 'thin' : ''} ${leaving ? 'leaving' : ''}`}
       style={landing === undefined ? undefined : { animationDelay: `${Math.min(landing, 40) * 18}ms` }}
-      title={`${postLabel(post)} · ${name ?? 'Open'}${thin ? ' · No backup' : ''}`}
+      title={`${postLabel(post)} · ${name ?? 'Open'}${thin ? ' · No backup' : ''}${leaving ? ' · Proposed off' : ''}`}
       onClick={onClick}
     >
       <strong>

@@ -1,7 +1,7 @@
 import { Copy } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
-import { formatRange } from '../domain/dates';
+import { addDays, formatDates, formatRange, formatWeek, runsOf, weekStartOf } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
@@ -27,8 +27,11 @@ interface Line {
 
 const COLLAPSED = 8;
 
-/** Whether a gap a reply raised is open now. One outside the week on screen can't be checked from here. */
-export type GapState = 'open' | 'filled' | 'removed' | 'unknown';
+/**
+ * Whether a gap a reply raised is open now. One outside the week on screen can't be
+ * checked from here, and one a preview projects isn't real until Apply.
+ */
+export type GapState = 'open' | 'filled' | 'removed' | 'unknown' | 'projected';
 
 /** "2 CNAs, 1 memory care". */
 const counts = (role: Role, c: RuleCounts) =>
@@ -41,17 +44,36 @@ interface Props {
   today: string;
   /** Whether the gap is open now, so a line can say a later change filled it, or only what it was then. */
   gapState: (gap: Props['gaps'][number]) => GapState;
-  /** Set on a change that hasn't been written: the card says so and carries its Apply. */
-  preview?: { status: ReactNode; action: ReactNode };
+  /** A change not written yet: its gaps are projected, and its messages can't be copied until Apply. */
+  preview?: boolean;
+  /** What else the plan says, after its lines. */
+  notes?: string[];
+  /** The ways to close the gap it leaves, right after the note that introduces them. */
+  ways?: ReactNode;
+  /** Monday of the week on screen, so the card can say when it reaches other weeks. */
+  week?: string;
+  /** A later Undo took this change back, so its messages are no longer true. */
+  undone?: boolean;
 }
 
 /**
  * What one turn left open, then what it wrote, line by line, or for a preview
  * what it would write. Undo lives under the composer.
  */
-export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Props) {
+export function ChangeCard({
+  diff,
+  gaps,
+  staff,
+  today,
+  gapState,
+  preview,
+  notes = [],
+  ways,
+  week,
+  undone,
+}: Props) {
   const [expanded, setExpanded] = useState(false);
-  const telling = diff && !preview ? whoToTell(diff, staff, today) : null;
+  const telling = diff ? whoToTell(diff, staff, today) : null;
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;
@@ -68,10 +90,11 @@ export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Prop
       if (state === 'filled') return { key, tone: 'filled' as const, text: `Filled since: ${post}` };
       if (state === 'removed')
         return { key, tone: 'filled' as const, text: `Requirement removed since: ${post}` };
+      const label = { open: 'Still open', unknown: 'Left open', projected: 'Would stay open' }[state];
       return {
         key,
         tone: 'open' as const,
-        text: `${state === 'open' ? 'Still open' : 'Left open'}: ${post}`,
+        text: `${label}: ${post}`,
         why: g.reason,
       };
     }),
@@ -103,10 +126,10 @@ export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Prop
     })),
   ];
   const shown = expanded ? lines : lines.slice(0, COLLAPSED);
+  const dates = diff && week ? reach(diff, week) : null;
 
   return (
     <div className={preview ? 'card preview' : 'card'}>
-      {preview && <div className="status">{preview.status}</div>}
       {shown.map((line) => (
         <div key={line.key} className={`line ${line.tone}`}>
           <i>{MARK[line.tone]}</i>
@@ -121,19 +144,49 @@ export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Prop
           {expanded ? 'Show less' : `Show all ${lines.length} lines`}
         </button>
       )}
+      {notes.length > 0 && (
+        <ul className="notes">
+          {notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      {ways}
+      {dates && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell
           lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
           text={messagesText(telling.notices, staff)}
+          blocked={preview ? 'Copy once applied' : undone ? 'Undone' : null}
         />
       )}
-      {preview?.action}
     </div>
   );
 }
 
+/** The days a change touches, and the other weeks among them, which the calendar isn't showing. */
+function reach(diff: Diff, week: string): string | null {
+  const days = [
+    ...diff.added.map((a) => a.date),
+    ...diff.removed.map((a) => a.date),
+    ...[...diff.absencesAdded, ...diff.absencesRemoved].flatMap(({ start, end }) => {
+      const span: string[] = [];
+      for (let d = start; d <= end; d = addDays(d, 1)) span.push(d);
+      return span;
+    }),
+  ];
+  const dated = [...new Set(days)].sort();
+  const [first, last] = [dated[0], dated.at(-1)];
+  if (!first || !last) return null;
+  const others = [...new Set(dated.map(weekStartOf))].filter((w) => w !== week);
+  const when = runsOf(dated).length > 3 ? formatRange(first, last) : formatDates(dated);
+  return others.length
+    ? `Dates: ${when}, including the week of ${others.map(formatWeek).join(' and ')}, not on screen`
+    : `Dates: ${when}`;
+}
+
 /** Who has to hear about a change, and their messages to copy. The app sends nothing. */
-function Tell({ lines, text }: { lines: string[]; text: string }) {
+function Tell({ lines, text, blocked }: { lines: string[]; text: string; blocked: string | null }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
@@ -144,9 +197,9 @@ function Tell({ lines, text }: { lines: string[]; text: string }) {
     <div className="tell">
       <div>
         <b>Who to tell</b>
-        <button type="button" onClick={copy}>
+        <button type="button" onClick={copy} disabled={!!blocked}>
           <Copy size={13} />
-          {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy messages'}
+          {blocked ?? (copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy messages')}
         </button>
       </div>
       <ul>

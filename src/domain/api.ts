@@ -120,6 +120,8 @@ export interface ChangeView {
   kind: 'edit' | 'undo';
   summary: string;
   diff: Diff;
+  /** The change an undo took back. */
+  reverts: number | null;
 }
 
 export interface MessageView {

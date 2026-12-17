@@ -1867,27 +1867,103 @@ article section h3::before {
   border-color: #c8dcd2;
   background: white;
 }
-.card.preview .status {
+.notes {
+  margin: 4px 0 2px;
+  padding: 6px 0 0 16px;
+  border-top: 1px solid #edf0ec;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--soft);
+}
+.dates {
+  padding: 5px 0 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* Apply and Cancel sit right under the headline, so the first reply shows them without scrolling. */
+.decision {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: -4px 0 12px 35px;
+}
+.decision span {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.decision small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.decision button {
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 0 4px;
+  padding: 7px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.decision .apply {
+  color: white;
+  background: var(--pine);
+}
+.decision .apply:hover:not(:disabled) {
+  background: var(--pine-deep);
+}
+.decision .dismiss {
+  border: 1px solid var(--line);
+  color: var(--soft);
+  background: white;
+}
+.decision .dismiss:hover:not(:disabled) {
+  border-color: #b9c6bf;
+  color: var(--ink);
+}
+.decision button:disabled {
+  opacity: 0.55;
+}
+.decision.done {
+  gap: 5px;
   font-size: 12px;
   font-weight: 650;
   color: var(--muted);
 }
-.card.preview .apply {
-  margin: 6px 0 7px;
-  padding: 7px 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 650;
-  color: white;
-  background: var(--pine);
+.tell button:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  background: var(--rail);
 }
-.card.preview .apply:hover:not(:disabled) {
-  background: var(--pine-deep);
+/* A preview's sketch on the calendar: who it would add, dashed, and who it would take off, struck through. */
+.ghost.proposed {
+  border-width: 1.5px;
+  text-decoration: none;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--tint) 45%, white);
 }
-.card.preview .apply:disabled {
-  opacity: 0.55;
+.position.leaving {
+  opacity: 0.6;
+  outline: 1.5px dashed var(--mark);
+  outline-offset: -1.5px;
+}
+.position.leaving strong {
+  text-decoration: line-through;
+}
+.card .fixes {
+  margin: 2px 0 6px 16px;
+  gap: 4px;
+}
+.card .fixes li {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 5px 9px;
+  font-size: 12.5px;
+}
+.ghost.away-ghost {
+  --mark: #e58a6d;
+  min-height: 0;
+  padding-block: 4px;
+  background: white;
 }

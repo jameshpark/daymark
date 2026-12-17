@@ -2,6 +2,7 @@ import {
   ArrowRightLeft,
   Check,
   ArrowUp,
+  X,
   ArrowUpRight,
   ListPlus,
   PencilLine,
@@ -39,6 +40,8 @@ interface Props {
   onSend: (text: string) => void;
   /** Applies the change a preview reply shows. */
   onApply: (messageId: number) => void;
+  /** Sets a preview aside without writing anything. */
+  onCancel: (messageId: number) => void;
   /** Flips when a narrow screen switches to the chat, which was hidden while it updated. */
   shown: boolean;
 }
@@ -54,6 +57,7 @@ export function Chat({
   onSuggest,
   onSend,
   onApply,
+  onCancel,
   shown,
 }: Props) {
   const history = useRef<HTMLDivElement>(null);
@@ -79,6 +83,18 @@ export function Chat({
     // A gap can close because someone took it or because the rule no longer asks for it.
     if (!cell || cell.assigned.length - cell.over + open === 0) return 'removed';
     return open > 0 ? 'open' : 'filled';
+  };
+  // A change retires the drafts and fixes offered before it: they answered a schedule that's gone.
+  const latestChange = messages.findLastIndex((m) => m.change);
+  const undone = new Set(messages.flatMap((m) => (m.change?.reverts ? [m.change.reverts] : [])));
+  const live = livePreview(messages)?.id;
+  const handler = (m: MessageView, i: number) => {
+    const asked = messages[i - 1];
+    // Apply and Cancel are buttons, not something anything had to read.
+    if (asked?.role === 'user' && (asked.text.startsWith('Apply') || asked.text === 'Cancel')) return null;
+    if (m.handledBy === 'fallback') return m.details.fallback ?? 'Local interpreter';
+    if (m.handledBy === 'model') return `Read by ${mode?.kind === 'model' ? mode.label : 'the model'}`;
+    return m.handledBy === 'local' ? 'Read by the local interpreter' : null;
   };
 
   return (
@@ -124,7 +140,7 @@ export function Chat({
             ))}
           </div>
         )}
-        {messages.map((m) =>
+        {messages.map((m, i) =>
           m.role === 'user' ? (
             <div key={m.id} className="user">
               {m.text}
@@ -134,11 +150,16 @@ export function Chat({
               key={m.id}
               message={m}
               newest={m === messages.at(-1)}
+              retired={i < latestChange}
+              live={m.id === live}
+              undone={!!m.change && undone.has(m.change.id)}
+              handler={handler(m, i)}
               schedule={schedule}
               gapState={gapState}
               busy={!!pending}
               onSuggest={onSuggest}
               onApply={onApply}
+              onCancel={onCancel}
             />
           ),
         )}
@@ -229,24 +250,43 @@ export function Chat({
   );
 }
 
+/** The newest preview still waiting for Apply or Cancel. Older ones were replaced by it. */
+export function livePreview(messages: MessageView[]) {
+  const m = messages.findLast((m) => m.details.proposal);
+  const proposal = m?.details.proposal;
+  return m && proposal && proposal.applied === null && !proposal.cancelled ? { id: m.id, proposal } : null;
+}
+
 interface ReplyProps {
   message: MessageView;
   /** The last message in the chat, so its drafts still answer the latest state. */
   newest: boolean;
+  /** A later change superseded what this reply offered. */
+  retired: boolean;
+  /** The preview still waiting for the manager. */
+  live: boolean;
+  /** A later Undo took back this reply's change. */
+  undone: boolean;
+  /** Which reader answered: the local interpreter, a model, or the fallback and why. */
+  handler: string | null;
   schedule: ScheduleView;
   gapState: (gap: Gap) => GapState;
   /** A message is on its way, so Apply waits. */
   busy: boolean;
   onSuggest: (text: string) => void;
   onApply: (messageId: number) => void;
+  onCancel: (messageId: number) => void;
 }
 
-function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }: ReplyProps) {
+function Reply(props: ReplyProps) {
+  const { message, newest, retired, live, undone, handler, schedule, gapState, onSuggest } = props;
   const { text, change, details } = message;
-  const { gaps = [], fixes = [], suggestion, choices, fallback, proposal } = details;
+  const { gaps = [], fixes = [], suggestion, choices, proposal, notes } = details;
   const [gap] = gaps;
-  // Fixes stay offered while the post they fill is open; any other draft only until the next message.
-  const fixing = gap && gapState(gap) === 'open' ? fixes : [];
+  // Fixes stay offered while the post they fill is open and nothing has changed since; a preview
+  // only lists them, as they're drafted against the schedule once it's applied. Any other draft
+  // lasts until the next message.
+  const fixing = !proposal && !retired && gap && gapState(gap) === 'open' ? fixes : [];
   const drafts = gap || !newest ? [] : (choices ?? (suggestion ? [suggestion] : []));
   return (
     <div>
@@ -254,53 +294,33 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
         <Sparkles size={16} />
         <div>
           <p>{text}</p>
-          {fallback && <small>{fallback}</small>}
+          {handler && <small>{handler}</small>}
         </div>
       </div>
+      {proposal && <Decision {...props} proposal={proposal} />}
       {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
-      {(change || gaps.length > 0) && (
+      {proposal && live && (
+        <ChangeCard
+          diff={proposal.diff}
+          gaps={gaps}
+          staff={schedule.staff}
+          today={schedule.today}
+          gapState={() => 'projected'}
+          notes={notes}
+          ways={fixes.length > 0 && <Fixes fixes={fixes} />}
+          week={schedule.week}
+          preview
+        />
+      )}
+      {!proposal && (change || gaps.length > 0) && (
         <ChangeCard
           diff={change?.diff ?? null}
           gaps={gaps}
           staff={schedule.staff}
           today={schedule.today}
           gapState={gapState}
-        />
-      )}
-      {proposal && (
-        <ChangeCard
-          diff={proposal.diff}
-          gaps={[]}
-          staff={schedule.staff}
-          today={schedule.today}
-          gapState={gapState}
-          preview={
-            proposal.applied !== null
-              ? {
-                  status: (
-                    <>
-                      <Check size={13} /> Applied
-                    </>
-                  ),
-                  action: null,
-                }
-              : {
-                  status:
-                    proposal.head === schedule.head
-                      ? 'Not applied yet'
-                      : 'Not applied · the schedule has changed since',
-                  action: (
-                    <button
-                      type="button"
-                      className="apply"
-                      disabled={busy}
-                      onClick={() => onApply(message.id)}
-                    >
-                      {proposal.head === schedule.head ? 'Apply' : 'Check again'}
-                    </button>
-                  ),
-                }
-          }
+          week={change ? schedule.week : undefined}
+          undone={undone}
         />
       )}
       {drafts.length > 0 && (
@@ -318,6 +338,46 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Apply and Cancel on the preview still waiting, right under its headline; what became of any other. */
+function Decision({
+  message,
+  live,
+  schedule,
+  busy,
+  onApply,
+  onCancel,
+  proposal,
+}: ReplyProps & { proposal: NonNullable<Details['proposal']> }) {
+  if (proposal.applied !== null) {
+    return (
+      <div className="decision done">
+        <Check size={14} /> Applied
+      </div>
+    );
+  }
+  if (proposal.cancelled) return <div className="decision done">Cancelled · nothing changed</div>;
+  if (!live) return <div className="decision done">Replaced by a newer preview · not applied</div>;
+  const current = proposal.head === schedule.head;
+  return (
+    <div className="decision">
+      {!current && <span>The schedule changed since this preview.</span>}
+      <button type="button" className="apply" disabled={busy} onClick={() => onApply(message.id)}>
+        {current ? (
+          <>
+            <Check size={15} /> Apply
+          </>
+        ) : (
+          'Plan again'
+        )}
+      </button>
+      <button type="button" className="dismiss" disabled={busy} onClick={() => onCancel(message.id)}>
+        <X size={15} /> Cancel
+      </button>
+      {current && <small>Nothing changes until you apply.</small>}
     </div>
   );
 }

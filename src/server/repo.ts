@@ -166,6 +166,7 @@ const changeRow = z.object({
   kind: z.enum(['edit', 'undo']),
   summary: z.string(),
   diff: z.string(),
+  reverts: z.number().int().nullable(),
 });
 const messageRow = z.object({
   id: z.number().int(),
@@ -190,7 +191,7 @@ export function insertChange(
     JSON.stringify(change.diff),
     change.reverts,
   ]);
-  return { id, kind: change.kind, summary: change.summary, diff: change.diff };
+  return { id, kind: change.kind, summary: change.summary, diff: change.diff, reverts: change.reverts };
 }
 
 /** The newest change id. A tab that saw an older one is looking at a stale schedule. */
@@ -204,7 +205,7 @@ export function headChange(store: Store): number {
 /** The newest edit that hasn't been undone. Undo walks back through edits in order. */
 export function undoTarget(store: Store): ChangeView | null {
   const [row] = store.all(
-    `SELECT id, kind, summary, diff FROM change c
+    `SELECT id, kind, summary, diff, reverts FROM change c
      WHERE kind = 'edit' AND NOT EXISTS (SELECT 1 FROM change u WHERE u.reverts = c.id)
      ORDER BY id DESC LIMIT 1`,
     null,
@@ -270,7 +271,7 @@ export function listMessages(store: Store, afterId = 0): MessageView[] {
   const changes = new Map(
     store
       .all(
-        'SELECT id, kind, summary, diff FROM change WHERE id IN (SELECT change_id FROM message WHERE id > ?)',
+        'SELECT id, kind, summary, diff, reverts FROM change WHERE id IN (SELECT change_id FROM message WHERE id > ?)',
         [afterId],
         changeRow,
       )

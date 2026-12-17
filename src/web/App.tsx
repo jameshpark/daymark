@@ -5,7 +5,7 @@ import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } fr
 import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
 import { api, HttpError } from './api';
-import { Chat } from './Chat';
+import { Chat, livePreview } from './Chat';
 import { Inspector, type Focus } from './Inspector';
 import { Team } from './Team';
 import { Week } from './Week';
@@ -117,6 +117,12 @@ export function App() {
   const apply = (proposal: number) =>
     turn('Apply', (view) => api.apply({ proposal, head: view.head, week: view.week }), '', true);
 
+  const cancel = (proposal: number) => turn('Cancel', () => api.cancel({ proposal }), '', true);
+
+  // The calendar sketches the preview waiting for Apply, only while it still fits the schedule shown.
+  const waiting = livePreview(messages)?.proposal;
+  const proposed = waiting && waiting.head === schedule.head ? waiting.diff : null;
+
   /** Opens the chat (closing any drawer) and puts the cursor in the composer, with `text` drafted if given. */
   function toComposer(text?: string) {
     // Commit first: a hidden chat or an open modal can't take focus.
@@ -169,6 +175,7 @@ export function App() {
         <Week
           schedule={schedule}
           lastChange={lastChange}
+          proposed={proposed}
           onWeek={(week) => void load(week)}
           onInspect={setFocus}
           onDraft={toComposer}
@@ -184,6 +191,7 @@ export function App() {
           onSuggest={toComposer}
           onSend={(text) => void send(text)}
           onApply={(id) => void apply(id)}
+          onCancel={(id) => void cancel(id)}
           shown={chatOpen}
         />
       </main>
