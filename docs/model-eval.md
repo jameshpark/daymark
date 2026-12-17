@@ -33,7 +33,7 @@ Grammar first, measured at revision 57acbf7:
 | claude-opus-5-5 | 80, 79, 80            | 97, 96, 96                      | 48, 47, 48           | 1, 1, 1        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.3 s         | 2,950                 |
 | gpt-6.3-astra   | 78, 79, 78            | 95, 96, 95                      | 46, 47, 46           | 2, 2, 2        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.2 s         | 1,623                 |
 
-## What the reader marked wrong
+## Misses
 
 Every job step was right on both models. On the table, in every run unless noted:
 
@@ -52,7 +52,7 @@ Fewer than three times each: "Fill last weekend nights" (asked which weekend, or
 
 ## Limits
 
-I wrote the table and the jobs and built both routes, so they test the cases I thought of. Previews and jobs are exact, but every other reply needs a reader, and both routes' replies were read by gpt-6.3-astra, which also wrote half of each sheet. The grammar first rows come from an earlier revision: their previews were compared in an older row format without rule start dates or usual days, and a job step checked the preview rather than what Apply wrote. Grammar first's replies repeat word for word, so a reader can recognise them. The eval reads a reply's text and choices, not the cards under it.
+I wrote the table and the jobs and built both routes, so they test the cases I thought of. Previews and jobs are exact, but every other reply needs a reader, and both routes' replies were read by gpt-6.3-astra, which also wrote half of each sheet. Grammar first's previews are compared without rule start dates or usual days, and its job steps check the preview rather than what Apply writes. Grammar first's replies repeat word for word, so a reader can recognise them. The eval reads a reply's text and choices, not the cards under it.
 
 ## Rerun
 
