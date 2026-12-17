@@ -49,6 +49,8 @@ export interface TurnInput {
   fallback?: string;
   /** Set when the manager pressed a button rather than typing. */
   pressed?: 'apply' | 'cancel';
+  /** Set when the message is one the app drafted, sent unchanged. */
+  drafted?: boolean;
 }
 
 export const STALE_REPLY =
@@ -67,7 +69,10 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
       text: input.message,
       handledBy: null,
       changeId: null,
-      details: input.pressed ? { pressed: input.pressed } : {},
+      details: {
+        ...(input.pressed && { pressed: input.pressed }),
+        ...(input.drafted && { drafted: true as const }),
+      },
     });
     const say = (text: string, changeId: number | null = null, details: Details = {}) =>
       repo.insertMessage(store, {

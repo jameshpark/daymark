@@ -8,7 +8,7 @@ Every message comes back as an answer, a question or a preview. Only **Apply** o
 - **Without a key**, the grammar (`src/server/chat/local.ts`) reads everything. A command it reads whole is planned, a question it can answer is answered from the schedule, and a message it can't place changes nothing and offers what it could have meant.
 - **Either way**, the grammar reads Undo, Cancel and the app's own commands (a button's draft, a choice the app offered) with no model call. A choice the model offered goes back to the model.
 - If the provider fails, the grammar reads that message and the reply says so ("Read locally: the model didn't answer (Anthropic returned 429).").
-- The model sees the team, the week on screen with who holds each post and what's open, who is out and on which dates (never why), open asks, proven shortages, the posts the newest change left open, the waiting preview, its own last reply and your last 4 messages.
+- The model sees the team, the week on screen with who holds each post and what's open, who is out and on which dates, asks on record, proven shortages, the posts the newest change left open, the waiting preview, its own last reply and your last 4 messages. Your typed messages go as typed. In everything the app wrote (the reply, the preview, a button's draft you sent) the reason for leave is taken out: "out sick" and "on PTO" both read as "out".
 
 ## Phrasing the grammar reads
 
@@ -20,7 +20,7 @@ Every message comes back as an answer, a question or a preview. Only **Apply** o
 | Leave and call-outs     | "Maria called out sick Saturday", "Maria is on PTO Saturday", "Maria is out Saturday day", "Maria isn't out Saturday after all"                                                |
 | Take off, swap, replace | "Take Caleb off Friday and find cover", "Swap out Caleb on Friday and fill the gap", "Replace Caleb on Friday", "Swap Ava and Jordan on Friday", "Give Leo's Thursday to Noah" |
 | Book someone            | "Put Nina on Sunday day", "Move Priya to Wednesday day"                                                                                                                        |
-| Ask and record answers  | "Ask Nina to work Sunday day", "check with James about Sunday day", "Nina agreed", "Nina said no", "Nina changed her mind"                                                    |
+| Ask and record answers  | "Ask Nina to work Sunday day", "check with James about Sunday day", "Nina agreed", "Nina said no", "Nina changed her mind"                                                     |
 | Usual days              | "Priya can't work Mondays anymore", "Hannah can work weekends now"                                                                                                             |
 | Questions               | "Who can cover Sunday day?", "Is Maria working Friday?", "When is Maria working this week?", "Who is on shift right now?", "Are 3 CNAs required Saturday day?"                 |
 

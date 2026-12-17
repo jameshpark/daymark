@@ -54,7 +54,7 @@ Then the hard Saturday. Memory care is the scarce certification, and on Saturday
 
 The model turns a message into one typed operation (`src/server/operations.ts`) or a question. The server plans it, refuses what the rules don't allow, and shows the preview; only Apply writes. `test/boundary.test.ts` runs 100 messages with no model, a scripted model that misreads on purpose and a failing one, and checks nothing is written before Apply.
 
-The model sees the team, the week on screen, open asks and the waiting preview. It hears who is out and on which dates, never why. Eligibility is decided locally. If the provider fails, the built-in reader takes that message and the reply says so. How Claude and OpenAI did on 100 messages and seven multi-turn jobs: [docs/model-eval.md](docs/model-eval.md).
+With a key, each message goes to the model with the team, the week on screen, asks on record, the waiting preview, its last reply and your last 4 messages. Your messages go as you typed them. Everything the app wrote itself (its replies, the preview and the drafts you send from a button) goes with the reason for any leave taken out, so the model hears who is out and when, never why, unless you type it. Eligibility is decided locally. If the provider fails, the built-in reader takes that message and the reply says so. How Claude and OpenAI did on 100 messages and seven multi-turn jobs: [docs/model-eval.md](docs/model-eval.md).
 
 ## Tradeoffs
 

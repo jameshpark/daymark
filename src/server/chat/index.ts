@@ -31,7 +31,7 @@ const UNDO =
 const CANCEL =
   /^(ok,? |okay,? |please )?(cancel|never ?mind|scrap|drop|discard|forget)( (that|it|this|the change|that change|the last change|my last change|last change))?(,? please)?[.!]*$/i;
 
-/** The manager's earlier messages the model sees, for "her" and "that day". Replies are never sent. */
+/** How many of the manager's earlier messages the model sees, for "her" and "that day". */
 export const HISTORY = 4;
 
 export interface Chat {
@@ -252,7 +252,7 @@ export async function respond(
 ): Promise<ChatResponse> {
   const ctx = contextFor(request.week, now, store);
   const message = request.message.trim();
-  const turn = { message, head: request.head, handledBy: 'local' as const };
+  const turn = { message, head: request.head, handledBy: 'local' as const, drafted: !!request.drafted };
 
   if (message.length > MAX_MESSAGE) {
     const text = `That's over ${MAX_MESSAGE} characters. Send one change at a time.`;

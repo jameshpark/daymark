@@ -128,7 +128,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     .filter((o) => o.post.date >= ctx.today)
     .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
   return [
-    `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen, except in a call-out (someone sick or can't come in), where it's the next one from today; if that isn't the one on screen and the one on screen is still ahead, ask which. Days before today are past: a record of what was worked that nothing changes.`,
+    `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen, except in a call-out (someone can't come in), where it's the next one from today; if that isn't the one on screen and the one on screen is still ahead, ask which. Days before today are past: a record of what was worked that nothing changes.`,
     `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
     `Away this week: ${away.join('; ') || 'nobody'}`,
     `Asks on record: ${asks.join('; ') || 'none'}`,
@@ -137,16 +137,29 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
       : 'The newest change left nothing open.',
     `Proven shortages (more posts than people who could possibly work them, so asking and moving can't close them; outside_cover drafts a request): ${short.join(' ') || 'none'}`,
     pending
-      ? `Waiting for Apply: "${pending.summary}" (${pending.operation} ${JSON.stringify(pending.input)})`
+      ? withoutReasons(
+          `Waiting for Apply: "${pending.summary}" (${pending.operation} ${JSON.stringify(pending.input, (k, v: unknown) => (k === 'kind' ? undefined : v))})`,
+        )
       : 'No preview is waiting.',
-    ...(lastReply ? [`Your last reply: ${lastReply}`] : []),
+    ...(lastReply ? [`Your last reply: ${withoutReasons(lastReply)}`] : []),
   ].join('\n\n');
+}
+
+/**
+ * Text the app wrote, with every reason for leave taken out: "called out sick",
+ * "on PTO" and "a personal day" all read as out. What the manager types goes as typed.
+ */
+function withoutReasons(text: string): string {
+  return text
+    .replace(/\b(?:called out sick|is taking a personal day)\b/gi, 'is out')
+    .replace(/\b(?:out sick|on PTO|out on PTO|out on a personal day)\b/gi, 'out')
+    .replace(/\b(?:sick|PTO|personal day|personal)\b/gi, 'leave');
 }
 
 export interface Turn {
   message: string;
-  /** The manager's earlier messages, oldest first. */
-  history: readonly string[];
+  /** The manager's earlier messages, oldest first, each marked when the app drafted it. */
+  history: readonly { text: string; drafted: boolean }[];
   ctx: Context;
   world: World;
   pending: Proposal | null;
@@ -174,7 +187,7 @@ export function promptFor(turn: Turn): { system: SystemModelMessage[]; prompt: s
       { role: 'system', content: situation(turn.world, turn.ctx, turn.pending, turn.lastReply) },
     ],
     prompt: turn.history.length
-      ? `Earlier messages, already handled:\n${turn.history.map((text) => `- ${text}`).join('\n')}\n\nNew message:\n${turn.message}`
+      ? `Earlier messages, already handled:\n${turn.history.map((m) => `- ${m.drafted ? withoutReasons(m.text) : m.text}`).join('\n')}\n\nNew message:\n${turn.message}`
       : turn.message,
   };
 }

@@ -203,3 +203,54 @@ test('a hard rule is named before anything the person could agree to stretch, in
     'Kevin is already on the night shift that day',
   );
 });
+
+test('what the app wrote reaches the model with no reason for leave; what the manager typed goes as typed', async () => {
+  const requests: { system: string[]; user: string }[] = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async ({ prompt }) => {
+      requests.push({
+        system: prompt.flatMap((m) => (m.role === 'system' ? [m.content] : [])),
+        user: JSON.stringify(prompt.filter((m) => m.role !== 'system')),
+      });
+      const date = requests.length === 1 ? '2026-12-20' : '2026-12-21';
+      return {
+        content: [
+          {
+            type: 'tool-call',
+            toolCallId: `t${requests.length}`,
+            toolName: 'who_is_working',
+            input: JSON.stringify({ dates: [date], staff: 'Tessa Martin' }),
+          },
+        ],
+        finishReason: { unified: 'tool-calls', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  const translator: Translator = { label: 'Claude · test', vendor: 'Anthropic', model };
+  const local = await conversation();
+  const unsure = await local.say('Kevin is under the weather Friday');
+  // A button's draft: the app's words, with the kind of leave in them.
+  const drafted = await local.press(unsure, 'Kevin Tran is out sick Fri Dec 18');
+  assert.match(drafted.text, /^Kevin Tran out sick Fri Dec 18/);
+  const c = await conversation(translator, undefined, local.store);
+  const first = await c.say('Tessa is sick, is she working Sunday?');
+  assert.match(first.text, /Tessa Martin is out sick Sun Dec 20/);
+  await c.say('How about Monday?');
+  assert.equal(requests.length, 2);
+
+  const [instructions, situation] = requests[1]?.system ?? [];
+  assert.equal(instructions, requests[0]?.system[0], 'the instructions are the same on every call');
+  assert.match(situation ?? '', /^Waiting for Apply: "Kevin Tran out Fri Dec 18" \(callout \{[^}]*\}\)$/m);
+  assert.match(situation ?? '', /^Your last reply: .*Tessa Martin is out Sun Dec 20/m);
+  const user = requests[1]?.user ?? '';
+  assert.match(user, /- Kevin Tran is out Fri Dec 18\\n/);
+  assert.match(user, /- Tessa is sick, is she working Sunday\?\\n/);
+  assert.match(user, /New message:\\nHow about Monday\?/);
+  const appWritten = `${situation}\n${user.replace('Tessa is sick, is she working Sunday?', '')}`;
+  assert.doesNotMatch(appWritten, /sick|pto|personal/i);
+});
