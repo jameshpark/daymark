@@ -97,8 +97,8 @@ export function ChangeCard({
     text: `${name(a.staffId)} on ${describePost(a)}`,
     why: a.reason,
   });
-  // What needs a decision comes first: posts left open, people whose booked shifts or
-  // days change, then rules and asks. Routine picks follow, a few at a time.
+  // What needs a decision comes first: posts left open and the ways to close them, then people
+  // whose booked shifts or days change, then rules and asks. Routine picks follow, a few at a time.
   const attention: Line[] = [
     ...gaps.map((g) => {
       const post = `${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`;
@@ -152,17 +152,18 @@ export function ChangeCard({
 
   const row = (line: Line) => (
     <div key={line.key} className={`line ${line.tone}`}>
-      <i>{MARK[line.tone]}</i>
+      <i aria-hidden="true">{MARK[line.tone]}</i>
       <div>
         {line.text}
-        {line.why && <small>{line.why}</small>}
+        {line.why && (line.tone === 'open' ? <RuledOut why={line.why} /> : <small>{line.why}</small>)}
       </div>
     </div>
   );
 
   return (
     <div className={preview ? 'card preview' : 'card'}>
-      {attention.map(row)}
+      {preview && <div className="card-label">Preview · not saved</div>}
+      {attention.slice(0, gaps.length).map(row)}
       {notes.length > 0 && (
         <ul className="notes">
           {notes.map((n) => (
@@ -171,6 +172,7 @@ export function ChangeCard({
         </ul>
       )}
       {ways}
+      {attention.slice(gaps.length).map(row)}
       {picks.length > 0 && (
         <div className={attention.length || notes.length ? 'picks after' : 'picks'}>
           {shownPicks.map(row)}
@@ -193,17 +195,42 @@ export function ChangeCard({
   );
 }
 
+/**
+ * Why nobody could take a post, as a tally: "3 not available then, 1 out sick" reads as one
+ * row per rule with its count. Any other wording shows as it is.
+ */
+function RuledOut({ why }: { why: string }) {
+  const parts = why.split(', ').map((p) => /^(\d+) (.+)$/.exec(p));
+  if (!parts.every(Boolean)) return <small>{why}</small>;
+  return (
+    <ul className="ruled-out" aria-label={`Ruled out: ${why}`}>
+      {parts.map(
+        (m) =>
+          m && (
+            <li key={m[2]}>
+              <b>{m[1]}</b>
+              {m[2]}
+            </li>
+          ),
+      )}
+    </ul>
+  );
+}
+
 /** Who has to hear about a change, or whom to ask, and the messages to copy. The app sends nothing. */
 export function Tell({
   title = 'Who to tell',
   lines,
   text,
   blocked,
+  quote,
 }: {
   title?: string;
   lines: string[];
   text: string;
   blocked: string | null;
+  /** The lines are one message to copy, shown as it will read. */
+  quote?: boolean;
 }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const copy = () =>
@@ -220,7 +247,7 @@ export function Tell({
           {blocked ?? (copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy messages')}
         </button>
       </div>
-      <ul>
+      <ul className={quote ? 'quote' : undefined}>
         {lines.map((line) => (
           <li key={line}>{line}</li>
         ))}

@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, MessageCircle, Users } from 'lucide-react';
+import { CalendarDays, MessageCircle, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -154,9 +154,8 @@ export function App() {
             Daymark
           </div>
           <div className="location">
-            <Building2 size={17} />
             {schedule.community.name}
-            <span>· {schedule.community.tagline}</span>
+            <span>{schedule.community.tagline}</span>
           </div>
           <button type="button" className="team-button" onClick={() => setFocus('team')}>
             <Users size={17} /> Team <b>{schedule.staff.length}</b>
@@ -232,15 +231,10 @@ function localNote(text: string): MessageView {
 
 function Logo() {
   return (
-    <svg className="logo" viewBox="0 0 40 40" width="34" height="34" fill="none" aria-hidden="true">
-      <rect width="40" height="40" rx="12" fill="#0f5f4b" />
-      <path d="M10 25a10 10 0 0 1 20 0" fill="#ffd180" />
-      <path
-        d="M8 28h24M14 32h12M20 7v4M9 12l3 3M31 12l-3 3"
-        stroke="#fff9dd"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
+    <svg className="logo" viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+      <rect width="24" height="24" rx="6" fill="currentColor" />
+      <path d="M6.5 15.5a5.5 5.5 0 0 1 11 0Z" fill="#fff" />
+      <path d="M5 18.5h14" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
     </svg>
   );
 }

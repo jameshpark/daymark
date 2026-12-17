@@ -1,9 +1,8 @@
 import type { ScheduleView, StaffView } from '../domain/api';
 import { formatRange } from '../domain/dates';
-import { EMPLOYMENT_LABEL, ROLES, ROLE_LABEL, SKILL_LABEL, type Absence, type Role } from '../domain/model';
+import { EMPLOYMENT_LABEL, ROLES, ROLE_LABEL, SKILL_LABEL, type Absence } from '../domain/model';
 import { absenceLabel, describeUsual } from '../domain/text';
 import { Drawer } from './Drawer';
-import { ROLE_COLOR } from './ui';
 
 interface Props {
   schedule: ScheduleView;
@@ -25,12 +24,12 @@ export function Team({ schedule, onClose }: Props) {
         for the week’s hours.
       </p>
       {ROLES.map((role) => (
-        <section key={role} className={ROLE_COLOR[role]}>
+        <section key={role}>
           <h3>{ROLE_LABEL[role]}</h3>
           {schedule.staff
             .filter((s) => s.roles[0] === role)
             .map((s) => (
-              <Member key={s.id} person={s} role={role} away={away(s.id)} />
+              <Member key={s.id} person={s} away={away(s.id)} />
             ))}
         </section>
       ))}
@@ -38,13 +37,13 @@ export function Team({ schedule, onClose }: Props) {
   );
 }
 
-function Member({ person, role, away }: { person: StaffView; role: Role; away: Absence[] }) {
+function Member({ person, away }: { person: StaffView; away: Absence[] }) {
   const quals = [
     ...person.roles.slice(1).map((r) => `also ${ROLE_LABEL[r]}`),
     ...person.skills.map((s) => SKILL_LABEL[s]),
   ];
   return (
-    <div className={`member ${ROLE_COLOR[role]}`}>
+    <div className="member">
       <div className="member-head">
         <b>{person.name}</b>
         <span>
@@ -52,7 +51,10 @@ function Member({ person, role, away }: { person: StaffView; role: Role; away: A
         </span>
       </div>
       <div className="bar">
-        <i style={{ width: `${Math.min(100, (100 * person.hours) / person.maxHours)}%` }} />
+        <i
+          className={person.hours > person.maxHours ? 'over' : undefined}
+          style={{ width: `${Math.min(100, (100 * person.hours) / person.maxHours)}%` }}
+        />
       </div>
       <small>
         {[EMPLOYMENT_LABEL[person.employment], ...quals].join(' · ')}

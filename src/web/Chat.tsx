@@ -1,15 +1,13 @@
 import {
   ArrowRightLeft,
-  Check,
   ArrowUp,
-  X,
-  ArrowUpRight,
+  CalendarCheck,
+  Check,
   ListPlus,
   PencilLine,
-  Sparkles,
   Undo2,
   UserRoundMinus,
-  WandSparkles,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
 import {
@@ -29,8 +27,19 @@ import { gapState as gapNow } from './ui';
 
 type Gap = NonNullable<Details['gaps']>[number];
 
+/** What every pick is checked against, hard rules first. */
+const RULES = [
+  'Role',
+  'Certification',
+  'Time off',
+  'One shift a day',
+  '10h rest',
+  'Usual days',
+  'Weekly hours',
+];
+
 const STARTERS = [
-  { icon: WandSparkles, text: 'Fill all open shifts' },
+  { icon: CalendarCheck, text: 'Fill all open shifts' },
   { icon: ListPlus, text: 'Weekends need 3 CNAs on day shift and 1 RN on nights' },
   { icon: UserRoundMinus, text: 'Maria called out sick Saturday' },
   { icon: ArrowRightLeft, text: 'Swap Ava and Jordan on Friday' },
@@ -96,49 +105,47 @@ export function Chat({
   return (
     <aside>
       <div className="assistant-title">
-        <span>
-          <Sparkles size={17} />
-        </span>
-        <div>
-          Schedule assistant
-          {mode && <small className={mode.kind}>{mode.label}</small>}
-        </div>
+        <h2>Assistant</h2>
+        {mode && <small className={mode.kind}>{mode.label}</small>}
       </div>
 
       <div className="history" ref={history} aria-live="polite">
         {messages.length === 0 && !pending && (
           <div className="intro">
-            <div className="welcome">
-              <Landscape />
-              <h2>
-                Let’s plan
-                <br />
-                the week.
-              </h2>
-            </div>
+            <h2>What changed?</h2>
             <p>
               {open ? (
                 <>
-                  You have <b>{plural(open, 'open shift')}</b> {when}. Tell me what changed and I’ll show what
-                  I did and why.
+                  <b>{plural(open, 'open shift')}</b> {when}.{' '}
                 </>
               ) : (
-                'Every shift is covered. Tell me about a call-out or a staffing change.'
+                'Every shift is covered. '
               )}
+              Tell me about a call-out, a new need or someone’s yes. You’ll see the exact change and why
+              before anything is saved.
             </p>
-            <div className="eyebrow">Try one</div>
-            {STARTERS.map(({ icon: Icon, text }) => (
-              <button key={text} type="button" onClick={() => onSend(text, true)}>
-                <Icon size={16} />
-                {text}
-                <ArrowUpRight size={15} />
-              </button>
-            ))}
+            <div className="starters">
+              {STARTERS.map(({ icon: Icon, text }) => (
+                <button key={text} type="button" onClick={() => onSend(text, true)}>
+                  <Icon size={16} />
+                  {text}
+                </button>
+              ))}
+            </div>
+            <div className="rules">
+              <span>Every pick is checked against</span>
+              <ul>
+                {RULES.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </div>
           </div>
         )}
         {messages.map((m, i) =>
           m.role === 'user' ? (
-            <div key={m.id} className="user">
+            <div key={m.id} className={m.details.pressed ? 'user pressed' : 'user'}>
+              {m.details.pressed === 'apply' && <Check size={14} />}
               {m.text}
             </div>
           ) : (
@@ -171,7 +178,6 @@ export function Chat({
           <>
             <div className="user">{pending}</div>
             <div className="reply working">
-              <Sparkles size={16} />
               <p>
                 Working on it…
                 <span className="dots" aria-hidden="true">
@@ -301,11 +307,8 @@ function Reply(props: ReplyProps) {
   return (
     <div>
       <div className="reply">
-        <Sparkles size={16} />
-        <div>
-          <p>{text}</p>
-          {handler && <small>{handler}</small>}
-        </div>
+        <p>{text}</p>
+        {handler && <small>{handler}</small>}
       </div>
       {proposal && <Decision {...props} proposal={proposal} />}
       {outreach && (
@@ -315,6 +318,7 @@ function Reply(props: ReplyProps) {
             lines={[outreach.text]}
             text={outreach.text}
             blocked={draftStale ? 'Out of date' : null}
+            quote
           />
         </div>
       )}
@@ -325,10 +329,10 @@ function Reply(props: ReplyProps) {
             lines={[request.text]}
             text={request.text}
             blocked={draftStale ? 'Out of date' : null}
+            quote
           />
         </div>
       )}
-      {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
       {proposal && live && (
         <ChangeCard
           diff={proposal.diff}
@@ -349,6 +353,7 @@ function Reply(props: ReplyProps) {
           staff={schedule.staff}
           today={schedule.today}
           gapState={gapState}
+          ways={fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
           week={change ? schedule.week : undefined}
           outOfDate={stale}
         />
@@ -409,23 +414,5 @@ function Decision({
       </button>
       {current && <small>Nothing changes until you apply.</small>}
     </div>
-  );
-}
-
-function Landscape() {
-  return (
-    <svg className="landscape" aria-hidden="true" viewBox="0 0 180 90" fill="none">
-      <circle cx="123" cy="50" r="30" fill="#ffcb75" />
-      <path d="M32 90Q91 30 180 60V90" fill="#c4e0bd" />
-      <path d="M0 90Q64 51 163 90" fill="#95c7ad" />
-      <path d="M69 90Q122 79 180 40V90" fill="#5a9c88" />
-      <path
-        d="M90 30q5 -2 8 3q2 -6 7 -7M65 48q4 -1 6 2q1 -4 5 -5"
-        stroke="#377768"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-      <path d="M123 90q35 -20 57 -19V90" fill="#327969" />
-    </svg>
   );
 }

@@ -27,7 +27,7 @@ No API key is needed. Without one, a built-in reader covers the tour below and t
 
 A button that drafts a message puts it in the box; press **Enter** to send it.
 
-1. Click **Fill all open shifts**. The reply reads "Fills 2 shifts · 1 RN still open · 3 people to ask", with **Apply** and **Cancel** under it. The week shows the two people as dashed "Proposed" tiles, and the card says that Sunday's day RN would stay open and why. Press **Apply**.
+1. Click **Fill all open shifts**. The reply reads "Fills 2 shifts · 1 RN still open · 3 people to ask", with **Apply** and **Cancel** under it. The week shows the two people as dashed blue tiles, and the card says that Sunday's day RN would stay open and counts why each RN was ruled out. Press **Apply**.
 
 Then the hard Saturday. Memory care is the scarce certification, and on Saturday the only holders not already working are Caleb, who'd go into overtime, and Ben, a PRN who doesn't usually work Saturdays.
 

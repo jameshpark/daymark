@@ -9,9 +9,7 @@ import {
   weekdayOf,
   weekStartOf,
 } from '../domain/dates';
-import type { IsoDate, Role } from '../domain/model';
-
-export const ROLE_COLOR: Record<Role, string> = { RN: 'green', LPN: 'blue', CNA: 'purple', MED_TECH: 'gold' };
+import type { IsoDate } from '../domain/model';
 
 /**
  * The week to show once a change lands: the week it touched when none of it is
@@ -71,8 +69,8 @@ export function gapState(
   return cell?.assigned.some((a) => booked.some((b) => b.staffId === a.staffId)) ? 'filled' : 'closed';
 }
 
-/** The first day in the week a change touched, so the phone's day picker can open on it. */
-export function firstChanged(change: ChangeView | null, days: readonly IsoDate[]): IsoDate | undefined {
+/** The first day in the week a change, or a preview, touches, so the phone's day picker can open on it. */
+export function firstChanged(change: { diff: Diff } | null, days: readonly IsoDate[]): IsoDate | undefined {
   if (!change) return undefined;
   const { added, removed, absencesAdded, absencesRemoved, rules, overrides } = change.diff;
   return days.find(
