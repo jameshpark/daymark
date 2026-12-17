@@ -41,7 +41,7 @@ import {
 } from '../domain/model';
 import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
-import { Bookings, describeBlocker } from '../scheduler/constraints';
+import { Bookings, describeBlocker, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
@@ -586,10 +586,13 @@ function coverFor(
   if (!candidate) return whoCould(t, undefined, skill);
   const { post, blocker } = handoff(world, held, candidate);
   if (blocker) {
-    const others = whoCould(t, 'Instead:');
+    // Hours, usual days and a no are theirs to stretch: that's a yes if they agree, not a no.
+    const askable = stretches(new Bookings(t.world), candidate, post);
+    const others = whoCould(t, askable ? 'Otherwise:' : 'Instead:');
+    const answer = askable ? `Only if ${firstName(candidate)} agrees` : 'No';
     return {
       ...others,
-      text: `No: ${describeBlocker(candidate, post, blocker)}. ${others.kind === 'reply' ? others.text : ''}`,
+      text: `${answer}: ${describeBlocker(candidate, post, blocker)}. ${others.kind === 'reply' ? others.text : ''}`,
     };
   }
   const command = `Give ${absent.name}'s ${formatDay(q.date)} to ${candidate.name}`;

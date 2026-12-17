@@ -919,3 +919,14 @@ test('a one-off weeks away moves the calendar to its week, and that week can be 
     4,
   );
 });
+
+test('someone only their hours or usual days keep off a post is a yes if they agree, not a no', async () => {
+  const c = await conversation();
+  const caleb = await c.say('Can Caleb cover for Maria Saturday?');
+  assert.match(
+    caleb.text,
+    /^Only if Caleb agrees: Caleb would reach 48h that week \(limit 40h\)\. Otherwise: /,
+  );
+  assert.match(caleb.text, /Ask Caleb Reed: overtime, 40 → 48h/);
+  assert.match((await c.say('Can Lily cover for Maria Saturday?')).text, /^No: /);
+});
