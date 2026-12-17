@@ -1847,8 +1847,24 @@ article section h3::before {
   }
 }
 @media (max-width: 379px) {
-  .mobile svg {
+  .mobile svg,
+  .team-button svg {
     display: none;
+  }
+  nav {
+    gap: 6px;
+  }
+  .brand {
+    gap: 6px;
+    font-size: 18px;
+  }
+  .logo {
+    width: 26px;
+    height: 26px;
+  }
+  nav button,
+  nav .mobile button {
+    padding-inline: 8px;
   }
 }
 
