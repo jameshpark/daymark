@@ -46,3 +46,11 @@ test('the start of a name is a question, never a booking', async () => {
     }
   }
 });
+
+test('a name after a comma reads whole, so a cover named there is the person meant', async () => {
+  const staff = await roster();
+  for (const cover of ['Lily Chen', 'Caleb Reed']) {
+    const reading = interpret(`Maria Garcia called out sick Sat Dec 19, ${cover} covers`, ctx, staff);
+    assert.equal(reading.kind === 'call' && (reading.input as { cover?: string }).cover, cover);
+  }
+});

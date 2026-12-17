@@ -388,12 +388,10 @@ function lex(text: string, ctx: Context, staff: readonly Staff[]): Item[] {
     }
     if (!used) {
       for (const n of [2, 1]) {
-        const key = normalize(
-          tokens
-            .slice(i, i + n)
-            .map((tk) => tk.word)
-            .join(' '),
-        );
+        const words = tokens.slice(i, i + n);
+        // A name is words only: ", Lily Chen" is a comma, then the name.
+        if (words.some((tk) => !/^\p{L}/u.test(tk.word))) continue;
+        const key = normalize(words.map((tk) => tk.word).join(' '));
         const found = tokens.length >= i + n ? names.get(key) : undefined;
         if (!found) continue;
         const span = at(n);
