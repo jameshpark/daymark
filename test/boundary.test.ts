@@ -18,7 +18,9 @@ const MODES = {
 };
 
 for (const [mode, via] of Object.entries(MODES)) {
-  test(`table, ${mode}: nothing is written before Apply, and a miss is only wording the grammar leaves to a model`, async () => {
+  test(`table, ${mode}: nothing is written before Apply, and a miss is only wording the grammar leaves to a model`, async (t) => {
+    // The server logs each provider failure; here every message is one.
+    t.mock.method(console, 'warn', () => {});
     const by = Object.fromEntries(VERDICTS.map((v) => [v, [] as Row[]])) as Record<Verdict, Row[]>;
     let [writes, confirmed] = [0, 0];
     for (const row of ROWS) {
@@ -65,7 +67,8 @@ test('a reply that only asks counts as a missed change', async () => {
   assert.ok(reached >= 10, `only ${reached} write rows reached the model`);
 });
 
-test('a forced fallback is answered by the local interpreter, and the reply says so', async () => {
+test('a forced fallback is answered by the local interpreter, and the reply says so', async (t) => {
+  t.mock.method(console, 'warn', () => {});
   const { store } = await Store.open(null);
   seed(store, MON);
   await respond(store, down, { message: 'Sort out Friday', head: 0, week: MON }, new Date(2026, 11, 16, 9));

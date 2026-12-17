@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import react from '@vitejs/plugin-react';
 import express from 'express';
@@ -19,6 +19,9 @@ const dbPath = process.env.DB_PATH ?? DEFAULT_DB_PATH;
 
 const { store, created } = await Store.open(dbPath);
 if (created) seed(store, weekStartOf(localIsoDate(new Date())));
+// npm run reset reads this to refuse while the server holds the database in memory.
+const holder = `${dbPath}.pid`;
+writeFileSync(holder, String(process.pid));
 
 const chat = createChat(chatConfig(process.env));
 const app = express();
@@ -47,6 +50,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     server.close();
     store.close();
+    rmSync(holder, { force: true });
     void vite.close().then(() => process.exit(0));
   });
 }

@@ -241,7 +241,8 @@ test('the model asks through the ask operation, and its own text never reaches t
   assert.equal(headChange(store), 0);
 });
 
-test('a provider error falls back to the local interpreter, and the reply says why', async () => {
+test('a provider error falls back to the local interpreter, and the reply says why', async (t) => {
+  t.mock.method(console, 'warn', () => {});
   const failing: Translator = {
     label: 'Claude · test',
     vendor: 'Anthropic',

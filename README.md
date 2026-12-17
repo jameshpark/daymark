@@ -12,7 +12,7 @@ The demo is Willow House, an assisted living and memory care community: 30 staff
 npm install && npm run dev
 ```
 
-Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`. To start the demo over, stop `npm run dev`, run `npm run reset`, then start it again. The demo's today is the Wednesday of the week it was seeded in, whatever day you run it; `DAYMARK_CLOCK=real` follows the wall clock instead. No API key needed. Add one to chat through Claude or OpenAI (see Config).
+Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`. To start the demo over, stop `npm run dev`, run `npm run reset`, then start it again; reset refuses while the server has the database open. The demo's today is the Wednesday of the week it was seeded in, whatever day you run it; `DAYMARK_CLOCK=real` follows the wall clock instead. No API key needed. Add one to chat through Claude or OpenAI (see Config).
 
 ## The 60-second tour
 
