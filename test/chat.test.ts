@@ -423,16 +423,10 @@ test('a refused cover still offers to log the absence, and leave logged by mista
       .absences.filter((a) => a.staffId === 'maria-garcia')
       .map((a) => [a.start, a.end]);
 
-  const shift = await send('Maria is out Saturday day');
-  assert.deepEqual(
-    shift.messages.at(-1)?.details.choices?.map((c) => c.label),
-    ['Out Sat Dec 19', 'Only the day shift, Maria stays bookable'],
-  );
-
   const lily = await send('Maria is out Saturday, Lily will cover');
   assert.deepEqual(out(), []);
   const [draft] = lily.messages.at(-1)?.details.choices ?? [];
-  assert.equal(draft?.message, 'Maria Garcia called out sick Sat Dec 19');
+  assert.equal(draft?.message, "Maria Garcia can't work Sat Dec 19");
   const logged = await send(draft?.message ?? '');
   assert.deepEqual(out(), [['2026-12-19', '2026-12-19']]);
   const cover = logged.messages.at(-1)?.change?.diff.added[0];

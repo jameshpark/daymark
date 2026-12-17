@@ -64,7 +64,7 @@ function base(): World {
 test('a call-out with no shift still records the absence', () => {
   const plan = planCallout(base(), cy, TUE, TUE, 'sick');
   assert.ok(plan.ok);
-  assert.deepEqual(plan.edit.absences, [{ staffId: 'cy', start: TUE, end: TUE, kind: 'sick' }]);
+  assert.deepEqual(plan.edit.absences, [{ staffId: 'cy', start: TUE, end: TUE, kind: 'sick', shift: null }]);
   assert.deepEqual(plan.edit.remove, []);
   assert.deepEqual(plan.edit.add, []);
 });
@@ -139,7 +139,7 @@ test('moving someone to another shift backfills their old one, or changes nothin
 
   const fayBusy = {
     ...open,
-    absences: [{ id: 1, staffId: 'fay', start: TUE, end: TUE, kind: 'pto' as const }],
+    absences: [{ id: 1, staffId: 'fay', start: TUE, end: TUE, kind: 'pto' as const, shift: null }],
   };
   const refused = planAssign(fayBusy, ed, { date: TUE, shift: 'day', role: 'RN' }, null);
   assert.deepEqual(refused, {
@@ -339,7 +339,10 @@ test('asking to fill a rule fills its openings even when the total already match
 });
 
 test('leave that overlaps leave already logged is refused with its dates', () => {
-  const w = { ...base(), absences: [{ id: 1, staffId: 'bo', start: MON, end: TUE, kind: 'pto' as const }] };
+  const w = {
+    ...base(),
+    absences: [{ id: 1, staffId: 'bo', start: MON, end: TUE, kind: 'pto' as const, shift: null }],
+  };
   assert.deepEqual(planCallout(w, bo, TUE, '2026-12-16', 'sick'), {
     ok: false,
     reason: 'Bo Test is already logged on PTO Mon Dec 14 – Tue Dec 15. Undo that or log only the other days.',

@@ -93,7 +93,7 @@ export const ROWS: Row[] = [
     message: "Maria's out Friday through Sunday",
     expect: {
       write: [
-        'away maria-garcia 2026-12-18 2026-12-20 sick',
+        'away maria-garcia 2026-12-18 2026-12-20 unavailable',
         MARIA_OFF,
         '+caleb-reed 2026-12-19 day CNA memory_care',
       ],
@@ -101,7 +101,7 @@ export const ROWS: Row[] = [
   },
   {
     message: "Maria can't come in tomorrow",
-    expect: { write: ['away maria-garcia 2026-12-17 2026-12-17 sick'] },
+    expect: { write: ['away maria-garcia 2026-12-17 2026-12-17 unavailable'] },
   },
   {
     message: 'Swap Jordan and Priya on Tuesday',
@@ -277,7 +277,7 @@ export const ROWS: Row[] = [
   { message: 'Maria is out next Saturday', expect: { asks: 'Do you mean Sat Dec 19 or Sat Dec 26?' } },
   {
     message: 'Maria is out Thursday evening',
-    expect: { asks: 'out all day, or only off the evening shift?' },
+    expect: { write: ['away maria-garcia 2026-12-17 2026-12-17 unavailable evening'] },
   },
   { message: 'Maria is out the 32nd', expect: { asks: 'No month has a day 32.' } },
   { message: 'Maria is out 12/19/202', expect: { asks: 'Which year do you mean by 202?' } },
@@ -299,9 +299,12 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Maria is out Saturday day',
-    choose: 'Only the day shift, Maria stays bookable',
     expect: {
-      write: ['-maria-garcia 2026-12-19 day CNA memory_care', '+caleb-reed 2026-12-19 day CNA memory_care'],
+      write: [
+        'away maria-garcia 2026-12-19 2026-12-19 unavailable day',
+        '-maria-garcia 2026-12-19 day CNA memory_care',
+        '+caleb-reed 2026-12-19 day CNA memory_care',
+      ],
     },
   },
   {
@@ -563,8 +566,12 @@ export function rowsOf(diff: Diff): string[] {
   const post = (sign: string) => (a: Diff['added'][number]) =>
     `${sign}${a.staffId} ${a.date} ${a.shift} ${a.role}${a.skill ? ` ${a.skill}` : ''}`;
   return [
-    ...diff.absencesAdded.map((a) => `away ${a.staffId} ${a.start} ${a.end} ${a.kind}`),
-    ...diff.absencesRemoved.map((a) => `back ${a.staffId} ${a.start} ${a.end} ${a.kind}`),
+    ...diff.absencesAdded.map(
+      (a) => `away ${a.staffId} ${a.start} ${a.end} ${a.kind}${a.shift ? ` ${a.shift}` : ''}`,
+    ),
+    ...diff.absencesRemoved.map(
+      (a) => `back ${a.staffId} ${a.start} ${a.end} ${a.kind}${a.shift ? ` ${a.shift}` : ''}`,
+    ),
     ...diff.rules.map((r) => {
       const skill = r.after.skill ?? r.before.skill;
       return `rule ${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3).toLowerCase()} ${r.shift} ${r.role} ${r.before.total}->${r.after.total}${

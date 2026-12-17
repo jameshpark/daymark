@@ -167,9 +167,21 @@ export const demoToday = (monday: IsoDate): IsoDate => addDays(monday, 2);
 export function seed(store: Store, monday: IsoDate): void {
   const lastWeek = addDays(monday, -7);
   const absences: AbsenceDraft[] = [
-    { staffId: 'kevin-tran', start: addDays(lastWeek, 2), end: addDays(lastWeek, 3), kind: 'sick' },
-    { staffId: 'tessa-martin', start: addDays(monday, 5), end: addDays(monday, 6), kind: 'sick' },
-    { staffId: 'lily-chen', start: addDays(monday, 7), end: addDays(monday, 9), kind: 'pto' },
+    {
+      staffId: 'kevin-tran',
+      start: addDays(lastWeek, 2),
+      end: addDays(lastWeek, 3),
+      kind: 'sick',
+      shift: null,
+    },
+    {
+      staffId: 'tessa-martin',
+      start: addDays(monday, 5),
+      end: addDays(monday, 6),
+      kind: 'sick',
+      shift: null,
+    },
+    { staffId: 'lily-chen', start: addDays(monday, 7), end: addDays(monday, 9), kind: 'pto', shift: null },
   ];
   store.transaction(() => {
     repo.saveToday(store, demoToday(monday));

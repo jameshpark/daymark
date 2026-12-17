@@ -106,7 +106,7 @@ const team = world({
     rule({ weekday, shift: 'night' }),
     rule({ weekday, shift: 'day', role: 'RN', total: 2 }),
   ]),
-  absences: [{ id: 1, staffId: 'cy', start: '2026-12-19', end: '2026-12-20', kind: 'pto' }],
+  absences: [{ id: 1, staffId: 'cy', start: '2026-12-19', end: '2026-12-20', kind: 'pto', shift: null }],
 });
 
 test('fill never breaks a hard rule and explains every gap', () => {

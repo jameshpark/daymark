@@ -17,7 +17,6 @@ import { useState } from 'react';
 import type { CellView, ChangeView, Diff, ScheduleView } from '../domain/api';
 import { dayName, formatDay, weekDates, weekdayOf } from '../domain/dates';
 import {
-  ABSENCE_LABEL,
   ROLES,
   ROLE_LABEL,
   SHIFTS,
@@ -29,7 +28,7 @@ import {
   type Post,
 } from '../domain/model';
 import type { Focus } from './Inspector';
-import { plural, shortName } from '../domain/text';
+import { absenceLabel, plural, shortName } from '../domain/text';
 import { ROLE_COLOR } from './ui';
 
 const SHIFT_ICON = { day: Sun, evening: Sunset, night: MoonStar };
@@ -352,10 +351,10 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                     <span
                       key={a.id}
                       className={`absence ${a.kind} ${newAbsences.has(a.id) ? 'changed' : ''}`}
-                      title={`${staff.get(a.staffId)?.name}: ${ABSENCE_LABEL[a.kind]}`}
+                      title={`${staff.get(a.staffId)?.name}: ${absenceLabel(a)}`}
                     >
                       {nameOf(a.staffId)}
-                      <small>{ABSENCE_LABEL[a.kind]}</small>
+                      <small>{absenceLabel(a)}</small>
                     </span>
                   ))}
                 {(proposed?.absencesAdded ?? [])
@@ -367,7 +366,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                       title="Proposed: not on the schedule until you apply"
                     >
                       {nameOf(a.staffId)}
-                      <small>{ABSENCE_LABEL[a.kind]}?</small>
+                      <small>{absenceLabel(a)}?</small>
                     </span>
                   ))}
               </div>

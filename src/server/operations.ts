@@ -12,7 +12,6 @@ import {
 } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
-  ABSENCE_SENTENCE,
   ROLE_LABEL,
   SKILL_LABEL,
   SHIFT_HOURS as SHIFT_HOURS_EACH,
@@ -27,7 +26,7 @@ import {
   samePost,
   shiftSchema,
   skillSchema,
-  type AbsenceKind,
+  type Absence,
   type Assignment,
   type AssignmentDraft,
   type Edit,
@@ -188,14 +187,7 @@ type Write = Extract<Outcome, { kind: 'write' }>;
  * before someone's first day out stays booked though it ends that morning. The
  * reply says so and asks whether it needs cover too.
  */
-function withOvernight(
-  world: World,
-  outcome: Write,
-  staff: Staff,
-  start: IsoDate,
-  end: IsoDate,
-  kind: AbsenceKind,
-): Write {
+function withOvernight(world: World, outcome: Write, staff: Staff, start: IsoDate): Write {
   const eve = addDays(start, -1);
   const night = world.assignments.find(
     (a) => a.staffId === staff.id && a.date === eve && a.shift === 'night',
@@ -203,21 +195,7 @@ function withOvernight(
   if (!night) return outcome;
   const first = firstName(staff);
   const note = `${first}'s ${formatShift(eve, 'night')} ends at 7am ${formatDay(start)} and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?`;
-  const days = `${formatDay(eve)} through ${formatDay(end)}`;
-  return {
-    ...outcome,
-    text: `${outcome.text} ${note}`,
-    notes: [...outcome.notes, note],
-    details: {
-      ...outcome.details,
-      ...choices([
-        {
-          label: `Out from ${formatDay(eve)} night too`,
-          message: `${staff.name} ${ABSENCE_SENTENCE[kind]} ${days}`,
-        },
-      ]),
-    },
-  };
+  return { ...outcome, text: `${outcome.text} ${note}`, notes: [...outcome.notes, note] };
 }
 
 /**
@@ -709,9 +687,12 @@ function working(world: World, date: IsoDate, only: Shift | undefined, closed: b
     const all = [...people, ...open];
     return all.length ? [`${SHIFT_INFO[shift].label}: ${all.join(', ')}.`] : [];
   });
-  const out = world.absences.filter((a) => a.start <= date && date <= a.end);
+  const out = world.absences.filter(
+    (a) => a.start <= date && date <= a.end && (!only || a.shift === null || a.shift === only),
+  );
   if (out.length) {
-    text.push(`Out: ${listOf(out.map((a) => `${nameOf(world, a.staffId)} (${ABSENCE_PHRASE[a.kind]})`))}.`);
+    const why = (a: Absence) => `${ABSENCE_PHRASE[a.kind]}${a.shift ? `, ${a.shift} shift` : ''}`;
+    text.push(`Out: ${listOf(out.map((a) => `${nameOf(world, a.staffId)} (${why(a)})`))}.`);
   }
   const when = only ? formatShift(date, only) : formatDay(date);
   return text.length ? `${when}\n${text.join('\n')}` : `Nobody is scheduled ${when}.`;
@@ -846,13 +827,16 @@ export const OPERATIONS = {
 
   callout: operation({
     description:
-      'Record that someone is out (sick, PTO or personal) and backfill only the shifts they held. Use for call-outs and time off.',
+      "Record that someone is out or can't work, and backfill only the shifts they held. Use for call-outs, time " +
+      'off and "can\'t work", whether or not they\'re booked. Kind is sick, pto or personal only when the manager ' +
+      'says so; otherwise unavailable. With shift, only that shift on each day.',
     readOnly: false,
     input: z.strictObject({
       staff: name,
       start: date,
       end: date.optional(),
-      kind: absenceKindSchema.default('sick'),
+      shift: shiftSchema.optional(),
+      kind: absenceKindSchema.default('unavailable'),
       cover: name.optional().describe('Only when the manager names who covers'),
       requested: z
         .boolean()
@@ -869,10 +853,20 @@ export const OPERATIONS = {
       const end = dates.at(-1) ?? input.start;
       const outcome = fromPlan(
         world,
-        planCallout(world, staff, input.start, end, input.kind, cover, input.requested ?? false, ctx.today),
+        planCallout(
+          world,
+          staff,
+          input.start,
+          end,
+          input.kind,
+          cover,
+          input.requested ?? false,
+          ctx.today,
+          input.shift ?? null,
+        ),
       );
-      return outcome.kind === 'write'
-        ? withOvernight(world, outcome, staff, input.start, end, input.kind)
+      return outcome.kind === 'write' && !input.shift
+        ? withOvernight(world, outcome, staff, input.start)
         : outcome;
     },
   }),
@@ -1069,8 +1063,7 @@ export const OPERATIONS = {
   declined: operation({
     description:
       'Someone said no to a shift they were asked about: record it so they come last for it, and say who could ' +
-      "instead. With out set, the manager said they can't work that day: if they are booked then, it is a call-out " +
-      'of that kind.',
+      "instead. Not for someone who can't work a day: that is a callout.",
     readOnly: false,
     input: z.strictObject({
       staff: name,
@@ -1079,41 +1072,9 @@ export const OPERATIONS = {
       role: roleSchema.optional(),
       skill: skillSchema.nullable().optional(),
       offer: z.int().optional().describe('Never set this; buttons do'),
-      out: absenceKindSchema.optional(),
     }),
     run: (world, input, ctx) => {
       const staff = person(world, input.staff);
-      const booked =
-        input.out && input.date
-          ? world.assignments.find(
-              (a) =>
-                a.staffId === staff.id && a.date === input.date && (!input.shift || a.shift === input.shift),
-            )
-          : undefined;
-      if (booked && input.out) {
-        const asks = waitingAsks(world, staff, input, ctx, false);
-        if (asks.length) {
-          const out = `${staff.name} ${ABSENCE_SENTENCE[input.out]} ${formatDay(booked.date)}`;
-          return {
-            kind: 'reply',
-            ok: false,
-            text: `No change made. ${firstName(staff)} works ${describePost(booked)} and was also asked about ${listOf(asks.map((o) => describePost(o.post)))}. Is ${firstName(staff)} out, or saying no to the ask?`,
-            details: choices([
-              { label: `Out ${formatDay(booked.date)}`, message: out },
-              ...asks.map((o) => ({
-                label: `No to ${describePost(o.post)}`,
-                message: `${staff.name} said no to ${formatShift(o.post.date, o.post.shift)} ${ROLE_LABEL[o.post.role]}`,
-                call: { operation: 'declined', input: { staff: staff.name, offer: o.id } },
-              })),
-            ]),
-          };
-        }
-        editable(ctx, [booked.date]);
-        return fromPlan(
-          world,
-          planCallout(world, staff, booked.date, booked.date, input.out, null, false, ctx.today),
-        );
-      }
       const found = answering(world, staff, input, ctx, 'say no to');
       if (found && 'kind' in found) return found;
       if (found) {
@@ -1129,7 +1090,7 @@ export const OPERATIONS = {
         ? ` for ${input.shift ? formatShift(input.date, input.shift) : formatDay(input.date)}`
         : '';
       return reply(
-        `${staff.name} has no ask waiting${when}${input.out && input.date ? ` and isn't booked ${formatDay(input.date)}` : ''}, so nothing is booked and the schedule is unchanged.`,
+        `${staff.name} has no ask waiting${when}, so nothing is booked and the schedule is unchanged.`,
       );
     },
   }),

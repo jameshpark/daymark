@@ -130,15 +130,6 @@ test('every answer about cover comes from the inspector’s search', async () =>
   assert.equal((await say('Can Noah cover for Leo Tuesday?')).text.startsWith('Yes'), noah);
 });
 
-test('a shift-only absence is offered as a handoff that leaves the person bookable', async () => {
-  const { say } = await demo();
-  const choices = (await say('Maria is out Saturday day')).details.choices ?? [];
-  assert.deepEqual(
-    choices.map((c) => c.label),
-    ['Out Sat Dec 19', 'Only the day shift, Maria stays bookable'],
-  );
-});
-
 test('every drafted command reads back as the change it names', async () => {
   const { store, say, world } = await demo();
   const staff = world().staff;

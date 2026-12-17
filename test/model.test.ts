@@ -70,7 +70,7 @@ async function demo(translator: Translator) {
 test("a model's change is only a preview: nothing moves until Apply, which writes exactly what it showed", async () => {
   const { translator } = scripted([
     text('Done! Bob is covering for Maria.'),
-    call('callout', { staff: 'Maria', start: '2026-12-19' }),
+    call('callout', { staff: 'Maria', start: '2026-12-19', kind: 'sick' }),
   ]);
   const { store, send, applyTo, world } = await demo(translator);
   const before = world();
@@ -146,11 +146,11 @@ test('a command the local grammar reads in full runs without a model call', asyn
 test("the grammar's own question back isn't handed to the model", async () => {
   const { translator, calls } = scripted([call('callout', { staff: 'Maria', start: '2026-12-17' })]);
   const { send } = await demo(translator);
-  const asked = await send('Maria is out Thursday evening');
-  assert.equal(asked.reply, 'Is Maria Garcia out all day, or only off the evening shift?');
+  const asked = await send('Maria is out');
+  assert.equal(asked.reply, 'Which day is Maria Garcia out? Today is Wed Dec 16.');
   assert.deepEqual(
     asked.last?.details.choices?.map((c) => c.message),
-    ['Maria Garcia called out sick Thu Dec 17', 'Take Maria Garcia off Thu Dec 17 evening'],
+    ["Maria Garcia can't work Wed Dec 16", "Maria Garcia can't work Thu Dec 17"],
   );
   assert.equal(calls.length, 0);
 });

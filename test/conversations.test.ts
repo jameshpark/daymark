@@ -154,10 +154,10 @@ test('a one-off says which date when none is named, and one date per weekday', a
 
 // Asking someone is recorded as an ask about one dated post; their answer acts on that post.
 
-test('a booked worker who "can\'t work" a day is a call-out preview', async () => {
+test('a booked worker who "can\'t work" a day is a call-out preview that invents no reason', async () => {
   const c = await conversation();
   const reply = await c.say("Kevin can't work Friday");
-  assert.equal(reply.text, 'Kevin Tran out sick Fri Dec 18');
+  assert.equal(reply.text, 'Kevin Tran unavailable Fri Dec 18');
   assert.equal(c.pending()?.id, reply.id);
   c.apply();
   assert.deepEqual(
@@ -170,8 +170,49 @@ test('a booked worker who "can\'t work" a day is a call-out preview', async () =
       .world()
       .absences.filter((a) => a.staffId === 'kevin-tran' && a.start === '2026-12-18')
       .map((a) => a.kind),
-    ['sick'],
+    ['unavailable'],
   );
+});
+
+test("someone who can't work a day they aren't booked is recorded, and kept off it", async () => {
+  const c = await conversation();
+  assert.deepEqual(
+    c.shifts('hannah-schmidt').filter((s) => s.startsWith('2026-12-17')),
+    [],
+  );
+  const reply = await c.say("Hannah can't work Thursday");
+  assert.equal(reply.text, 'Hannah Schmidt unavailable Thu Dec 17');
+  assert.match(
+    reply.details.notes?.join(' ') ?? '',
+    /Hannah isn't scheduled Thu Dec 17; this keeps them from being booked then/,
+  );
+  c.apply();
+  assert.deepEqual(
+    c
+      .world()
+      .absences.filter((a) => a.staffId === 'hannah-schmidt')
+      .map((a) => [a.start, a.kind, a.shift]),
+    [['2026-12-17', 'unavailable', null]],
+  );
+  assert.match((await c.say('Put Hannah on Thursday day')).text, /Hannah is unavailable Thu Dec 17/);
+  assert.match((await c.say("Hannah isn't available Friday")).text, /^Hannah Schmidt unavailable Fri Dec 18/);
+});
+
+test('leave for one shift keeps the person bookable for the rest of the day', async () => {
+  const c = await conversation();
+  const reply = await c.say('Maria is out Saturday day');
+  assert.equal(reply.text, 'Maria Garcia unavailable Sat Dec 19 day');
+  c.apply();
+  assert.deepEqual(
+    c
+      .world()
+      .absences.filter((a) => a.staffId === 'maria-garcia')
+      .map((a) => [a.start, a.kind, a.shift]),
+    [['2026-12-19', 'unavailable', 'day']],
+  );
+  assert.ok(!c.holders('2026-12-19', 'day', 'CNA').includes('maria-garcia'));
+  assert.doesNotMatch((await c.say('Can Maria cover Saturday evening CNA?')).text, /unavailable|out/);
+  assert.match((await c.say('Can Maria cover Saturday day CNA?')).text, /unavailable/);
 });
 
 test('a no keeps that person last for the post: the reply names who is next and the fill skips them', async () => {
@@ -265,55 +306,35 @@ test('a yes after the post was filled another way books nothing and asks again',
   );
 });
 
-test('"can\'t work" is a no to the ask when free that day, and asks which when also booked', async () => {
+test("a no to an ask stays distinct from a day someone can't work", async () => {
   const c = await conversation();
   assert.match(
     (await c.say('I asked Rose about Thursday day')).text,
     /^Asked Rose Baker about Thu Dec 17 day CNA/,
   );
   c.apply();
-  const evening = coverageOn(c.world(), '2026-12-17').find((x) => x.shift === 'evening' && x.role === 'CNA');
-  await c.say(`Thursdays need ${(evening?.rule.total ?? 0) + 1} CNAs on evening shift`);
-  c.apply();
-  await c.say('Rose agreed to work Thursday evening CNA');
-  c.apply();
-  assert.deepEqual(
-    c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-17')),
-    ['2026-12-17 evening CNA'],
-  );
-  assert.deepEqual(
-    c.world().offers.map((o) => [o.post.shift, o.status]),
-    [
-      ['day', 'asked'],
-      ['evening', 'agreed'],
-    ],
-  );
 
-  const head = c.head();
-  const which = await c.say("Rose can't work Thursday");
-  assert.equal(
-    which.text,
-    'No change made. Rose works Thu Dec 17 evening CNA and was also asked about Thu Dec 17 day CNA. Is Rose out, or saying no to the ask?',
-  );
-  assert.deepEqual(
-    which.details.choices?.map((x) => x.message),
-    ['Rose Baker called out sick Thu Dec 17', 'Rose Baker said no to Thu Dec 17 day CNA'],
-  );
-  assert.equal(c.head(), head);
-  assert.equal(c.pending(), null);
-
-  assert.match(
-    (await c.press(which, 'No to Thu Dec 17 day CNA')).text,
-    /^Rose Baker said no to Thu Dec 17 day CNA/,
-  );
+  const day = await c.say("Rose can't work Thursday");
+  assert.equal(day.details.proposal?.operation, 'callout');
+  c.cancel();
+  const no = await c.say('Rose said no');
+  assert.equal(no.text, 'Rose Baker said no to Thu Dec 17 day CNA');
   c.apply();
   assert.deepEqual(
     c.world().offers.map((o) => o.status),
-    ['declined', 'agreed'],
+    ['declined'],
   );
   assert.deepEqual(
-    c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-17')),
-    ['2026-12-17 evening CNA'],
+    c.world().absences.filter((a) => a.staffId === 'rose-baker'),
+    [],
+  );
+  // A yes after a no is taken.
+  await c.say('Rose agreed to work Thursday day');
+  c.apply();
+  assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('rose-baker'));
+  assert.deepEqual(
+    c.world().offers.map((o) => o.status),
+    ['agreed'],
   );
 });
 
@@ -400,27 +421,19 @@ test('"cancel her PTO" refuses sick leave and names it, while "isn\'t out after 
   );
 });
 
-test('a day out after a night shift says the night stays booked and asks whether it needs cover', async () => {
-  const c = await conversation();
-  const out = await c.say('Kevin is out Saturday');
-  assert.equal(
-    out.details.notes?.at(-1),
-    "Kevin's Fri Dec 18 night ends at 7am Sat Dec 19 and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?",
-  );
-  assert.deepEqual(
-    out.details.choices?.map((x) => x.message),
-    ['Kevin Tran called out sick Fri Dec 18 through Sat Dec 19'],
-  );
-  // Instead of applying, the manager says the night needs cover too.
-  const both = await c.say(out.details.choices?.[0]?.message ?? '');
-  assert.equal(c.pending()?.id, both.id);
-  assert.deepEqual(
-    both.details.proposal?.diff.removed.map((a) => [a.staffId, a.date, a.shift]),
-    [['kevin-tran', '2026-12-18', 'night']],
-  );
-  c.apply();
-  assert.equal(c.holders('2026-12-18', 'night', 'CNA').includes('kevin-tran'), false);
-  assert.ok(c.holders('2026-12-18', 'night', 'CNA').includes('caleb-reed'));
+test('a day out after a night shift says the night stays booked, however the day out is said', async () => {
+  const overnight =
+    "Kevin's Fri Dec 18 night ends at 7am Sat Dec 19 and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?";
+  for (const message of [
+    'Kevin is out Saturday',
+    "Kevin can't work Saturday",
+    'Kevin is unavailable Saturday',
+  ]) {
+    const c = await conversation();
+    const out = await c.say(message);
+    assert.equal(out.details.notes?.at(-1), overnight, message);
+    assert.equal(out.details.choices, undefined, message);
+  }
 });
 
 test('a day already past is a record: taking someone off picks nobody for it, and the manager names who worked', async () => {
@@ -453,7 +466,13 @@ test('a day already past is a record: taking someone off picks nobody for it, an
 
 test('undoing a split of leave that began in a closed week takes back only the day it freed', async () => {
   const c = await conversation();
-  insertAbsence(c.store, { staffId: 'ben-hall', start: '2026-12-10', end: '2026-12-16', kind: 'pto' });
+  insertAbsence(c.store, {
+    staffId: 'ben-hall',
+    start: '2026-12-10',
+    end: '2026-12-16',
+    kind: 'pto',
+    shift: null,
+  });
   const ben = () =>
     c
       .world()
@@ -477,7 +496,7 @@ test('an answer that is exactly one of the last choices sends that choice, and o
   const asked = await c.say('Maria called out');
   assert.equal(asked.text, 'Which day is Maria Garcia out? Today is Wed Dec 16.');
   const preview = await c.say('Thu Dec 17');
-  assert.equal(preview.text, 'Maria Garcia out sick Thu Dec 17');
+  assert.equal(preview.text, 'Maria Garcia unavailable Thu Dec 17');
   assert.equal(c.pending()?.id, preview.id);
   c.cancel();
 
@@ -585,8 +604,8 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
   ]);
   c.apply();
   assert.deepEqual(c.shifts('maria-garcia').at(-1), '2026-12-19 day CNA');
-  // A one-day no is still a no to that day, not a change to usual days.
-  assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'declined');
+  // One day is leave for that day, not a change to usual days.
+  assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'callout');
 });
 
 test("undoing a draft week's first fill tells nobody they're off, and the screen stays on the week shown", async () => {

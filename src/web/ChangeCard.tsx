@@ -85,7 +85,8 @@ export function ChangeCard({
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;
   };
-  const away = (a: Absence) => `${name(a.staffId)} ${ABSENCE_PHRASE[a.kind]} ${formatRange(a.start, a.end)}`;
+  const away = (a: Absence) =>
+    `${name(a.staffId)} ${ABSENCE_PHRASE[a.kind]} ${formatRange(a.start, a.end)}${a.shift ? ` ${a.shift}` : ''}`;
   const outFor = (a: Assignment) =>
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 

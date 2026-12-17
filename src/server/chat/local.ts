@@ -1,12 +1,4 @@
-import {
-  addDays,
-  dayNumber,
-  formatDates,
-  formatDay,
-  formatShift,
-  runsOf,
-  weekdayOf,
-} from '../../domain/dates';
+import { addDays, dayNumber, formatDates, formatDay, runsOf, weekdayOf } from '../../domain/dates';
 import {
   ABSENCE_SENTENCE,
   ROLE_LABEL,
@@ -223,18 +215,14 @@ command(
   },
 );
 
-/** "Called off" is a call-out, so it's sick leave; "off" on its own is time off. */
+/** The kind of leave the message says, and unavailable when it gives no reason: sick is never assumed. */
 function absenceKind(scope: Scope): AbsenceKind {
   const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
   if (words.has('personal')) return 'personal';
-  if (
-    words.has('sick') ||
-    words.has('ill') ||
-    /(?:^| )(?:called|calls|call) (?:out|in|off)(?: |$)/.test(scope.shape)
-  ) {
-    return 'sick';
-  }
-  return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'sick';
+  if (words.has('sick') || words.has('ill')) return 'sick';
+  // "Called off" is a call-out, not time off.
+  if (/(?:^| )(?:called|calls|call) (?:out|in|off)(?: |$)/.test(scope.shape)) return 'unavailable';
+  return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'unavailable';
 }
 const ABSENT = ABSENCE_SENTENCE;
 
@@ -249,28 +237,9 @@ function callout(p: Parts): Interpretation | null {
   const covers = cover ? `, ${cover} covers` : '';
   const say = (days: string) => `${staff} ${ABSENT[kind]} ${days}${covers}`;
   if (w.roles.length) return null;
+  // One named shift scopes the leave to it, so the person stays bookable for the rest of the day.
   const [shift, ...moreShifts] = w.shifts;
-  if (shift) {
-    // Out for one shift isn't out for the day: leave would block every shift.
-    const [date] = w.dates;
-    const only = w.named && date && w.dates.length === 1 && !moreShifts.length;
-    throw new Ask(
-      `Is ${staff} out all day, or only off the ${listOf(w.shifts)} shift?`,
-      w.named
-        ? [
-            { label: `Out ${formatDates(w.dates)}`, message: say(formatDates(w.dates)) },
-            ...(only
-              ? [
-                  {
-                    label: `Only the ${shift} shift, ${staff?.split(' ')[0]} stays bookable`,
-                    message: `Take ${staff} off ${formatShift(date, shift)}${cover ? ` and have ${cover} cover` : ''}`,
-                  },
-                ]
-              : []),
-          ]
-        : [],
-    );
-  }
+  if (moreShifts.length) return null;
   if (!w.named) {
     const options = [p.ctx.today, addDays(p.ctx.today, 1)].map(formatDay);
     throw new Ask(
@@ -290,6 +259,7 @@ function callout(p: Parts): Interpretation | null {
     staff,
     start,
     ...(end !== start ? { end } : {}),
+    ...(shift ? { shift } : {}),
     kind,
     ...(cover ? { cover } : {}),
     ...(requested ? { requested } : {}),
@@ -878,12 +848,15 @@ OUTREACH.push([
   },
 ]);
 /**
- * "Ben said no" closes the ask. "Kevin can't work Saturday" is the same no when
- * Kevin was asked, and a call-out when he's booked; the operation tells which.
+ * "Ben said no" and "Ben can't take it" answer an ask. "Kevin can't work
+ * Saturday" is about Kevin's day, not an ask: it records that he can't work,
+ * booked or not.
  */
 function declined(p: Parts, out: boolean): Interpretation | null {
   if (out && usualDays(p, false)) return availability(p, false, false);
   const [staff, w] = [p.name('who'), when(p, 'when')];
+  if (out && w.named && /(?:can't|cannot|can not|won't|will not) work(?: |$)/.test(p.scope.shape))
+    return callout(p);
   const [role, ...moreRoles] = [
     ...new Set([...p.take('role').flatMap((t) => (t.kind === 'r' ? [t.role] : [])), ...w.roles]),
   ];
@@ -897,7 +870,6 @@ function declined(p: Parts, out: boolean): Interpretation | null {
     ...(date ? { date } : {}),
     ...(shift ? { shift } : {}),
     ...(role ? { role } : {}),
-    ...(out && date ? { out: absenceKind(p.scope) } : {}),
   });
 }
 const NO_TAIL = `(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`;
@@ -921,7 +893,9 @@ function availability(p: Parts, available: boolean, marked: boolean): Interpreta
   const weekdays = usualDays(p, marked);
   const bare = items.find((i) => i.kind === 'd' && i.how === 'weekday' && i.weekdays.length === 1);
   if (!weekdays) {
-    if (!available || !bare || bare.kind !== 'd') return null;
+    // "Hannah isn't available Thursday": that one day, recorded like any other time out.
+    if (!available) return callout(p);
+    if (!bare || bare.kind !== 'd') return null;
     const day = WEEKDAY_NAMES[(bare.weekdays[0] ?? 1) - 1] ?? '';
     const date = datesIn([bare], p.ctx).dates[0] ?? p.ctx.today;
     throw new Ask(`Every ${day} from now on, or just ${formatDay(date)}?`, [

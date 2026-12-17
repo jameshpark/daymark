@@ -229,17 +229,26 @@ export function planCallout(
   cover: Staff | null = null,
   requested = false,
   today: IsoDate | null = null,
+  shift: Shift | null = null,
 ): Plan {
-  const when = span(start, end);
-  const logged = world.absences.find((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
+  const when = `${span(start, end)}${shift ? ` ${shift}` : ''}`;
+  const logged = world.absences.find(
+    (a) =>
+      a.staffId === staff.id &&
+      a.start <= end &&
+      start <= a.end &&
+      (a.shift === null || shift === null || a.shift === shift),
+  );
   if (logged) {
     return refuse(
-      `${staff.name} is already logged ${ABSENCE_PHRASE[logged.kind]} ${span(logged.start, logged.end)}. Undo that or log only the other days.`,
+      `${staff.name} is already logged ${ABSENCE_PHRASE[logged.kind]} ${span(logged.start, logged.end)}${logged.shift ? ` ${logged.shift}` : ''}. Undo that or log only the other days.`,
     );
   }
 
-  const absence = { staffId: staff.id, start, end, kind };
-  const held = world.assignments.filter((a) => a.staffId === staff.id && start <= a.date && a.date <= end);
+  const absence = { staffId: staff.id, start, end, kind, shift };
+  const held = world.assignments.filter(
+    (a) => a.staffId === staff.id && start <= a.date && a.date <= end && (!shift || a.shift === shift),
+  );
   const after = { ...without(world, held), absences: [...world.absences, { ...absence, id: 0 }] };
   const posts = opened(world, held);
   // Time off someone asked for reads as the manager approving it, not as a call-out.
@@ -302,7 +311,7 @@ export function planCallout(
   const notes = [
     ...(held.length
       ? []
-      : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`]),
+      : [`${firstName(staff)} isn't scheduled ${when}; this keeps them from being booked then.`]),
     ...(past.length ? [passedNote(after, past, staff)] : []),
   ];
   return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes, does);
@@ -332,11 +341,9 @@ export function planEndLeave(
       [{ label: `Not out ${when}`, message: draft }],
     );
   }
-  const kept = logged.flatMap((a) => [
-    ...(a.start < start
-      ? [{ staffId: a.staffId, start: a.start, end: addDays(start, -1), kind: a.kind }]
-      : []),
-    ...(a.end > end ? [{ staffId: a.staffId, start: addDays(end, 1), end: a.end, kind: a.kind }] : []),
+  const kept = logged.flatMap(({ id: _, ...a }) => [
+    ...(a.start < start ? [{ ...a, end: addDays(start, -1) }] : []),
+    ...(a.end > end ? [{ ...a, start: addDays(end, 1) }] : []),
   ]);
   const freed = logged.map((a) => span(a.start < start ? start : a.start, a.end > end ? end : a.end));
   const notes = [

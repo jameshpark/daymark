@@ -33,7 +33,9 @@ test('skill: a memory care post needs the certification', () => {
 });
 
 test('absence: leave covers every date from start to end', () => {
-  const absences = [{ id: 1, staffId: 'ana', start: '2026-12-15', end: '2026-12-17', kind: 'pto' as const }];
+  const absences = [
+    { id: 1, staffId: 'ana', start: '2026-12-15', end: '2026-12-17', kind: 'pto' as const, shift: null },
+  ];
   assert.deepEqual(blockerFor({ absences }, person('ana'), post('2026-12-17', 'day')), {
     kind: 'absent',
     absence: 'pto',

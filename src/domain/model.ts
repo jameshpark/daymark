@@ -42,22 +42,30 @@ export const EMPLOYMENT_LABEL: Record<Employment, string> = {
   prn: 'PRN',
 };
 
-export const ABSENCE_KINDS = ['sick', 'pto', 'personal'] as const;
+/** Why someone is out. `unavailable` is out with no reason given: nothing is assumed about why. */
+export const ABSENCE_KINDS = ['sick', 'pto', 'personal', 'unavailable'] as const;
 export const absenceKindSchema = z.enum(ABSENCE_KINDS);
 export type AbsenceKind = z.infer<typeof absenceKindSchema>;
-export const ABSENCE_LABEL: Record<AbsenceKind, string> = { sick: 'Sick', pto: 'PTO', personal: 'Personal' };
+export const ABSENCE_LABEL: Record<AbsenceKind, string> = {
+  sick: 'Sick',
+  pto: 'PTO',
+  personal: 'Personal',
+  unavailable: 'Unavailable',
+};
 /** Reads after a name: "Maria is out sick". */
 /** How a manager says it, so a drafted message reads back as the same absence: "Maria called out sick Sat Dec 19". */
 export const ABSENCE_SENTENCE: Record<AbsenceKind, string> = {
   sick: 'called out sick',
   pto: 'is off',
   personal: 'is taking a personal day',
+  unavailable: "can't work",
 };
 
 export const ABSENCE_PHRASE: Record<AbsenceKind, string> = {
   sick: 'out sick',
   pto: 'on PTO',
   personal: 'out on a personal day',
+  unavailable: 'unavailable',
 };
 
 export interface Staff {
@@ -84,6 +92,8 @@ export interface Absence {
   start: IsoDate;
   end: IsoDate;
   kind: AbsenceKind;
+  /** Out for only this shift on each day; null for whole days. */
+  shift: Shift | null;
 }
 export type AbsenceDraft = Omit<Absence, 'id'>;
 

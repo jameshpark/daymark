@@ -49,6 +49,7 @@ const absenceRow = z.object({
   start_date: isoDateSchema,
   end_date: isoDateSchema,
   kind: absenceKindSchema,
+  shift: shiftSchema.nullable(),
 });
 const ruleRow = z.object({
   weekday: weekdaySchema,
@@ -117,9 +118,14 @@ export function loadWorld(store: Store): World {
       .all('SELECT * FROM coverage_rule ORDER BY weekday, shift, role, effective_from', null, ruleRow)
       .map(({ effective_from, ...r }) => ({ ...r, from: effective_from })),
     overrides: store.all('SELECT * FROM coverage_override ORDER BY date, shift, role', null, overrideRow),
-    absences: store
-      .all('SELECT * FROM absence ORDER BY start_date, id', null, absenceRow)
-      .map((a) => ({ id: a.id, staffId: a.staff_id, start: a.start_date, end: a.end_date, kind: a.kind })),
+    absences: store.all('SELECT * FROM absence ORDER BY start_date, id', null, absenceRow).map((a) => ({
+      id: a.id,
+      staffId: a.staff_id,
+      start: a.start_date,
+      end: a.end_date,
+      kind: a.kind,
+      shift: a.shift,
+    })),
     assignments: store
       .all('SELECT * FROM assignment ORDER BY date, id', null, assignmentRow)
       .map(({ staff_id, ...a }) => ({ ...a, staffId: staff_id })),
@@ -234,12 +240,13 @@ export function saveOverride(store: Store, o: OverrideChange): void {
 
 /** Inserts an absence, or restores a deleted one under its old id. */
 export function insertAbsence(store: Store, a: AbsenceDraft & { id?: number }): Absence {
-  const id = store.run('INSERT INTO absence VALUES (?, ?, ?, ?, ?)', [
+  const id = store.run('INSERT INTO absence VALUES (?, ?, ?, ?, ?, ?)', [
     a.id ?? null,
     a.staffId,
     a.start,
     a.end,
     a.kind,
+    a.shift,
   ]);
   return { ...a, id };
 }

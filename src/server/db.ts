@@ -47,6 +47,8 @@ CREATE TABLE absence (
   start_date TEXT NOT NULL,
   end_date   TEXT NOT NULL,
   kind       TEXT NOT NULL CHECK (kind IN ${among(ABSENCE_KINDS)}),
+  -- Out for only this shift on each day; NULL for whole days.
+  shift      TEXT CHECK (shift IN ${among(SHIFTS)}),
   CHECK (start_date <= end_date)
 );
 
@@ -129,7 +131,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 6;
+const VERSION = 7;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

@@ -39,7 +39,7 @@ test('someone only usual availability or contracted hours stop is offered; a har
       person('aide', { availability: notTueDay }),
     ],
     rules: [rule('day', 1)],
-    absences: [{ id: 1, staffId: 'leave', start: TUE, end: TUE, kind: 'sick' }],
+    absences: [{ id: 1, staffId: 'leave', start: TUE, end: TUE, kind: 'sick', shift: null }],
     assignments: [
       booking('cap', MON, 'day', 'RN'),
       booking('tired', MON, 'night', 'RN'),
@@ -97,7 +97,7 @@ test('"agreed" books past availability and hours, with the reason, and never pas
       person('aide'),
     ],
     rules: [rule('day', 1), rule('evening', 1)],
-    absences: [{ id: 1, staffId: 'sick', start: TUE, end: TUE, kind: 'sick' }],
+    absences: [{ id: 1, staffId: 'sick', start: TUE, end: TUE, kind: 'sick', shift: null }],
     assignments: [
       booking('ana', MON, 'day', 'RN'),
       booking('tired', MON, 'night', 'RN'),

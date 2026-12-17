@@ -34,6 +34,7 @@ const absenceSchema = z.object({
   start: isoDateSchema,
   end: isoDateSchema,
   kind: absenceKindSchema,
+  shift: shiftSchema.nullable(),
 });
 const countsSchema = z.object({
   total: z.number().int(),

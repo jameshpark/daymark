@@ -66,8 +66,11 @@ export class Bookings {
     return this.noes.has(noKey(staffId, post));
   }
 
-  absenceOn(staffId: string, date: IsoDate): Absence | undefined {
-    return this.away.get(staffId)?.find((a) => a.start <= date && date <= a.end);
+  /** Leave that keeps them off `shift` on `date`: a whole day, or that one shift. */
+  absenceOn(staffId: string, date: IsoDate, shift: Shift): Absence | undefined {
+    return this.away
+      .get(staffId)
+      ?.find((a) => a.start <= date && date <= a.end && (a.shift === null || a.shift === shift));
   }
 
   /** Hours booked in the Monday-to-Sunday week that contains `date`. */
@@ -111,7 +114,7 @@ function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Bloc
   if (post.skill && !staff.skills.includes(post.skill)) yield { kind: 'skill', skill: post.skill };
   if (bookings.declined(staff.id, post)) yield { kind: 'declined' };
 
-  const absence = bookings.absenceOn(staff.id, post.date);
+  const absence = bookings.absenceOn(staff.id, post.date, post.shift);
   if (absence) yield { kind: 'absent', absence: absence.kind };
 
   const weekday = weekdayOf(post.date);

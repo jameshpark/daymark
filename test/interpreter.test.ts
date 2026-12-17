@@ -98,7 +98,11 @@ const cases: [string, unknown][] = [
   ],
   [
     'Maria called off Saturday',
-    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'sick' } },
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'unavailable' } },
+  ],
+  [
+    'Maria is out Saturday night',
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, shift: 'night', kind: 'unavailable' } },
   ],
   ['Fill Monday next week', { name: 'fill', input: { start: '2026-12-21' } }],
   ['Fill weekdays', { name: 'fill', input: { start: MON, end: '2026-12-18' } }],
@@ -185,10 +189,13 @@ const cases: [string, unknown][] = [
     'Maria Garcia is on PTO 12/19 through 12/21',
     { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, end: '2026-12-21', kind: 'pto' } },
   ],
-  ['Zelda called out Dec 19', { name: 'callout', input: { staff: 'Zelda', start: SAT, kind: 'sick' } }],
+  [
+    'Zelda called out Dec 19',
+    { name: 'callout', input: { staff: 'Zelda', start: SAT, kind: 'unavailable' } },
+  ],
   [
     'Zelda called out Mon Dec 21',
-    { name: 'callout', input: { staff: 'Zelda', start: '2026-12-21', kind: 'sick' } },
+    { name: 'callout', input: { staff: 'Zelda', start: '2026-12-21', kind: 'unavailable' } },
   ],
   ['Take Hannah off Sat, 12/26', { name: 'replace', input: { staff: 'Hannah Schmidt', date: '2026-12-26' } }],
   [
@@ -265,7 +272,7 @@ const cases: [string, unknown][] = [
   ],
   [
     "Maria can't come in tomorrow",
-    { name: 'callout', input: { staff: 'Maria Garcia', start: '2026-12-17', kind: 'sick' } },
+    { name: 'callout', input: { staff: 'Maria Garcia', start: '2026-12-17', kind: 'unavailable' } },
   ],
   [
     'Weekends need 4 CNAs on day shift, 1 with memory care',
@@ -323,11 +330,6 @@ const asks: [string, string, string[]][] = [
     'Saturday day and Sunday night need 3 CNAs',
     'Those go together clause by clause, so send them one at a time.',
     ['Saturday day need 3 CNAs', 'Sunday night need 3 CNAs'],
-  ],
-  [
-    'Maria is out Saturday night',
-    'Is Maria Garcia out all day, or only off the night shift?',
-    ['Maria Garcia called out sick Sat Dec 19', 'Take Maria Garcia off Sat Dec 19 night'],
   ],
   [
     'Weekends need at least 3 CNAs on day shift',

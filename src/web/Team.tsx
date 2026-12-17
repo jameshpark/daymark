@@ -1,15 +1,7 @@
 import type { ScheduleView, StaffView } from '../domain/api';
 import { formatRange } from '../domain/dates';
-import {
-  ABSENCE_LABEL,
-  EMPLOYMENT_LABEL,
-  ROLES,
-  ROLE_LABEL,
-  SKILL_LABEL,
-  type Absence,
-  type Role,
-} from '../domain/model';
-import { describeUsual } from '../domain/text';
+import { EMPLOYMENT_LABEL, ROLES, ROLE_LABEL, SKILL_LABEL, type Absence, type Role } from '../domain/model';
+import { absenceLabel, describeUsual } from '../domain/text';
 import { Drawer } from './Drawer';
 import { ROLE_COLOR } from './ui';
 
@@ -69,7 +61,7 @@ function Member({ person, role, away }: { person: StaffView; role: Role; away: A
         {away.map((a) => (
           <span key={a.id} className="away-note">
             <br />
-            {ABSENCE_LABEL[a.kind]} {formatRange(a.start, a.end)}
+            {absenceLabel(a)} {formatRange(a.start, a.end)}
           </span>
         ))}
       </small>

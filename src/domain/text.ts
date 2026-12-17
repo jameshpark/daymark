@@ -1,5 +1,14 @@
 import { formatShift, formatWeekdays } from './dates';
-import { postLabel, SHIFTS, type Post, type Shift, type Staff, type UsualShift } from './model';
+import {
+  ABSENCE_LABEL,
+  postLabel,
+  SHIFTS,
+  type Absence,
+  type Post,
+  type Shift,
+  type Staff,
+  type UsualShift,
+} from './model';
 
 const SHIFT_PLURAL: Record<Shift, string> = { day: 'days', evening: 'evenings', night: 'nights' };
 
@@ -36,4 +45,9 @@ export function describePost(post: Post): string {
 export function shortName(staff: Pick<Staff, 'name'>): string {
   const [first, last] = staff.name.split(' ');
   return last ? `${first} ${last[0]}.` : staff.name;
+}
+
+/** "PTO", or "Unavailable (day)" for leave from one shift. */
+export function absenceLabel(a: Pick<Absence, 'kind' | 'shift'>): string {
+  return `${ABSENCE_LABEL[a.kind]}${a.shift ? ` (${a.shift})` : ''}`;
 }
