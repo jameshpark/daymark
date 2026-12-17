@@ -24,9 +24,18 @@ function ranked(w: World, post = dayCna) {
   return rank(new Bookings(w), w.staff, post).eligible.map((c) => c.staff.id);
 }
 
-test('rank: core staff come before PRN', () => {
-  const w = world({ staff: [person('pia', { employment: 'prn' }), person('zed')] });
-  assert.deepEqual(ranked(w), ['zed', 'pia']);
+test('rank: full-time first, then part-time, then PRN', () => {
+  const w = world({
+    staff: [
+      person('pia', { employment: 'prn', maxHours: 16 }),
+      person('pat', { employment: 'part_time', maxHours: 24 }),
+      person('zed'),
+    ],
+    assignments: [booking('zed', '2026-12-15', 'day'), booking('zed', '2026-12-16', 'day')],
+  });
+  assert.deepEqual(ranked(w), ['zed', 'pat', 'pia']);
+  const eligible = rank(new Bookings(w), w.staff, dayCna).eligible;
+  assert.equal(pickReason(eligible), 'Best of 3 eligible: full-time hours before part-time (Pat)');
 });
 
 test('rank: then the lowest share of contract hours', () => {
@@ -130,4 +139,55 @@ test('fill is deterministic and idempotent', () => {
   assert.deepEqual(fill(team, openPosts(team, dates)), first);
   const after = { ...team, assignments: first.added.map((a, id) => ({ ...a, id })) };
   assert.deepEqual(fill(after, openPosts(after, dates)).added, []);
+});
+
+test("the empty next week's fill gives full-timers their contracted hours first, then part-time, and PRN only what's left", async () => {
+  const { Store } = await import('../src/server/db');
+  const { seed } = await import('../src/server/seed');
+  const { loadWorld } = await import('../src/server/repo');
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  const world = loadWorld(store);
+  const next = weekDates('2026-12-21');
+  const { added, gaps } = fill(world, openPosts(world, next));
+  assert.deepEqual(gaps, []);
+  const hours = (tier: string) =>
+    world.staff
+      .filter((s) => s.employment === tier)
+      .map((s) => `${s.name} ${added.filter((a) => a.staffId === s.id).length * 8}/${s.maxHours}`);
+  assert.deepEqual(hours('full_time'), [
+    'Amir Ali 40/40',
+    'Caleb Reed 40/40',
+    'Grace Lee 40/40',
+    'Kevin Tran 40/40',
+    'Maria Garcia 40/40',
+    'Owen Brooks 40/40',
+    'Priya Rao 40/40',
+    'Victor Adams 40/40',
+  ]);
+  assert.deepEqual(hours('prn'), [
+    'Ben Hall 0/16',
+    'Hana Kim 0/16',
+    'Hannah Schmidt 0/16',
+    'Sam Torres 0/16',
+    'Tessa Martin 0/16',
+  ]);
+});
+
+test('between two people the same in every other way, the one who keeps their shift type on the days either side goes first', () => {
+  const w = world({
+    staff: [person('a'), person('b')],
+    rules: [rule({ weekday: 2 })],
+    assignments: [booking('a', '2026-12-16', 'night'), booking('b', '2026-12-16', 'day')],
+  });
+  const tue: Post = { ...dayCna, date: '2026-12-15' };
+  const ranking = rank(new Bookings(w), w.staff, tue);
+  assert.deepEqual(
+    ranking.eligible.map((c) => c.staff.id),
+    ['b', 'a'],
+  );
+  assert.equal(
+    pickReason(ranking.eligible),
+    'Best of 2 eligible: same shift type as the days either side, where A would switch',
+  );
 });

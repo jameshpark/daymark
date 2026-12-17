@@ -1,5 +1,13 @@
-import { weekdayOf } from '../domain/dates';
-import { SHIFT_HOURS, SKILL_LABEL, WEEKDAY_NAMES, firstName, type Post, type Staff } from '../domain/model';
+import { addDays, weekdayOf } from '../domain/dates';
+import {
+  SHIFT_HOURS,
+  SKILL_LABEL,
+  WEEKDAY_NAMES,
+  firstName,
+  type Employment,
+  type Post,
+  type Staff,
+} from '../domain/model';
 import { findBlocker, stretches, type Askable, type Blocker, type Bookings } from './constraints';
 
 export interface Candidate {
@@ -9,6 +17,8 @@ export interface Candidate {
   prefers: boolean;
   /** Certifications this post doesn't need, which another post might. */
   spare: number;
+  /** Their shifts the day before and after that are a different shift type: a switch the post would make them do. */
+  switches: number;
 }
 
 export interface Ranking {
@@ -17,14 +27,30 @@ export interface Ranking {
   blocked: { staff: Staff; blocker: Blocker }[];
 }
 
-type Key = 'core' | 'share' | 'prefers' | 'spare' | 'name';
+type Key = 'tier' | 'share' | 'prefers' | 'spare' | 'switches' | 'name';
 
-/** Ordered keys: core staff before PRN, lowest share of contract hours, shift preference, fewest spare certifications, name. */
+/**
+ * Whose hours come first. Full-time hours are usually promised and tied to
+ * benefits, so they fill first; part-time next; PRN absorbs what's left.
+ */
+const TIER: Record<Employment, number> = { full_time: 0, part_time: 1, prn: 2 };
+const TIER_WORDS: Record<Employment, string> = {
+  full_time: 'full-time hours',
+  part_time: 'part-time',
+  prn: 'PRN',
+};
+
+/**
+ * Ordered keys: full-time, then part-time, then PRN; lowest share of contract
+ * hours; shift preference; fewest spare certifications; the same shift type as
+ * the days either side; name.
+ */
 const KEYS: [Key, (a: Candidate, b: Candidate) => number][] = [
-  ['core', (a, b) => Number(a.staff.employment === 'prn') - Number(b.staff.employment === 'prn')],
+  ['tier', (a, b) => TIER[a.staff.employment] - TIER[b.staff.employment]],
   ['share', (a, b) => a.hours * b.staff.maxHours - b.hours * a.staff.maxHours],
   ['prefers', (a, b) => Number(b.prefers) - Number(a.prefers)],
   ['spare', (a, b) => a.spare - b.spare],
+  ['switches', (a, b) => a.switches - b.switches],
   ['name', (a, b) => a.staff.name.localeCompare(b.staff.name)],
 ];
 
@@ -42,6 +68,10 @@ function candidate(bookings: Bookings, person: Staff, post: Post): Candidate {
     hours: bookings.hoursInWeek(person.id, post.date),
     prefers: person.preferredShift === post.shift,
     spare: person.skills.filter((s) => s !== post.skill).length,
+    switches: [-1, 1].filter((d) => {
+      const near = bookings.on(person.id, addDays(post.date, d));
+      return near && near.shift !== post.shift;
+    }).length,
   };
 }
 
@@ -79,8 +109,8 @@ export function deciding(best: Candidate, next: Candidate): string {
   const other = firstName(next.staff);
   const key = KEYS.find(([, compare]) => compare(best, next) !== 0)?.[0] ?? 'name';
   switch (key) {
-    case 'core':
-      return `core staff before PRN (${other})`;
+    case 'tier':
+      return `${TIER_WORDS[best.staff.employment]} before ${TIER_WORDS[next.staff.employment]} (${other})`;
     case 'share':
       return `${percent(best)} of weekly hours vs ${other} ${percent(next)}`;
     case 'prefers':
@@ -89,6 +119,8 @@ export function deciding(best: Candidate, next: Candidate): string {
       const kept = next.staff.skills.find((s) => !best.staff.skills.includes(s));
       return kept ? `keeps ${other}'s ${SKILL_LABEL[kept]} free` : `fewer spare certifications than ${other}`;
     }
+    case 'switches':
+      return `same shift type as the days either side, where ${other} would switch`;
     case 'name':
       return `even with ${other} on every count, so alphabetical`;
   }
@@ -114,9 +146,10 @@ const overtime = (a: Ask) => a.hours + SHIFT_HOURS > OVERTIME_HOURS;
 
 /**
  * Who the manager could ask for a post nobody can simply take: people only
- * askable rules stop. PRN staff first, since picking up extra shifts is what
- * they're on the team for, then the lowest share of contracted hours, with
- * overtime later and anyone who already said no to this post last.
+ * askable rules stop. A yes that keeps them under 40 hours comes before
+ * overtime, which costs time and a half and wears people down, and anyone who
+ * already said no to this post comes last. Otherwise it's the fill's order:
+ * full-time, part-time past their contract, then PRN.
  */
 export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post): Ask[] {
   const asks: Ask[] = [];
@@ -124,13 +157,10 @@ export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post
     const stretched = stretches(bookings, person, post);
     if (stretched) asks.push({ ...candidate(bookings, person, post), stretched });
   }
-  const prn = (a: Ask) => Number(a.staff.employment !== 'prn');
   const no = (a: Ask) => Number(a.stretched.some((b) => b.kind === 'declined'));
-  const rest = KEYS.filter(([key]) => key !== 'core').map(([, compare]) => compare);
-  return asks.sort((a, b) => {
-    const first = no(a) - no(b) || Number(overtime(a)) - Number(overtime(b)) || prn(a) - prn(b);
-    return first || rest.reduce((order, compare) => order || compare(a, b), 0);
-  });
+  return asks.sort(
+    (a, b) => no(a) - no(b) || Number(overtime(a)) - Number(overtime(b)) || compareCandidates(a, b),
+  );
 }
 
 /** What taking `post` stretches: "usually off Sunday days", "past contract, 24 → 32h", "overtime, 40 → 48h". */

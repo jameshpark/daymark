@@ -52,7 +52,7 @@ test('someone only usual availability or contracted hours stop is offered; a har
   assert.deepEqual(fill({ ...w, staff: w.staff.filter((s) => s.id !== 'free') }, [gap]).added, []);
 });
 
-test('who to ask: PRN first, then the lowest share of contracted hours, overtime last', () => {
+test("who to ask: the fill's order, full-time then part-time (past contract included) then PRN, overtime last", () => {
   const w = world({
     staff: [
       rn('core', { availability: notTueDay }),
@@ -78,10 +78,10 @@ test('who to ask: PRN first, then the lowest share of contracted hours, overtime
   assert.deepEqual(
     asks.map((a) => [a.staff.id, describeAsk(a, gap)]),
     [
-      ['prn', 'usually off Tuesday days, 8/16h'],
-      ['quiet', 'usually off Tuesday days, 0/24h'],
       ['core', 'usually off Tuesday days, 8/40h'],
+      ['quiet', 'usually off Tuesday days, 0/24h'],
       ['extra', 'past contract, 24 → 32h'],
+      ['prn', 'usually off Tuesday days, 8/16h'],
       ['full', 'overtime, 40 → 48h'],
     ],
   );

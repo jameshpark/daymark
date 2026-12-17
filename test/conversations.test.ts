@@ -825,13 +825,13 @@ test('a no stays until they say yes: asking again, naming them, a fill or a hand
   const fill = await c.say('Fill Thursday');
   assert.deepEqual(
     fill.details.proposal?.diff.added.map((a) => a.staffId),
-    ['jordan-park'],
+    ['rose-baker'],
   );
   c.apply();
-  const give = await c.say("Give Jordan's Thursday to Lily");
+  const give = await c.say("Give Rose's Thursday to Lily");
   assert.equal(give.details.proposal, undefined);
   assert.match(give.text, /Lily already said no to Thu Dec 17 day/);
-  const callout = await c.say('Jordan called out sick Thursday, Lily will cover');
+  const callout = await c.say('Rose called out sick Thursday, Lily will cover');
   assert.equal(callout.details.proposal, undefined);
   assert.match(callout.text, /Lily already said no to Thu Dec 17 day/);
   assert.equal(c.head(), head + 1);
