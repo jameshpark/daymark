@@ -30,6 +30,8 @@ import {
   type AssignmentDraft,
   type Edit,
   type Offer,
+  type OfferChange,
+  type OfferStatus,
   type Post,
   type IsoDate,
   type Role,
@@ -46,6 +48,7 @@ import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
   afterEdit,
+  edit,
   handoff,
   openOnly,
   planAgreed,
@@ -293,7 +296,7 @@ function whoCould(
   };
 }
 
-type Asked = { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined };
+type Asked = { date: IsoDate; shift?: Shift; role?: Role };
 
 /** The shift someone holds on a date, checked against the shift and role the manager named. */
 function heldBy(world: World, absent: Staff, q: Asked): Assignment {
@@ -313,7 +316,7 @@ function heldBy(world: World, absent: Staff, q: Asked): Assignment {
 /** A post as an operation input, exactly: its certification is part of it. */
 const exact = (post: Post) => ({ date: post.date, shift: post.shift, role: post.role, skill: post.skill });
 
-type Wanted = Asked & { skill?: Skill | null | undefined };
+type Wanted = Asked & { skill?: Skill | null };
 
 /**
  * The open post someone would be asked about: the one booking them would take,
@@ -397,7 +400,7 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
     return { ...others, text: `No: ${booking} ${others.text}` };
   }
   const post = postOf(booking);
-  const prior = world.offers.find((o) => o.staffId === candidate.id && samePost(o.post, post))?.status;
+  const prior = askOn(world, candidate, post)?.status;
   const hours = SHIFT_INFO[post.shift].hours.replace(/ – /, '-');
   const before = [
     prior === 'declined' ? ` ${first} said no to it before.` : '',
@@ -420,12 +423,7 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
 const agreedTo = (staff: Staff, post: Post) =>
   `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
 
-type Answered = {
-  date?: IsoDate | undefined;
-  shift?: Shift | undefined;
-  role?: Role | undefined;
-  skill?: Skill | null | undefined;
-};
+type Answered = Partial<Wanted>;
 
 /**
  * The asks someone could be answering that fit what the manager named: ones
@@ -470,7 +468,7 @@ function whichAsk(staff: Staff, asks: readonly Offer[], verb: 'agree to' | 'say 
 function answering(
   world: World,
   staff: Staff,
-  input: Answered & { offer?: number | undefined },
+  input: Answered & { offer?: number },
   ctx: Context,
   verb: 'agree to' | 'say no to',
 ): Offer | Reply | null {
@@ -486,27 +484,37 @@ function answering(
 }
 
 /** A write that only records what someone said or that they were asked. */
-function record(summary: string, edit: Partial<Edit>, notes: string[] = [], details: Details = {}): Write {
+function record(summary: string, parts: Partial<Edit>, notes: string[] = [], details: Details = {}): Write {
   return {
     kind: 'write',
     summary,
     does: summary,
-    edit: { ...afterNothing, ...edit },
+    edit: edit(parts),
     text: [`${summary}.`, ...notes].join(' '),
     notes,
     details,
   };
 }
-const afterNothing: Edit = {
-  add: [],
-  remove: [],
-  absences: [],
-  absencesRemoved: [],
-  rules: [],
-  overrides: [],
-  availability: [],
-  offers: [],
-};
+
+/** The ask on record to `staff` about exactly `post`, whatever its answer. */
+function askOn(world: World, staff: Staff, post: Post): Offer | undefined {
+  return world.offers.find((o) => o.staffId === staff.id && samePost(o.post, post));
+}
+
+/** An ask on `post` moving to `after`, from the ask already on record for it when there is one. */
+function offerChange(
+  staff: Staff,
+  post: Post,
+  prior: Offer | null | undefined,
+  after: OfferStatus,
+): OfferChange {
+  return { id: prior?.id ?? null, staffId: staff.id, post, before: prior?.status ?? null, after };
+}
+
+const withOffer = (outcome: Write, change: OfferChange): Write => ({
+  ...outcome,
+  edit: { ...outcome.edit, offers: [change] },
+});
 
 /**
  * "Ben agreed": books the exact post Ben was asked about, and records the yes
@@ -520,14 +528,7 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
   const booked = plan?.ok ? plan.edit.add[0] : undefined;
   if (plan?.ok && booked && samePost(booked, post)) {
     const outcome = fromPlan(world, plan);
-    if (outcome.kind !== 'write') return outcome;
-    return {
-      ...outcome,
-      edit: {
-        ...outcome.edit,
-        offers: [{ id: offer.id, staffId: staff.id, post, before: offer.status, after: 'agreed' }],
-      },
-    };
+    return outcome.kind === 'write' ? withOffer(outcome, offerChange(staff, post, offer, 'agreed')) : outcome;
   }
   // The reply already leads with "Nothing changed".
   const why =
@@ -552,22 +553,14 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
  * books him, and a later yes is taken.
  */
 function decline(world: World, staff: Staff, offer: Offer | null, post: Post): Outcome {
-  const change = {
-    id: offer?.id ?? null,
-    staffId: staff.id,
-    post,
-    before: offer?.status ?? null,
-    after: 'declined' as const,
-  };
-  const after = afterEdit(world, { ...afterNothing, offers: [change] });
+  const change = offerChange(staff, post, offer, 'declined');
+  const after = afterEdit(world, edit({ offers: [change] }));
   const open = openPosts(after, [post.date]).find((p) => samePost(p, post));
   const summary = `${staff.name} said no to ${describePost(post)}`;
   if (!open)
     return record(summary, { offers: [change] }, ['That post is covered now, so nobody else needs asking.']);
   const next = whoCould(whoCanTake(after, open), 'Who could instead:');
-  return record(summary, { offers: [change] }, [next.text], {
-    ...next.details,
-  });
+  return record(summary, { offers: [change] }, [next.text], next.details);
 }
 
 /**
@@ -577,7 +570,7 @@ function decline(world: World, staff: Staff, offer: Offer | null, post: Post): O
 function coverFor(
   world: World,
   absent: Staff,
-  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
+  q: Asked,
   candidate: Staff | null,
   skill: Skill | null = null,
 ): Outcome {
@@ -610,12 +603,7 @@ function coverFor(
  * works. With every matching post taken, it asks the handoff question for each
  * holder and only says yes for a post the candidate could actually take.
  */
-function coverOpen(
-  world: World,
-  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
-  candidate: Staff | null,
-  skill: Skill | null = null,
-): Outcome {
+function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill | null = null): Outcome {
   const when = q.shift ? formatShift(q.date, q.shift) : formatDay(q.date);
   const fits = (p: { shift: Shift; role: Role }) =>
     (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
@@ -981,27 +969,13 @@ export const OPERATIONS = {
       const booking = postToAsk(world, staff, input);
       if (typeof booking === 'string') throw new Refusal(booking);
       const post = postOf(booking);
-      const waiting = world.offers.find((o) => o.staffId === staff.id && samePost(o.post, post));
+      const waiting = askOn(world, staff, post);
       if (waiting?.status === 'asked') {
         throw new Refusal(`${staff.name} is already asked about ${describePost(post)}.`);
       }
+      const change = offerChange(staff, post, waiting, 'asked');
       const summary = `Asked ${staff.name} about ${describePost(post)}`;
-      return record(
-        summary,
-        {
-          offers: [
-            {
-              id: waiting?.id ?? null,
-              staffId: staff.id,
-              post,
-              before: waiting?.status ?? null,
-              after: 'asked',
-            },
-          ],
-        },
-        [],
-        choices(answers(staff, post, true)),
-      );
+      return record(summary, { offers: [change] }, [], choices(answers(staff, post, true)));
     },
   }),
 
@@ -1052,22 +1026,7 @@ export const OPERATIONS = {
       const booked = plan.ok ? plan.edit.add[0] : undefined;
       if (outcome.kind !== 'write' || !booked) return outcome;
       const post = postOf(booked);
-      const prior = world.offers.find((o) => o.staffId === staff.id && samePost(o.post, post));
-      return {
-        ...outcome,
-        edit: {
-          ...outcome.edit,
-          offers: [
-            {
-              id: prior?.id ?? null,
-              staffId: staff.id,
-              post,
-              before: prior?.status ?? null,
-              after: 'agreed',
-            },
-          ],
-        },
-      };
+      return withOffer(outcome, offerChange(staff, post, askOn(world, staff, post), 'agreed'));
     },
   }),
 

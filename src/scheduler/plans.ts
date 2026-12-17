@@ -78,7 +78,8 @@ const refuse = (reason: string, choices?: Choice[]): Plan => ({
   reason,
   ...(choices && { choices }),
 });
-const edit = (parts: Partial<Edit>): Edit => ({
+/** A whole edit from the parts a change touches. */
+export const edit = (parts: Partial<Edit>): Edit => ({
   add: [],
   remove: [],
   absences: [],
