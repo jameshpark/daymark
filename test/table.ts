@@ -28,9 +28,9 @@ type Expect =
   /** No write, whatever the reply says. */
   | { nothing: true };
 
-type Call = [name: string, input: object];
+export type Call = [name: string, input: object];
 /** What the scripted model answers when a message reaches it: a tool call, several, or text. */
-type Script = { call: Call } | { calls: Call[] } | { text: string };
+export type Script = { call: Call } | { calls: Call[] } | { text: string };
 
 export interface Row {
   message: string;
@@ -540,10 +540,10 @@ function contentOf(script: Script | undefined): Content[] {
 }
 
 /** A model that answers every message with `script`, and counts how often it was asked. */
-export function scripted(script: Script | undefined): Translator & { calls: () => number } {
+export function scripted(script: Script | undefined | (() => Script)): Translator & { calls: () => number } {
   const model = new MockLanguageModelV3({
     doGenerate: async () => ({
-      content: contentOf(script),
+      content: contentOf(typeof script === 'function' ? script() : script),
       finishReason: { unified: 'stop', raw: undefined },
       usage: USAGE,
       warnings: [],
