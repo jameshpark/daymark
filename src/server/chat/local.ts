@@ -111,6 +111,11 @@ class Parts {
     return piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
   }
 
+  /** The group took part in the match. */
+  matched(group: string): boolean {
+    return this.groups[group] !== undefined;
+  }
+
   /** Every term in the message was read. */
   complete(): boolean {
     return this.scope.items.every((item) => item.kind === 'w' || this.read.has(item));
@@ -369,12 +374,9 @@ command(
  * one she said yes to.
  */
 command(
-  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes)(?: to (?:it|that|do it|cover|cover it))?$`,
-  (p) => call('agreed', { staff: p.name('who') }),
-);
-command(
-  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes)(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?$`,
+  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes)(?: to (?:it|that|do it|cover|cover it)|(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?)?$`,
   (p) => {
+    if (!p.matched('when')) return call('agreed', { staff: p.name('who') });
     const [staff, w] = [p.name('who'), when(p, 'when')];
     const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
       t.kind === 'r' ? [t.role] : [],
@@ -903,46 +905,28 @@ const FROM_NOW = '(?: (?:anymore|any more|from now on|going forward|now|again|to
 const DAYS = `(?: (?:on|for))? (?<when>${WHEN})`;
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:can no longer|is no longer able to|no longer) (?:work|do|come in)${DAYS}${FROM_NOW}*$`,
-  ),
-  (p) => availability(p, false, true),
-]);
-OUTREACH.push([
-  new RegExp(
     `^(?<who>${N}) (?:can't|cannot|can not|won't|will not|isn't able to|is not able to) (?:work|do|come in)${DAYS} (?:anymore|any more|from now on|going forward)$`,
   ),
   (p) => availability(p, false, true),
 ]);
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:isn't|is not|is no longer|'s no longer|'s not) (?:available|free)(?: to work)?${DAYS}${FROM_NOW}*$`,
+    `^(?<who>${N}) (?:(?:can no longer|is no longer able to|no longer) (?:work|do|come in)|(?:isn't|is not|is no longer|'s no longer|'s not) (?:available|free)(?: to work)?)${DAYS}${FROM_NOW}*$`,
   ),
   (p) =>
     availability(p, false, /(?:anymore|any more|from now on|going forward|no longer)/.test(p.scope.shape)),
 ]);
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:can|could|is able to|is now able to|is available to|is free to)(?: (?:now|also))* (?:work|come in)${DAYS}${FROM_NOW}*$`,
+    `^(?<who>${N}) (?:(?:can|could|is able to|is now able to|is available to|is free to)(?: (?:now|also))* (?:work|come in)|(?:is|'s) (?:now )?(?:available|free)(?: to work)?)${DAYS}${FROM_NOW}*$`,
   ),
   (p) => availability(p, true, /(?:^| )(?:now|from now on|going forward|again)(?: |$)/.test(p.scope.shape)),
 ]);
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:is|'s) (?:now )?(?:available|free)(?: to work)?${DAYS}(?: (?:now|from now on|going forward|again|too|as well))+$`,
+    `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|is not interested|isn't interested|(?<out>(?:can't|cannot|can not|won't|will not) (?:do|take|cover|work|pick up))(?: (?:it|that|the shift))?)${NO_TAIL}`,
   ),
-  (p) => availability(p, true, true),
-]);
-OUTREACH.push([
-  new RegExp(
-    `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|is not interested|isn't interested)${NO_TAIL}`,
-  ),
-  (p) => declined(p, false),
-]);
-OUTREACH.push([
-  new RegExp(
-    `^(?<who>${N}) (?:can't|cannot|can not|won't|will not) (?:do|take|cover|work|pick up)(?: (?:it|that|the shift))?${NO_TAIL}`,
-  ),
-  (p) => declined(p, true),
+  (p) => declined(p, p.matched('out')),
 ]);
 
 function matchIn(

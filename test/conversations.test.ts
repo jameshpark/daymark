@@ -549,6 +549,12 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
   assert.equal(bare.text, 'Every Saturday from now on, or just Sat Dec 19?');
   const weekly = await c.say('Every Saturday');
   assert.equal(weekly.text, 'Hannah Schmidt can work Saturday day shifts from Wed Dec 16');
+  // "Available" reads the same way as "can work".
+  assert.equal((await c.say('Hannah is free Sunday')).text, 'Every Sunday from now on, or just Sun Dec 20?');
+  assert.match(
+    (await c.say('Hannah is available weekends')).text,
+    /^Hannah Schmidt can work Saturday and Sunday/,
+  );
 
   const maria = await c.say("Maria can't work Saturdays anymore");
   assert.deepEqual(maria.details.notes, [
