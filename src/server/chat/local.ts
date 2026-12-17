@@ -1,7 +1,7 @@
-import { addDays, formatDates, formatDay, weekdayOf } from '../../domain/dates';
+import { MONTHS as MONTH_NAMES, addDays, formatDates, formatDay, weekdayOf } from '../../domain/dates';
 import type { IsoDate, Role, Shift } from '../../domain/model';
 import { listOf } from '../../domain/text';
-import type { Context, OperationName } from '../operations';
+import { WEEKDAYS, type Context, type OperationName } from '../operations';
 import { isInquiry } from './inquiry';
 
 /**
@@ -23,7 +23,6 @@ const call = (name: OperationName, input: unknown): Interpretation => ({ kind: '
 
 // Vocabulary
 
-const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 const DAY = [
   'mon(?:day)?',
   'tue(?:s|sday)?',
@@ -33,7 +32,7 @@ const DAY = [
   'sat(?:urday)?',
   'sun(?:day)?',
 ];
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const MONTHS = MONTH_NAMES.map((m) => m.toLowerCase());
 const NUMBERS = [
   'zero',
   'one',

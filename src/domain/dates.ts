@@ -3,7 +3,7 @@ import { SHIFT_INFO, WEEKDAY_NAMES, type IsoDate, type Shift, type Weekday } fro
 // Calendar math on YYYY-MM-DD strings, in UTC so no date moves with daylight saving or the server's zone.
 
 const DAY_MS = 86_400_000;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const toUtc = (date: IsoDate) => new Date(`${date}T00:00:00Z`);
 

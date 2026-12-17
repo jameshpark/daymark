@@ -32,7 +32,7 @@ export function createChat(config: ChatConfig): Chat {
   return { mode: { kind: 'model', label: translator.label }, translator };
 }
 
-export function contextFor(week: string, now: Date): Context {
+function contextFor(week: string, now: Date): Context {
   const today = localIsoDate(now);
   return { today, week: weekStartOf(week), from: weekStartOf(today) };
 }

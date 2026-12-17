@@ -54,7 +54,7 @@ CREATE TABLE coverage_rule (
   weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
   shift   TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
   role    TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
-  total   INTEGER NOT NULL CHECK (total BETWEEN 0 AND 20),
+  total   INTEGER NOT NULL CHECK (total >= 0),
   skill   TEXT CHECK (skill IN ${among(SKILLS)}),
   skilled INTEGER NOT NULL DEFAULT 0 CHECK (skilled BETWEEN 0 AND total),
   CHECK ((skill IS NULL) = (skilled = 0)),

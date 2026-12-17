@@ -24,12 +24,7 @@ export interface Coverage {
   over: number;
 }
 
-export function ruleFor(
-  rules: readonly CoverageRule[],
-  date: IsoDate,
-  shift: Shift,
-  role: Role,
-): CoverageRule {
+function ruleFor(rules: readonly CoverageRule[], date: IsoDate, shift: Shift, role: Role): CoverageRule {
   const weekday = weekdayOf(date);
   return (
     rules.find((r) => r.weekday === weekday && r.shift === shift && r.role === role) ?? {

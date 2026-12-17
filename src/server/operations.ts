@@ -64,7 +64,15 @@ export interface Context {
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
 class Refusal extends Error {}
 
-const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
+export const WEEKDAYS = [
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday',
+  'sunday',
+] as const;
 const name = z.string().min(1).describe("A team member's name as the manager wrote it, e.g. 'Maria'");
 const date = isoDateSchema.describe('YYYY-MM-DD');
 
@@ -109,7 +117,7 @@ function editable(ctx: Context, dates: readonly IsoDate[]): void {
     throw new Refusal(`${formatWeek(weekStartOf(closed))} is closed; I can change this week and later.`);
 }
 
-function span(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
+function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
   const days = dayNumber(end ?? start) - dayNumber(start) + 1;
   if (days < 1) throw new Refusal(`${formatDay(end ?? start)} comes before ${formatDay(start)}.`);
   if (days > 28) throw new Refusal('Pick four weeks or less at a time.');
@@ -226,7 +234,7 @@ export const OPERATIONS = {
       role: roleSchema.optional(),
     }),
     run: (world, input, ctx) => {
-      const dates = input.start ? span(input.start, input.end) : weekDates(ctx.week);
+      const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
       editable(ctx, dates);
       return fromPlan(
         world,
@@ -246,7 +254,7 @@ export const OPERATIONS = {
       kind: absenceKindSchema.default('sick'),
     }),
     run: (world, input, ctx) => {
-      const dates = span(input.start, input.end);
+      const dates = datesBetween(input.start, input.end);
       editable(ctx, dates);
       return fromPlan(
         world,
@@ -369,7 +377,7 @@ export const OPERATIONS = {
     readOnly: true,
     input: z.object({ start: date.optional(), end: date.optional() }),
     run: (world, input, ctx) => {
-      const dates = input.start ? span(input.start, input.end) : weekDates(ctx.week);
+      const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
       const bookings = new Bookings(world);
       // A closed week shows what was worked, as on the grid: nothing in it is open.
       const posts = openPosts(

@@ -75,7 +75,7 @@ function span(date: IsoDate, shift: Shift): [number, number] {
 }
 
 /** Hours off between two shifts; negative when they overlap. */
-export function restBetween(a: Pick<Post, 'date' | 'shift'>, b: Pick<Post, 'date' | 'shift'>): number {
+function restBetween(a: Pick<Post, 'date' | 'shift'>, b: Pick<Post, 'date' | 'shift'>): number {
   const [aStart, aEnd] = span(a.date, a.shift);
   const [bStart, bEnd] = span(b.date, b.shift);
   return Math.max(bStart - aEnd, aStart - bEnd);

@@ -14,7 +14,7 @@ export function normalize(text: string): string {
     .trim();
 }
 
-export function editDistance(a: string, b: string): number {
+function editDistance(a: string, b: string): number {
   let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const current = [i];
@@ -27,7 +27,7 @@ export function editDistance(a: string, b: string): number {
   return previous[b.length] ?? 0;
 }
 
-export type StaffMatch = { ok: true; staff: Staff } | { ok: false; reason: string };
+type StaffMatch = { ok: true; staff: Staff } | { ok: false; reason: string };
 
 const capitalize = (word: string) => word.replace(/\b\w/g, (c) => c.toUpperCase());
 
