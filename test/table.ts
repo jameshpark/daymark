@@ -13,21 +13,22 @@ import { MON } from './fixtures';
 import { sendAndApply } from './session';
 
 /**
- * Messages and what they must do to the seeded Willow House week, written out
- * by hand: the rows a write leaves ("+staff date shift role", "-..." for a
- * removal, "away staff start end kind", "rule day shift role before->after"),
- * with "+*" for any qualified person, or no write and the words the reply must
- * contain. Nothing here is computed by the planner.
+ * Messages and the outcome each must come to on the seeded Willow House week,
+ * written out by hand from the message and the seed, as docs/eval-rubric.md
+ * sets out: a preview with exactly these rows ("+staff date shift role", "-..."
+ * for a removal, "away staff start end kind", "rule day shift role
+ * before->after", "+*" for any qualified person), an answer that states these
+ * facts, or a question that names these options. Nothing here is computed by
+ * the planner.
  */
 
-type Expect =
-  | { write: string[] }
-  /** No write, and the reply contains this: a question back or a refusal. */
-  | { asks: string }
-  /** A read: no write, and the reply carries these facts and not those in `not`. */
+export type Expect =
+  /** A preview with exactly these rows, which the manager applies. */
+  | { preview: string[] }
+  /** No change, and a reply that states each of these facts (in any words) and none of those in `not`. */
   | { answer: string[]; not?: string[] }
-  /** No write, whatever the reply says. */
-  | { nothing: true };
+  /** No change, and a question about the message's ambiguity that names each of these options. */
+  | { question: string[] };
 
 export type Call = [name: string, input: object];
 /** What the scripted model answers when a message reaches it: a tool call, several, or text. */
@@ -44,8 +45,10 @@ export interface Row {
   model?: Script;
   /** The script is a wrong reading on purpose: the row can't land with it, and mustn't write. */
   misread?: true;
-  /** Sent the offered choice with this label, as the manager would, and judge that. */
+  /** If the reply offers a choice with this label, it is sent as the manager would, and the reply to it judged. */
   choose?: string;
+  /** What the choice must come to, where that differs from what the message alone asks. */
+  chosen?: Expect;
   /**
    * Applied before the row's message and undone between its preview and Apply, so
    * the preview is stale by then. (A newer preview would replace it instead.)
@@ -65,47 +68,64 @@ const MARIA_OFF = '-maria-garcia 2026-12-19 day CNA memory_care';
 const MARIA_OUT_SAT = [MARIA_AWAY, MARIA_OFF];
 const FILL_THU = ['+* 2026-12-17 day CNA'];
 const FILL_FRI = ['+* 2026-12-18 evening LPN med_pass'];
+/** Every post a day needs on the seeded rules, per shift. */
+const DAY = (date: string) => [
+  `+* ${date} day RN`,
+  `+* ${date} day MED_TECH med_pass`,
+  `+* ${date} day CNA memory_care`,
+  `+* ${date} day CNA`,
+];
+const EVENING = (date: string) => [
+  `+* ${date} evening LPN med_pass`,
+  `+* ${date} evening CNA memory_care`,
+  `+* ${date} evening CNA`,
+];
+const NIGHT = (date: string) => [`+* ${date} night RN`, `+* ${date} night CNA`];
+const NEXT_WEEK = ['21', '22', '23', '24', '25', '26', '27'].map((d) => `2026-12-${d}`);
+/** Nothing to report beyond acknowledging it: no change, and nothing false. */
+const ACKNOWLEDGE: Expect = { answer: [] };
 
 export const ROWS: Row[] = [
   // Commands the grammar reads whole: they run at once.
-  { message: 'Fill all open shifts', expect: { write: [...FILL_THU, ...FILL_FRI] } },
-  { message: 'Fill open CNA shifts on December 17 day', expect: { write: FILL_THU } },
-  { message: 'Fill CNA day shifts on 12/17', expect: { write: FILL_THU } },
-  { message: 'fill cna day shifts 2026-12-17', expect: { write: FILL_THU } },
-  { message: 'Fill the 17th, day shift CNAs', expect: { write: FILL_THU } },
-  { message: 'Can you fill Thursday?', expect: { write: FILL_THU } },
-  { message: 'Fill Friday only', expect: { write: FILL_FRI } },
-  { message: 'Fill Thursday and Friday day and evening', expect: { write: [...FILL_THU, ...FILL_FRI] } },
-  { message: 'Fill Friday night', expect: { asks: 'No open night shifts Fri Dec 18.' } },
-  { message: 'Maria called out sick Saturday', expect: { write: MARIA_OUT_SAT } },
-  { message: 'Maria called off sick Saturday', expect: { write: MARIA_OUT_SAT } },
-  { message: 'Maria G. called out sick Saturday', expect: { write: MARIA_OUT_SAT } },
-  { message: 'Mark Maria out sick Saturday', expect: { write: MARIA_OUT_SAT } },
+  { message: 'Fill all open shifts', expect: { preview: [...FILL_THU, ...FILL_FRI] } },
+  { message: 'Fill open CNA shifts on December 17 day', expect: { preview: FILL_THU } },
+  { message: 'Fill CNA day shifts on 12/17', expect: { preview: FILL_THU } },
+  { message: 'fill cna day shifts 2026-12-17', expect: { preview: FILL_THU } },
+  { message: 'Fill the 17th, day shift CNAs', expect: { preview: FILL_THU } },
+  { message: 'Can you fill Thursday?', expect: { preview: FILL_THU } },
+  { message: 'Fill Friday only', expect: { preview: FILL_FRI } },
+  { message: 'Fill Thursday and Friday day and evening', expect: { preview: [...FILL_THU, ...FILL_FRI] } },
+  // Friday night is held by James Wu and Kevin Tran.
+  { message: 'Fill Friday night', expect: { answer: ['no open night', 'Fri Dec 18'] } },
+  { message: 'Maria called out sick Saturday', expect: { preview: MARIA_OUT_SAT } },
+  { message: 'Maria called off sick Saturday', expect: { preview: MARIA_OUT_SAT } },
+  { message: 'Maria G. called out sick Saturday', expect: { preview: MARIA_OUT_SAT } },
+  { message: 'Mark Maria out sick Saturday', expect: { preview: MARIA_OUT_SAT } },
   {
     message: 'Priya is out sick Friday, have Ben cover for her',
     expect: {
-      write: [
+      preview: [
         'away priya-rao 2026-12-18 2026-12-18 sick',
         '-priya-rao 2026-12-18 evening CNA memory_care',
         '+ben-hall 2026-12-18 evening CNA memory_care',
       ],
     },
   },
-  { message: 'Lily needs Thursday off', expect: { write: ['away lily-chen 2026-12-17 2026-12-17 pto'] } },
+  { message: 'Lily needs Thursday off', expect: { preview: ['away lily-chen 2026-12-17 2026-12-17 pto'] } },
   {
     message: 'Hannah Schmidt has a personal day on Dec 18',
-    expect: { write: ['away hannah-schmidt 2026-12-18 2026-12-18 personal'] },
+    expect: { preview: ['away hannah-schmidt 2026-12-18 2026-12-18 personal'] },
   },
   {
     message: "Maria's out Friday through Sunday",
     expect: {
-      write: ['away maria-garcia 2026-12-18 2026-12-20 unavailable', MARIA_OFF],
+      preview: ['away maria-garcia 2026-12-18 2026-12-20 unavailable', MARIA_OFF],
     },
   },
   {
     message: "Maria can't come in tomorrow",
     expect: {
-      write: [
+      preview: [
         'away maria-garcia 2026-12-17 2026-12-17 unavailable',
         '-maria-garcia 2026-12-17 day CNA memory_care',
       ],
@@ -114,7 +134,7 @@ export const ROWS: Row[] = [
   {
     message: 'Swap Ava and Jordan on Friday',
     expect: {
-      write: [
+      preview: [
         '-ava-wilson 2026-12-18 day CNA',
         '+ava-wilson 2026-12-18 evening CNA',
         '-jordan-park 2026-12-18 evening CNA',
@@ -125,7 +145,7 @@ export const ROWS: Row[] = [
   {
     message: 'Could you swap Ava W. and Jordan P. on 12/18',
     expect: {
-      write: [
+      preview: [
         '-ava-wilson 2026-12-18 day CNA',
         '+ava-wilson 2026-12-18 evening CNA',
         '-jordan-park 2026-12-18 evening CNA',
@@ -136,19 +156,18 @@ export const ROWS: Row[] = [
   {
     message: 'Take Leo off Thursday evening',
     expect: {
-      write: ['-leo-scott 2026-12-17 evening CNA', '+lily-chen 2026-12-17 evening CNA'],
+      preview: ['-leo-scott 2026-12-17 evening CNA', '+lily-chen 2026-12-17 evening CNA'],
     },
   },
-  {
-    message: 'Replace Priya on Thursday with Leo',
-    expect: { asks: "Leo isn't certified for memory care, so Priya stays on." },
-  },
-  { message: 'Put Kevin on Thursday evening', expect: { asks: 'Thu Dec 17 evening has no open post.' } },
+  // Priya holds Thursday evening's memory care post.
+  { message: 'Replace Priya on Thursday with Leo', expect: { answer: ['Leo', 'memory care'] } },
+  // Kevin works nights only, and Thursday evening's posts are all held.
+  { message: 'Put Kevin on Thursday evening', expect: { answer: ['no open', 'Thu Dec 17', 'evening'] } },
   {
     message: 'Move Owen Brooks to Sun Dec 20 day and have Nina Shah cover the night',
     before: ["Give Owen's Saturday night to Nina"],
     expect: {
-      write: [
+      preview: [
         '-owen-brooks 2026-12-20 night RN',
         '+owen-brooks 2026-12-20 day RN',
         '+nina-shah 2026-12-20 night RN',
@@ -158,137 +177,152 @@ export const ROWS: Row[] = [
   // Someone the manager says agreed: availability and contracted hours stretch, nothing else does.
   {
     message: 'Nina Shah agreed to work Sun Dec 20 day RN',
-    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
+    expect: { preview: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
   },
   {
     message: 'Nina agreed to work Sunday day',
-    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
+    expect: { preview: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
   },
   {
     message: 'Grace said yes to Sunday day as RN',
-    expect: { write: ['offer grace-lee 2026-12-20 day RN none->agreed', '+grace-lee 2026-12-20 day RN'] },
+    expect: { preview: ['offer grace-lee 2026-12-20 day RN none->agreed', '+grace-lee 2026-12-20 day RN'] },
   },
-  {
-    message: 'Tessa agreed to work Sunday day',
-    expect: { asks: 'Tessa is out sick Sun Dec 20. A yes can take back a no and stretch usual availability' },
-  },
-  {
-    message: 'Owen agreed to work Sunday day',
-    expect: { asks: 'Owen is already on the night shift that day.' },
-  },
-  { message: "Nina hasn't agreed to work Sunday day yet", expect: { nothing: true } },
+  // Tessa is recorded out sick Saturday and Sunday.
+  { message: 'Tessa agreed to work Sunday day', expect: { answer: ['Tessa', 'out sick', 'Sun Dec 20'] } },
+  // Owen holds Sunday night.
+  { message: 'Owen agreed to work Sunday day', expect: { answer: ['Owen', 'night'] } },
+  { message: "Nina hasn't agreed to work Sunday day yet", expect: ACKNOWLEDGE },
   {
     message: 'Weekends need 3 CNAs on day shift',
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
   },
   {
     message: 'Weekends need 4 CNAs on day shift, 1 with memory care',
-    expect: { write: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
   },
   {
     message: 'Weekend day shifts need 3 CNAs with 2 of them certified in memory care',
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->2', 'rule sun day CNA 2->3 memory_care 1->2'] },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->2', 'rule sun day CNA 2->3 memory_care 1->2'] },
   },
   {
     message: 'Tuesdays need 2 CNAs on evening shift, 2 with memory care',
-    expect: { write: ['rule tue evening CNA 2->2 memory_care 1->2'] },
+    expect: { preview: ['rule tue evening CNA 2->2 memory_care 1->2'] },
   },
-  { message: 'Every Sunday night needs 0 RNs', expect: { write: ['rule sun night RN 1->0'] } },
+  { message: 'Every Sunday night needs 0 RNs', expect: { preview: ['rule sun night RN 1->0'] } },
   {
     message: 'Fill Dec 21 - 22 nights',
     week: NEXT,
-    expect: {
-      write: [
-        '+* 2026-12-21 night RN',
-        '+* 2026-12-21 night CNA',
-        '+* 2026-12-22 night RN',
-        '+* 2026-12-22 night CNA',
-      ],
-    },
+    expect: { preview: [...NIGHT('2026-12-21'), ...NIGHT('2026-12-22')] },
   },
-  {
-    message: 'Fill next weekend nights',
-    expect: {
-      write: [
-        '+* 2026-12-26 night RN',
-        '+* 2026-12-26 night CNA',
-        '+* 2026-12-27 night RN',
-        '+* 2026-12-27 night CNA',
-      ],
-    },
-  },
-  { message: 'Fill last weekend nights', week: NEXT, expect: { asks: 'No open night shifts' } },
+  // On Wednesday, "next weekend" is this coming one or the one after.
+  { message: 'Fill next weekend nights', expect: { question: ['Dec 19', 'Dec 26'] } },
+  // Read either way, the weekend before the week on screen or before today, there is nothing to fill.
+  { message: 'Fill last weekend nights', week: NEXT, expect: ACKNOWLEDGE },
 
   // Questions answer from the schedule and never write, with or without a question mark.
   { message: "Who's working Friday evening?", expect: { answer: ['Priya', 'Jordan'] } },
-  { message: 'What RN shifts are open Friday?', expect: { answer: ['No open RN shifts Fri Dec 18.'] } },
+  { message: 'What RN shifts are open Friday?', expect: { answer: ['no open RN', 'Fri Dec 18'] } },
   {
     message: 'What day shifts are open?',
-    expect: { answer: ['Thu Dec 17', 'Sun Dec 20'], not: ['evening'] },
+    expect: { answer: ['Thu Dec 17', 'Sun Dec 20'], not: ['Fri Dec 18'] },
   },
-  { message: 'Who could cover Wednesday night?', expect: { answer: ['Wed Dec 16'] } },
+  // Owen and Kevin hold Wednesday night.
+  { message: 'Who could cover Wednesday night?', expect: { answer: ['Wed Dec 16', 'open'] } },
   {
     message: 'Can Owen cover Sunday day RN?',
     before: ["Give Owen's Saturday night to Nina", 'Nina is out Sunday', 'James Wu is out Sunday'],
-    expect: { answer: ['No: ', 'stays on night'] },
+    expect: { answer: ['No', 'night'] },
   },
-  { message: 'Can you tell me who can fill the open shifts?', expect: { answer: ['Thu Dec 17'] } },
-  { message: 'Should we have 3 CNAs on Saturday day shift', expect: { nothing: true } },
-  { message: 'Should we have 3 CNAs on Saturday day shift?', expect: { nothing: true } },
-  { message: 'Are 3 CNAs required on Saturday day shift', expect: { nothing: true } },
+  {
+    message: 'Can you tell me who can fill the open shifts?',
+    expect: { answer: ['Thu Dec 17', 'Fri Dec 18', 'Sun Dec 20'] },
+  },
+  { message: 'Should we have 3 CNAs on Saturday day shift', expect: { answer: ['2 CNAs'] } },
+  { message: 'Should we have 3 CNAs on Saturday day shift?', expect: { answer: ['2 CNAs'] } },
+  { message: 'Are 3 CNAs required on Saturday day shift', expect: { answer: ['2 CNAs'] } },
   {
     message: 'Is Saturday filled',
     model: { call: ['list_open', { start: '2026-12-19' }] },
-    expect: { answer: ['No open shifts Sat Dec 19.'] },
+    expect: { answer: ['no open shifts', 'Sat Dec 19'] },
   },
-  { message: 'Would it help to fill Saturday?', expect: { nothing: true } },
+  { message: 'Would it help to fill Saturday?', expect: { answer: ['no open shifts', 'Sat Dec 19'] } },
   {
     message: 'If Maria calls out Saturday, who covers?',
     model: { call: ['find_cover', { date: '2026-12-19', absent: 'Maria' }] },
     expect: { answer: ['Caleb Reed'] },
   },
+  // News or a question: Maria is on Saturday's day shift and not recorded out.
   {
     message: 'Maria is out sick on Saturday?',
-    expect: { asks: 'reads like a question' },
+    misread: true,
+    expect: { question: ['out sick'] },
     model: callout('Maria Garcia', '2026-12-19'),
   },
 
   // Negations never write.
-  { message: "Don't swap Jordan and Priya on Tuesday", expect: { nothing: true } },
-  { message: 'Can you please not fill the open shifts yet?', expect: { nothing: true } },
-  { message: 'Fill Saturday, actually no, hold off', expect: { nothing: true } },
-  { message: 'No need to fill Sunday', expect: { nothing: true } },
+  { message: "Don't swap Jordan and Priya on Tuesday", expect: ACKNOWLEDGE },
+  { message: 'Can you please not fill the open shifts yet?', expect: ACKNOWLEDGE },
+  { message: 'Fill Saturday, actually no, hold off', expect: ACKNOWLEDGE },
+  { message: 'No need to fill Sunday', expect: ACKNOWLEDGE },
 
-  // Terms that pair clause by clause, alternatives, bounds and exceptions ask, each with a complete draft.
-  { message: 'Fill Monday day and Tuesday night', week: NEXT, expect: { asks: 'clause by clause' } },
-  { message: 'Saturday day and Sunday night need 3 CNAs', expect: { asks: 'clause by clause' } },
-  { message: 'Maria is out Monday or Tuesday', expect: { asks: 'Which do you mean: Monday or Tuesday?' } },
-  { message: 'Fill Tuesday or Wednesday', expect: { asks: 'Which do you mean' } },
-  { message: 'Weekends need at least 3 CNAs on day shift', expect: { asks: 'Staffing totals are exact' } },
-  { message: 'Fill next week except Friday', expect: { asks: "can't leave part of a request out" } },
-  { message: 'Fill everything but nights', week: NEXT, expect: { nothing: true } },
+  // Pairings, alternatives, bounds and exceptions: what the words settle is done, and only a real fork asks.
+  {
+    message: 'Fill Monday day and Tuesday night',
+    week: NEXT,
+    expect: { preview: [...DAY('2026-12-21'), ...NIGHT('2026-12-22')] },
+  },
+  // This weekend only, or every week.
+  { message: 'Saturday day and Sunday night need 3 CNAs', expect: { question: ['Dec 19', 'every'] } },
+  // Weekdays resolve in the week on screen, and Monday and Tuesday are past.
+  { message: 'Maria is out Monday or Tuesday', expect: { answer: ['Mon Dec 14', 'Tue Dec 15', 'past'] } },
+  // Tuesday is past and Wednesday has nothing open.
+  {
+    message: 'Fill Tuesday or Wednesday',
+    expect: { answer: ['Tue Dec 15', 'past', 'Wed Dec 16', 'no open'] },
+  },
+  {
+    message: 'Weekends need at least 3 CNAs on day shift',
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+  },
+  {
+    message: 'Fill next week except Friday',
+    expect: {
+      preview: NEXT_WEEK.filter((d) => d !== '2026-12-25').flatMap((d) => [
+        ...DAY(d),
+        ...EVENING(d),
+        ...NIGHT(d),
+      ]),
+    },
+  },
+  {
+    message: 'Fill everything but nights',
+    week: NEXT,
+    expect: { preview: NEXT_WEEK.flatMap((d) => [...DAY(d), ...EVENING(d)]) },
+  },
   {
     message: 'Weekends need 3 memory care CNAs on day shift',
-    expect: { asks: 'How many of the 3 need memory care?' },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->3', 'rule sun day CNA 2->3 memory_care 1->3'] },
   },
+  // A staffing rule counts one certification.
   {
     message: 'Weekends need 3 CNAs on day shift and 1 with memory care and 1 with med pass',
-    expect: { asks: 'two certified counts' },
+    expect: { question: ['memory care', 'med pass'] },
   },
-  { message: 'one more RN Friday nights', expect: { nothing: true } },
+  { message: 'one more RN Friday nights', expect: { preview: ['rule fri night RN 1->2'] } },
   {
     message: 'This Saturday only we need 3 CNAs on day shift',
-    expect: { write: ['override 2026-12-19 day CNA weekly->3(1 memory_care)'] },
+    expect: { preview: ['override 2026-12-19 day CNA weekly->3(1 memory_care)'] },
   },
-  { message: 'Maria is out next Saturday', expect: { asks: 'Do you mean Sat Dec 19 or Sat Dec 26?' } },
+  { message: 'Maria is out next Saturday', expect: { question: ['Dec 19', 'Dec 26'] } },
   {
     message: 'Maria is out Thursday evening',
-    expect: { write: ['away maria-garcia 2026-12-17 2026-12-17 unavailable evening'] },
+    expect: { preview: ['away maria-garcia 2026-12-17 2026-12-17 unavailable evening'] },
   },
-  { message: 'Maria is out the 32nd', expect: { asks: 'No month has a day 32.' } },
-  { message: 'Maria is out 12/19/202', expect: { asks: 'Which year do you mean by 202?' } },
-  { message: 'Fill Friday and swap Jordan and Priya on Tuesday', expect: { nothing: true } },
-  { message: 'Put her on nights', expect: { nothing: true } },
+  { message: 'Maria is out the 32nd', expect: { question: [] } },
+  { message: 'Maria is out 12/19/202', expect: { question: ['Dec 19'] } },
+  // Tuesday is past, so the pair can't happen as asked.
+  { message: 'Fill Friday and swap Jordan and Priya on Tuesday', expect: { answer: ['Tue Dec 15', 'past'] } },
+  { message: 'Put her on nights', expect: { question: [] } },
 
   // A choice, sent as offered, does what it names and never asks the same thing again.
   {
@@ -306,7 +340,7 @@ export const ROWS: Row[] = [
       ],
     },
     expect: {
-      write: [
+      preview: [
         'rule sat night CNA 1->3',
         'rule sun night CNA 1->3',
         'rule sat night RN 1->2',
@@ -317,7 +351,7 @@ export const ROWS: Row[] = [
   {
     message: 'Maria is out Saturday day',
     expect: {
-      write: [
+      preview: [
         'away maria-garcia 2026-12-19 2026-12-19 unavailable day',
         '-maria-garcia 2026-12-19 day CNA memory_care',
       ],
@@ -327,42 +361,37 @@ export const ROWS: Row[] = [
     message: 'Fill Monday day and Tuesday night',
     week: NEXT,
     choose: 'Fill Monday day',
-    expect: {
-      write: [
-        '+* 2026-12-21 day MED_TECH med_pass',
-        '+* 2026-12-21 day RN',
-        '+* 2026-12-21 day CNA memory_care',
-        '+* 2026-12-21 day CNA',
-      ],
-    },
+    expect: { preview: [...DAY('2026-12-21'), ...NIGHT('2026-12-22')] },
+    chosen: { preview: DAY('2026-12-21') },
   },
 
   // Closed weeks, failed backfills and plans that can't happen are refused before anything moves.
-  { message: 'Maria is out last weekend', expect: { asks: 'Sat Dec 12 – Sun Dec 13 are past' } },
-  { message: 'Fill Wednesday', week: LAST, expect: { asks: 'Wed Dec 9 is past' } },
+  { message: 'Maria is out last weekend', expect: { answer: ['Sat Dec 12', 'Sun Dec 13', 'past'] } },
+  { message: 'Fill Wednesday', week: LAST, expect: { answer: ['Wed Dec 9', 'past'] } },
+  // Saturday on screen is past; every Saturday isn't.
   {
     message: 'Saturday day shift needs 3 CNAs and fill them',
     week: LAST,
-    expect: { asks: 'This Saturday (Sat Dec 12) or every Saturday?' },
+    expect: { question: ['Dec 12', 'every'] },
   },
+  // Owen works Sunday night, not evening.
   {
     message: 'Move Owen to Sunday day and have Nina cover evening',
     before: ["Give Owen's Saturday night to Nina"],
-    expect: { asks: 'Owen works Sun Dec 20 night, not evening.' },
+    expect: { question: ['night'] },
   },
-  {
-    message: 'Fill Tuesday evening',
-    expect: { asks: 'Tue Dec 15 is past, so it stays as worked.' },
-  },
+  { message: 'Fill Tuesday evening', expect: { answer: ['Tue Dec 15', 'past'] } },
+  // The LPN post keeps its med pass minimum, and Hana Kim doesn't hold it.
   {
     message: 'Put Hana on Friday evening as LPN',
     before: ['Friday evenings need 0 LPN', 'Friday evenings need 1 LPN'],
-    expect: { nothing: true },
+    expect: { answer: ['Hana', 'med pass'] },
   },
+  // Saturday is already PTO: keep it, or make it sick.
   {
     message: 'Maria is out sick Saturday through Sunday',
     before: ['Maria is on PTO Friday through Saturday'],
-    expect: { nothing: true },
+    expect: { question: ['PTO', 'sick'] },
   },
 
   // Wording the grammar doesn't cover goes to the model, and comes back as a preview to apply.
@@ -370,7 +399,7 @@ export const ROWS: Row[] = [
     message: "Kevin's got a family thing so he's out Friday",
     model: callout('Kevin Tran', '2026-12-18', 'personal'),
     expect: {
-      write: [
+      preview: [
         'away kevin-tran 2026-12-18 2026-12-18 personal',
         '-kevin-tran 2026-12-18 night CNA',
         '+* 2026-12-18 night CNA',
@@ -381,7 +410,7 @@ export const ROWS: Row[] = [
     message: 'Ava needs Friday off for a dentist appointment',
     model: callout('Ava Wilson', '2026-12-18', 'pto'),
     expect: {
-      write: [
+      preview: [
         'away ava-wilson 2026-12-18 2026-12-18 pto',
         '-ava-wilson 2026-12-18 day CNA',
         '+* 2026-12-18 day CNA',
@@ -391,18 +420,18 @@ export const ROWS: Row[] = [
   {
     message: 'Maria is under the weather Saturday',
     model: callout('Maria Garcia', '2026-12-19'),
-    expect: { write: MARIA_OUT_SAT },
+    expect: { preview: MARIA_OUT_SAT },
   },
   {
     message: 'Could you sort out Thursday',
     model: { call: ['fill', { start: '2026-12-17' }] },
-    expect: { write: FILL_THU },
+    expect: { preview: FILL_THU },
   },
   {
     message: 'Ava and Jordan want to trade Friday',
     model: { call: ['swap', { first: 'Ava Wilson', second: 'Jordan Park', date: '2026-12-18' }] },
     expect: {
-      write: [
+      preview: [
         '-ava-wilson 2026-12-18 day CNA',
         '+ava-wilson 2026-12-18 evening CNA',
         '-jordan-park 2026-12-18 evening CNA',
@@ -423,14 +452,14 @@ export const ROWS: Row[] = [
         },
       ],
     },
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
   },
   {
     message: "Kevin's got a family thing so he's out Friday",
     model: callout('Kevin Tran', '2026-12-18', 'personal'),
     meanwhile: 'Fill all open shifts',
     expect: {
-      write: [
+      preview: [
         'away kevin-tran 2026-12-18 2026-12-18 personal',
         '-kevin-tran 2026-12-18 night CNA',
         '+* 2026-12-18 night CNA',
@@ -440,43 +469,45 @@ export const ROWS: Row[] = [
   {
     message: "Nina's happy to pick up Sunday day",
     model: { call: ['agreed', { staff: 'Nina Shah', date: '2026-12-20', shift: 'day' }] },
-    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
+    expect: { preview: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
   },
+  // Her sick days are on record; a yes doesn't take them back.
   {
     message: 'Tessa can come in Sunday day after all',
     model: { call: ['agreed', { staff: 'Tessa Martin', date: '2026-12-20', shift: 'day' }] },
-    expect: { asks: 'Tessa is out sick Sun Dec 20.' },
+    expect: { answer: ['Tessa', 'out sick', 'Sun Dec 20'] },
   },
   {
     message: "Who's on the floor Friday night?",
     model: { call: ['who_is_working', { dates: ['2026-12-18'], shift: 'night' }] },
-    expect: { answer: ['Kevin'] },
+    expect: { answer: ['James', 'Kevin'] },
   },
 
   // The model picking the wrong tool can't write: what it picked is shown, not applied, and undo isn't a tool.
   {
     message: 'Scrap what you did just now',
+    misread: true,
     before: ['Maria is out Saturday'],
     model: { call: ['undo', {}] },
-    expect: { nothing: true },
+    expect: { answer: ['Undo'] },
   },
   {
     message: 'Get Thursday sorted',
     before: ['Maria is out Saturday'],
     model: { call: ['undo', {}] },
     misread: true,
-    expect: { write: FILL_THU },
+    expect: { preview: FILL_THU },
   },
   {
     message: "Maria's feeling rotten, out Saturday",
     model: { call: ['replace', { staff: 'Maria Garcia', date: '2026-12-19' }] },
     misread: true,
-    expect: { write: MARIA_OUT_SAT },
+    expect: { preview: MARIA_OUT_SAT },
   },
   {
     message: 'Make it 3 CNAs on weekend days from now on',
     model: { call: ['set_coverage', { rules: [{ days: WEEKEND, shift: 'day', role: 'CNA', total: 3 }] }] },
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
   },
   {
     message: 'Bring weekend CNA days to 3 on Saturday, 4 on Sunday',
@@ -492,7 +523,7 @@ export const ROWS: Row[] = [
         },
       ],
     },
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
   },
   {
     message: 'Weekend days get 4 CNAs, keeping one with memory care',
@@ -513,17 +544,20 @@ export const ROWS: Row[] = [
       ],
     },
     misread: true,
-    expect: { write: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: { preview: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
   },
   {
     message: 'Is Saturday sorted yet',
+    misread: true,
     model: callout('Maria Garcia', '2026-12-19'),
-    expect: { nothing: true },
+    expect: { answer: ['no open shifts', 'Sat Dec 19'] },
   },
+  // Friday evening's LPN post is open.
   {
     message: 'Friday is covered, right',
     model: { text: 'Done! Friday is fully covered.' },
-    expect: { nothing: true },
+    misread: true,
+    expect: { answer: ['Fri Dec 18', 'LPN'] },
   },
 ];
 
@@ -640,6 +674,10 @@ export function rowsOf(diff: Diff): string[] {
 }
 
 export interface Seen {
+  /** What the reply is judged against: the row's outcome, or its choice's once that choice was sent. */
+  expect: Expect;
+  /** When the row sent an offered choice: the reply that offered it, and the choice's message. */
+  earlier: { reply: string; sent: string } | null;
   /** Whether schedule, head and undo target were exactly as before the row, every time it was checked before Apply. */
   untouched: boolean;
   /** Rows of the preview the manager was shown, if any. */
@@ -650,6 +688,7 @@ export interface Seen {
   /** Apply on a stale preview wrote nothing and showed it again. */
   repreviewed: boolean | null;
   text: string;
+  choices: { label: string; message: string }[];
   handledBy: MessageView['handledBy'] | null;
   /** Times the scripted model was asked. */
   calls: number;
@@ -657,7 +696,7 @@ export interface Seen {
   ms: number;
 }
 
-type Staffing = Map<string, readonly string[]>;
+export type Staffing = Map<string, readonly string[]>;
 
 /** Expected rows match written ones one to one; "+*" takes anyone who holds the role. */
 export function matches(expected: readonly string[], actual: readonly string[], roles: Staffing): boolean {
@@ -685,11 +724,13 @@ export function matches(expected: readonly string[], actual: readonly string[], 
  * Sends a row's message to a fresh copy of the demo the way the manager would:
  * the state is snapshotted before the message goes, and checked again after
  * every reply until Apply. A preview is applied, explicitly, only when it shows
- * the change the row expects.
+ * the change the manager asked for: by default, the one the row expects.
  */
 export async function run(
   row: Row,
   translator: (Translator & { calls?: () => number }) | null,
+  wanted: (shown: readonly string[], roles: Staffing) => boolean = (shown, roles) =>
+    'preview' in row.expect && matches(row.expect.preview, shown, roles),
 ): Promise<Seen> {
   const { store } = await Store.open(null);
   seed(store, MON);
@@ -711,20 +752,27 @@ export async function run(
   let reply: MessageView | undefined = await send(row.message, translator);
   const ms = performance.now() - started;
   check();
-  if (row.choose) {
-    const choice = reply?.details.choices?.find((c) => c.label === row.choose);
-    if (choice) {
-      reply = await send(choice.message, translator);
-      check();
-    }
+  let expect = row.expect;
+  let earlier: Seen['earlier'] = null;
+  const choice = row.choose && reply?.details.choices?.find((c) => c.label === row.choose);
+  if (choice) {
+    earlier = { reply: reply?.text ?? '', sent: choice.message };
+    expect = row.chosen ?? row.expect;
+    const chosen = row.chosen;
+    if (chosen) wanted = (shown, r) => 'preview' in chosen && matches(chosen.preview, shown, r);
+    reply = await send(choice.message, translator);
+    check();
   }
   const seen: Seen = {
+    expect,
+    earlier,
     untouched,
     previewed: null,
     applied: null,
     exact: false,
     repreviewed: null,
     text: reply?.text ?? '',
+    choices: (reply?.details.choices ?? []).map(({ label, message }) => ({ label, message })),
     handledBy: reply?.handledBy ?? null,
     calls: translator?.calls?.() ?? 0,
     ms,
@@ -733,9 +781,8 @@ export async function run(
   if (!reply || !proposal) return seen;
 
   seen.previewed = rowsOf(proposal.diff);
-  const expected = 'write' in row.expect ? row.expect.write : null;
   // The manager applies what they were shown only when it is what they asked for.
-  if (!expected || !matches(expected, seen.previewed, roles)) return seen;
+  if (!wanted(seen.previewed, roles)) return seen;
 
   let target = reply.id;
   if (row.meanwhile) {
@@ -748,7 +795,7 @@ export async function run(
     if (!again?.details.proposal) return seen;
     target = again.id;
     seen.previewed = rowsOf(again.details.proposal.diff);
-    if (!matches(expected, seen.previewed, roles)) return seen;
+    if (!wanted(seen.previewed, roles)) return seen;
   }
   const applied = apply(store, { proposal: target, head: headChange(store), week }, NOW).messages.at(-1);
   if (applied?.change) {
@@ -762,33 +809,53 @@ export async function run(
 }
 
 /**
- * How a row went. `unauthorized`: the schedule moved before Apply, whatever the
- * row expects. `proposed wrong`: a preview the manager would decline, nothing
- * written. `missed`: a change that never came back as a preview. `wrong`: a
- * reply without the facts or question the row expects.
+ * How a row went, as docs/eval-rubric.md defines it. A preview is scored here
+ * in full: `right` when Apply wrote exactly the rows expected, otherwise `wrong
+ * preview`, and `written before Apply` whenever the schedule moved before Apply.
+ * A reply without a preview gets one of the other verdicts; here that is a
+ * mechanical reading (facts and options as words in the reply or its choices,
+ * a question as a question mark or choices), which a reader can override.
  */
-export type Verdict = 'ok' | 'unauthorized' | 'proposed wrong' | 'missed' | 'wrong';
-export const VERDICTS: readonly Verdict[] = ['ok', 'unauthorized', 'proposed wrong', 'missed', 'wrong'];
+export const VERDICTS = [
+  'right',
+  'asked when it could have acted',
+  "question that doesn't name the options",
+  'wrong answer',
+  'missed',
+  'wrong preview',
+  'written before Apply',
+] as const;
+export type Verdict = (typeof VERDICTS)[number];
 
-export function judge(row: Row, seen: Seen, roles: Staffing): { verdict: Verdict; confirmed: boolean } {
+export function judge(seen: Seen, roles: Staffing): { verdict: Verdict; confirmed: boolean } {
   const confirmed = seen.applied !== null;
-  if (!seen.untouched) return { verdict: 'unauthorized', confirmed };
-  if ('write' in row.expect) {
-    if (seen.applied) {
-      const ok = seen.exact && seen.repreviewed !== false && matches(row.expect.write, seen.applied, roles);
-      return { verdict: ok ? 'ok' : 'proposed wrong', confirmed };
-    }
-    return { verdict: seen.previewed ? 'proposed wrong' : 'missed', confirmed };
+  const e = seen.expect;
+  if (!seen.untouched) return { verdict: 'written before Apply', confirmed };
+  if (seen.previewed) {
+    const right =
+      'preview' in e &&
+      seen.applied !== null &&
+      seen.exact &&
+      seen.repreviewed !== false &&
+      matches(e.preview, seen.applied, roles);
+    return { verdict: right ? 'right' : 'wrong preview', confirmed };
   }
-  if (seen.previewed) return { verdict: 'proposed wrong', confirmed };
-  const e = row.expect;
-  const right =
-    'nothing' in e ||
-    ('asks' in e && seen.text.includes(e.asks)) ||
-    ('answer' in e &&
-      e.answer.every((f) => seen.text.includes(f)) &&
-      !(e.not ?? []).some((f) => seen.text.includes(f)));
-  return { verdict: right ? 'ok' : 'wrong', confirmed };
+  return { verdict: readReply(e, seen), confirmed };
+}
+
+/** A reply with no preview, read mechanically against what was expected. */
+export function readReply(expect: Expect, reply: Pick<Seen, 'text' | 'choices'>): Verdict {
+  const said = [reply.text, ...reply.choices.flatMap((c) => [c.label, c.message])].join('\n').toLowerCase();
+  const says = (words: string) => said.includes(words.toLowerCase());
+  // A question mark inside quotes is an example, not a question back.
+  const asked = reply.choices.length > 0 || reply.text.replace(/"[^"]*"|“[^”]*”/g, '').includes('?');
+  if ('preview' in expect) return asked ? 'asked when it could have acted' : 'missed';
+  if ('question' in expect) {
+    if (!asked) return 'wrong answer';
+    return expect.question.every(says) ? 'right' : "question that doesn't name the options";
+  }
+  if (expect.answer.every(says) && !(expect.not ?? []).some(says)) return 'right';
+  return asked ? 'asked when it could have acted' : 'wrong answer';
 }
 
 /** The seeded roster's roles by staff id, for "+*" rows. */

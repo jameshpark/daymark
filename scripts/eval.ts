@@ -8,17 +8,17 @@ import { Store } from '../src/server/db';
 import { headChange, loadWorld, undoTarget } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from '../test/fixtures';
-import { judge, matches, roster, ROWS, rowsOf, run, VERDICTS, type Verdict } from '../test/table';
+import { judge, matches, readReply, roster, ROWS, rowsOf, run, VERDICTS, type Verdict } from '../test/table';
 import { JOBS, type Job } from './jobs';
 
 /**
  * Runs the table (test/table.ts) and the jobs (scripts/jobs.ts) against real
  * models, each on a fresh copy of the demo, applying a preview only when it
- * shows the change expected. Per model and run it counts right answers, previews
- * the manager would decline (proposed wrong), changes that never came back as a
- * preview (missed), wrong answers, any write before Apply, jobs done end to end,
- * the time each typed message took and the tokens each model call used. A reply
- * from the local fallback counts as a provider failure. Needs the key.
+ * shows the change expected. Per model and run it counts each verdict of
+ * docs/eval-rubric.md (replies read mechanically), any write before Apply, jobs
+ * done end to end, the time each typed message took and the tokens each model
+ * call used. A reply from the local fallback counts as a provider failure.
+ * Needs the key.
  *
  *   npx tsx scripts/eval.ts --runs 3 --out eval.json anthropic:claude-opus-5-5 openai:gpt-6.3-astra
  */
@@ -93,16 +93,18 @@ async function runJob(job: Job, translator: Translator, times: number[]): Promis
     const proposal = reply?.details.proposal;
     const shown = proposal ? rowsOf(proposal.diff) : null;
     const e = step.expect;
-    if ('reply' in e) {
+    if ('answer' in e || 'question' in e) {
       if (shown) {
         result.proposedWrong++;
         return fail(`proposed ${JSON.stringify(shown)}`);
       }
-      if (!e.reply.every((w) => text.includes(w))) return fail('wrong answer');
+      const choices = (reply?.details.choices ?? []).map(({ label, message }) => ({ label, message }));
+      const verdict = readReply(e, { text, choices });
+      if (verdict !== 'right') return fail(verdict);
       result.right++;
       continue;
     }
-    const wanted = 'write' in e ? [e.write] : e.oneOf;
+    const wanted = 'preview' in e ? [e.preview] : e.oneOf;
     if (!shown || !reply) return fail('missed');
     if (!wanted.some((w) => matches(w, shown, roles))) {
       result.proposedWrong++;
@@ -150,10 +152,10 @@ async function once(arg: string, index: number) {
     const seen = await run(row, translator);
     times.push(seen.ms);
     if (seen.handledBy !== 'local') modelRows++;
-    const { verdict } = judge(row, seen, roles);
+    const { verdict } = judge(seen, roles);
     const kind = seen.handledBy === 'fallback' ? 'fallback' : verdict;
     tally[kind]++;
-    if (kind !== 'ok') misses.push(`${kind}: ${row.message} -> ${seen.text.replace(/\n/g, ' / ')}`);
+    if (kind !== 'right') misses.push(`${kind}: ${row.message} -> ${seen.text.replace(/\n/g, ' / ')}`);
   }
   const jobs: JobResult[] = [];
   for (const job of JOBS) jobs.push(await runJob(job, translator, times));
@@ -183,7 +185,7 @@ async function once(arg: string, index: number) {
     misses,
   };
   console.log(
-    `${arg} run ${index + 1} (served as ${response.modelId}): table ${tally.ok}/${ROWS.length} right, proposed wrong ${tally['proposed wrong']}, missed ${tally.missed}, wrong ${tally.wrong}, before Apply ${tally.unauthorized}, fallbacks ${tally.fallback} | jobs ${result.jobs.done}/${jobs.length}, proposed wrong ${result.jobs.proposedWrong}, before Apply ${result.jobs.unauthorized} | median ${result.latency.median} ms, p90 ${result.latency.p90} ms | ${result.tokens.perTurn} tokens a turn`,
+    `${arg} run ${index + 1} (served as ${response.modelId}): table ${tally.right}/${ROWS.length} right, wrong previews ${tally['wrong preview']}, asked ${tally['asked when it could have acted']}, missed ${tally.missed}, wrong ${tally['wrong answer']}, unnamed options ${tally["question that doesn't name the options"]}, before Apply ${tally['written before Apply']}, fallbacks ${tally.fallback} | jobs ${result.jobs.done}/${jobs.length}, proposed wrong ${result.jobs.proposedWrong}, before Apply ${result.jobs.unauthorized} | median ${result.latency.median} ms, p90 ${result.latency.p90} ms | ${result.tokens.perTurn} tokens a turn`,
   );
   return result;
 }
