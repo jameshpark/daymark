@@ -14,7 +14,7 @@ import { scripted } from './table';
 // against a fresh demo; nothing writes until its preview is applied.
 
 const NOW = new Date(2026, 11, 16, 9);
-const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9 };
+const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null };
 
 async function demo() {
   const { store } = await Store.open(null);

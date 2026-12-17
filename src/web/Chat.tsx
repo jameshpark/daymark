@@ -21,7 +21,7 @@ import {
   type ScheduleView,
 } from '../domain/api';
 import { formatWeek, weekStartOf } from '../domain/dates';
-import { askOutOfDate, outOfDate } from '../domain/tell';
+import { draftOutOfDate, outOfDate } from '../domain/tell';
 import { plural } from '../domain/text';
 import { ChangeCard, Tell, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
@@ -154,13 +154,14 @@ export function Chat({
               retired={i < latestChange}
               live={m.id === live}
               outOfDate={!!m.change && stale.has(m.change.id)}
-              askStale={
-                !!m.details.outreach &&
-                askOutOfDate(
-                  m.details.outreach,
-                  messages.slice(i + 1).flatMap((l) => (l.change ? [l.change] : [])),
-                )
-              }
+              draftStale={[m.details.outreach, m.details.request].some(
+                (d) =>
+                  d &&
+                  draftOutOfDate(
+                    d,
+                    messages.slice(i + 1).flatMap((l) => (l.change ? [l.change] : [])),
+                  ),
+              )}
               handler={handler(m, i)}
               schedule={schedule}
               gapState={(g) => gapNow(schedule, messages, g, i)}
@@ -268,8 +269,8 @@ interface ReplyProps {
   live: boolean;
   /** A later Undo took back this reply's change. */
   outOfDate: boolean;
-  /** A later change answered or overtook the ask this reply drafted. */
-  askStale: boolean;
+  /** A later change answered or overtook the ask or request this reply drafted. */
+  draftStale: boolean;
   /** Which reader answered: the local interpreter, a model, or the fallback and why. */
   handler: string | null;
   schedule: ScheduleView;
@@ -288,14 +289,14 @@ function Reply(props: ReplyProps) {
     retired,
     live,
     outOfDate: stale,
-    askStale,
+    draftStale,
     handler,
     schedule,
     gapState,
     onSuggest,
   } = props;
   const { text, change, details } = message;
-  const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach } = details;
+  const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach, request } = details;
   const [gap] = gaps;
   // Fixes stay offered while the post they fill is open and nothing has changed since; a preview
   // only lists them, as they're drafted against the schedule once it's applied. Any other draft
@@ -318,7 +319,17 @@ function Reply(props: ReplyProps) {
             title={`Ask ${outreach.to}`}
             lines={[outreach.text]}
             text={outreach.text}
-            blocked={askStale ? 'Out of date' : null}
+            blocked={draftStale ? 'Out of date' : null}
+          />
+        </div>
+      )}
+      {request && (
+        <div className="card">
+          <Tell
+            title="Outside-cover request"
+            lines={[request.text]}
+            text={request.text}
+            blocked={draftStale ? 'Out of date' : null}
           />
         </div>
       )}

@@ -747,6 +747,12 @@ const QUESTIONS: [RegExp, Answer][] = [
     (g, scope) => call('hours', { which: 'most', staff: nameIn(scope, g.who ?? ''), ...counted(scope) }),
   ],
   [
+    new RegExp(
+      `^(?:draft|prepare)(?: me)?(?: an?)? (?:outside(?: |-)cover|outside|agency) request(?: ${QW})*$`,
+    ),
+    (_g, scope) => outsideCover(scope),
+  ],
+  [
     /^(?:do|did|will|are|have) we (?:have |got )?(?:enough|fully staffed|staffed|covered)(?: |$)/,
     (_g, scope) => listOpen(scope),
   ],
@@ -807,6 +813,16 @@ function findCover(scope: Scope, g: Groups): Interpretation {
     date,
     ...given({ shift, role, absent: nameOf(absent), candidate: nameOf(g.candidate), skill: skill?.skill }),
   });
+}
+
+function outsideCover(scope: Scope): Interpretation {
+  const [date, ...more] = scope.dates;
+  if (!scope.datesNamed || !date) throw new Ask('Which day is the outside cover for?');
+  if (more.length) throw new Ask(`Which day: ${listOf(scope.dates.map(formatDay), 'or')}?`);
+  const [shift] = scope.shifts ?? [];
+  const [role] = scope.roles ?? [];
+  const skill = scope.items.find((i) => i.kind === 'k');
+  return call('outside_cover', { date, ...given({ shift, role, skill: skill?.skill }) });
 }
 
 /** The person a matched piece names, as the roster has them, or as typed when nobody matches. */
@@ -1069,7 +1085,7 @@ function commandIn(shape: string, scope: Scope, ctx: Context): Interpretation | 
 const POLITE =
   /^(?:(?:can|could|would|will) (?:you|u)(?: please)?|please|kindly|go ahead and|let's|lets) (.+)$/;
 const QUESTION_START =
-  /^(?:who|who 's|whos|what|what 's|whats|which|when|where|why|how|is|are|was|were|does|do|did|has|any|anyone|anybody|should|shall|may|might|isn't|aren't|doesn't|am|(?:can|could|would|will)(?! (?:you|u)(?: |$))|have (?:we|you|they|i|she|he)|list|show|tell|check|find|look|explain|give me)(?: |$)/;
+  /^(?:who|who 's|whos|what|what 's|whats|which|when|where|why|how|is|are|was|were|does|do|did|has|any|anyone|anybody|should|shall|may|might|isn't|aren't|doesn't|am|(?:can|could|would|will)(?! (?:you|u)(?: |$))|have (?:we|you|they|i|she|he)|list|show|tell|check|find|look|explain|give me|draft|prepare)(?: |$)/;
 const TELL_ME =
   /^(?:tell me|show me|let me know|do you know|i want to know|i'd like to know|i wonder|check) /;
 const HYPOTHETICAL =

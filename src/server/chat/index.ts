@@ -10,7 +10,7 @@ import {
 } from '../../domain/api';
 import { localIsoDate, weekStartOf } from '../../domain/dates';
 import type { World } from '../../domain/model';
-import type { ChatConfig } from '../config';
+import { agencyRate, type ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
 import { choices, execute, isOperation, OPERATIONS, type Context, type OperationName } from '../operations';
@@ -54,6 +54,7 @@ function contextFor(week: string, now: Date): Context {
     week: weekStartOf(week),
     from: weekStartOf(today),
     hour: now.getHours() + now.getMinutes() / 60,
+    rate: agencyRate(process.env),
   };
 }
 

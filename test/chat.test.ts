@@ -100,7 +100,10 @@ async function tour(wall: Date) {
   assert.deepEqual(satOpen(), []);
 
   const out = await send('Ben called out sick Saturday');
-  assert.match(out.reply, /^Ben Hall out sick Sat Dec 19\. No single move works/);
+  assert.match(
+    out.reply,
+    /^Ben Hall out sick Sat Dec 19\. Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out/,
+  );
   assert.deepEqual(satOpen(), ['day CNA memory_care']);
   assert.ok(
     world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === sat && a.kind === 'pto'),
@@ -355,10 +358,7 @@ test('zero of one certification keeps the other, and a second certification asks
 test('a day whose shifts need more people than hold the role says so', async () => {
   const { send } = await demo();
   const rn = await send('Weekends need 5 RNs on day shift');
-  assert.match(
-    rn.reply,
-    /Saturday's shifts together need 6 RNs, but the roster has 5: at least 1 will stay open every Saturday\./,
-  );
+  assert.match(rn.reply, /Every Saturday is short at least 1: 5 RNs on the roster, for 6 RN posts\./);
 });
 
 test('named dates are exactly the dates filled or listed, or it asks which stretch', async () => {

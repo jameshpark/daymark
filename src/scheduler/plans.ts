@@ -60,6 +60,7 @@ import {
   withRule,
   type Coverage,
 } from './coverage';
+import { describeShortage, shortages } from './capacity';
 import { fill, type Gap } from './fill';
 import { describeStretch, pickReason, rank } from './rank';
 
@@ -176,27 +177,9 @@ function beyondRoster(
     const key = `${every ? weekdayOf(date) : date} ${role}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    // A standing need is checked on the weekly rules alone; a date's own exception is checked on that date.
-    const rules = SHIFTS.map((shift) =>
-      every ? weeklyRule(world.rules, date, shift, role) : ruleFor(world, date, shift, role),
-    );
-    const label = ROLE_LABEL[role];
-    const holders = world.staff.filter((s) => s.roles.includes(role));
-    const demand = [{ need: rules.reduce((n, r) => n + r.total, 0), have: holders.length, with: '' }];
-    for (const skill of new Set(rules.flatMap((r) => (r.skill ? [r.skill] : [])))) {
-      demand.push({
-        need: rules.reduce((n, r) => n + (r.skill === skill ? r.skilled : 0), 0),
-        have: holders.filter((s) => s.skills.includes(skill)).length,
-        with: ` with ${SKILL_LABEL[skill]}`,
-      });
-    }
-    const day = every ? WEEKDAY_NAMES[weekdayOf(date) - 1] : formatDay(date);
-    return demand
-      .filter((d) => d.need > d.have)
-      .map(
-        (d) =>
-          `${day}'s shifts together need ${plural(d.need, label)}${d.with}, but the roster has ${d.have}: at least ${d.need - d.have} will stay open${every ? ` every ${day}` : ''}.`,
-      );
+    return shortages(world, date, every)
+      .filter((s) => s.role === role)
+      .map(describeShortage);
   });
 }
 

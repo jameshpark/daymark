@@ -10,6 +10,8 @@ import { facts } from './facts';
 
 const SAT = '2026-12-19';
 const NEXT_SAT = '2026-12-26';
+const SHORT =
+  'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts. However the day is arranged, one stays open without outside cover.';
 
 test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-out, and an undo that restores it exactly', async () => {
   const c = await conversation();
@@ -102,12 +104,20 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
   };
   assert.deepEqual(state(), full);
 
-  // 5. Ben calls out. Maria's PTO stays, and the answer is an honest shortage.
+  // 5. Ben calls out. Maria's PTO stays, and the roster can't cover the day however it's arranged.
   const out = await c.say('Ben called out sick Saturday');
   assert.equal(out.text, 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open');
-  assert.deepEqual(out.details.notes, [
-    "No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered. Nobody could take it by agreeing to a stretch either.",
-  ]);
+  assert.deepEqual(out.details.notes, [SHORT]);
+  assert.deepEqual(
+    out.details.fixes?.map((f) => [f.label, f.message, f.kind]),
+    [
+      [
+        'Draft an outside-cover request',
+        'Draft an outside-cover request for Sat Dec 19 day CNA with memory care',
+        'outside',
+      ],
+    ],
+  );
   // The preview and the cover question count the same people: not those already on the shift.
   const census = '8 not certified for memory care, 1 out sick, 1 on PTO, 1 already working that day';
   assert.deepEqual(
@@ -119,8 +129,23 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
   assert.deepEqual(state(), short);
   assert.equal(
     (await c.say('Who can cover Saturday day CNA?')).text,
-    `For Sat Dec 19 day CNA · memory care: no direct cover (${census}). No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered.`,
+    `For Sat Dec 19 day CNA · memory care: no direct cover (${census}). ${SHORT}`,
   );
+
+  // The request is a draft for one dated opening: nothing is sent, booked or written.
+  const facts0 = facts(c.store);
+  const request = await c.say('Draft an outside-cover request for Sat Dec 19 day CNA with memory care');
+  assert.equal(
+    request.text,
+    "Here's a request for outside cover for Sat Dec 19 day CNA · memory care, to send to an agency or a sister community. Nothing is sent or booked.",
+  );
+  assert.equal(
+    request.details.request?.text,
+    "Hi, Willow House needs one CNA with memory care certification on Sat Dec 19, day shift 7am-3pm (8 hours). Can you cover it? Please confirm who's coming.",
+  );
+  assert.equal(request.change, null);
+  assert.equal(c.pending(), null);
+  assert.equal(facts(c.store), facts0);
 
   // 6. Next Saturday keeps the standing rule.
   const next = coverageOn(c.world(), NEXT_SAT).find((x) => x.shift === 'day' && x.role === 'CNA');

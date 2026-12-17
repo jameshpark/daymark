@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageView } from '../src/domain/api';
 import { weekDates } from '../src/domain/dates';
-import { askOutOfDate, outOfDate, whoToTell } from '../src/domain/tell';
+import { draftOutOfDate, outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
@@ -1131,13 +1131,10 @@ test('a gap a reply named reads filled only when someone took it, and no longer 
 test("a standing rule's shortage is computed without one week's override, which keeps its own", async () => {
   const c = await conversation();
   await c.say('This Saturday day shift needs 5 CNAs, 4 with memory care');
-  assert.match(
-    c.apply().text,
-    /Sat Dec 19's shifts together need 5 CNAs with memory care, but the roster has 4/,
-  );
+  assert.match(c.apply().text, /Sat Dec 19 is short at least 1: 4 hold memory care, for 5 certified posts\./);
   await c.say('Every Saturday day shift needs 3 CNAs, 2 with memory care');
   const standing = c.apply().text;
-  assert.doesNotMatch(standing, /roster has|stay open every Saturday/);
+  assert.doesNotMatch(standing, /is short/);
   assert.match(standing, /Dec 21 – 27: adds 1 CNA post, 1 open/);
 });
 
@@ -1186,7 +1183,7 @@ test('a drafted ask goes out of date once it is answered, the post is booked or 
     const since = messages.findIndex((m) => m.id === draft.id);
     const later = messages.slice(since + 1).flatMap((m) => (m.change ? [m.change] : []));
     if (!draft.details.outreach) throw new Error('No drafted ask');
-    return askOutOfDate(draft.details.outreach, later);
+    return draftOutOfDate(draft.details.outreach, later);
   };
   const hannah = await c.say('Ask Hannah about Thursday day');
   await c.say('Maria is on PTO Saturday');

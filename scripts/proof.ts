@@ -56,7 +56,11 @@ async function standIn(request: { messages: ChatMessage[] }) {
   if (hit)
     return { name: hit.name, arguments: JSON.stringify(hit.input).replace('__FRI__', addDays(monday, 4)) };
   const { staff } = await week(monday);
-  const reading = interpret(said, { today, week: monday, from: weekStartOf(today), hour: 9 }, staff);
+  const reading = interpret(
+    said,
+    { today, week: monday, from: weekStartOf(today), hour: 9, rate: null },
+    staff,
+  );
   if (reading.kind === 'call') return { name: reading.name, arguments: JSON.stringify(reading.input) };
   const choices = (reading.choices ?? []).slice(0, 3).map((c) => c.message);
   return {
@@ -388,7 +392,7 @@ try {
   check(
     'the PTO preview says what stays open and who could be asked',
     (preview?.text ?? '') ===
-      'Maria Garcia on PTO Sat Dec 19 · 1 CNA (memory care) still open · 2 people to ask' &&
+      'Maria Garcia on PTO Sat Dec 19 · 1 memory care CNA newly open, 2 open in total · 2 people to ask' &&
       JSON.stringify(preview?.details.fixes?.map((f) => f.label)) ===
         JSON.stringify(['Ask Ben', 'Ask Caleb']),
     said(preview),
@@ -480,9 +484,15 @@ try {
 
   preview = await propose(page, 'Ben called out sick Saturday', 'Ben out');
   check(
-    'Ben’s call-out keeps Maria’s PTO and says honestly that nothing closes the gap',
-    (preview?.text ?? '') === 'Ben Hall out sick Sat Dec 19 · 1 CNA (memory care) still open' &&
-      (preview?.details.notes ?? []).some((n) => n.startsWith('No single move works')) &&
+    'Ben’s call-out keeps Maria’s PTO and proves the shortage from the roster',
+    (preview?.text ?? '') === 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open' &&
+      (preview?.details.notes ?? []).some((n) =>
+        n.startsWith(
+          'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts.',
+        ),
+      ) &&
+      JSON.stringify(preview?.details.fixes?.map((f) => f.label)) ===
+        JSON.stringify(['Draft an outside-cover request']) &&
       (await page.locator('.position.leaving').count()) === 1,
     said(preview),
   );
@@ -525,6 +535,27 @@ try {
   );
   await shot('04c-shortage');
 
+  head = (await week()).head;
+  await page
+    .locator('.history > div')
+    .last()
+    .getByRole('button', { name: 'Draft an outside-cover request' })
+    .click();
+  reply = await turn(page, () => page.keyboard.press('Enter'));
+  check(
+    'the escalation drafts a dated outside-cover request, and sends or books nothing',
+    (await week()).head === head &&
+      !reply?.change &&
+      reply?.details.request?.text ===
+        "Hi, Willow House needs one CNA with memory care certification on Sat Dec 19, day shift 7am-3pm (8 hours). Can you cover it? Please confirm who's coming." &&
+      (await page
+        .locator('.card', { hasText: 'Outside-cover request' })
+        .getByRole('button', { name: 'Copy' })
+        .count()) > 0,
+    said(reply),
+  );
+  await shot('04d-outside-cover');
+
   reply = await turn(page, () => page.locator('form .undo').click());
   v = await week();
   check(
@@ -538,6 +569,12 @@ try {
     (await benCards.getByRole('button', { name: 'Copy messages' }).count()) === 0 &&
       (await benCards.getByRole('button', { name: 'Out of date' }).count()) > 0,
     (await benCards.locator('.tell button').allInnerTexts()).join(' | '),
+  );
+  const requestCard = page.locator('.card', { hasText: 'Outside-cover request' });
+  check(
+    'the outside-cover request retires once Ben is back',
+    (await requestCard.getByRole('button', { name: 'Out of date' }).count()) > 0,
+    (await requestCard.locator('button').allInnerTexts()).join(' | '),
   );
   await agree('undid the call-out');
   await shot('05-undo');

@@ -23,6 +23,7 @@ import {
   type World,
 } from '../../domain/model';
 import { describePost } from '../../domain/text';
+import { describeShortage, shortages } from '../../scheduler/capacity';
 import { coverageOn } from '../../scheduler/coverage';
 import type { ChatConfig } from '../config';
 import { isOperation, OPERATIONS, type Context } from '../operations';
@@ -119,6 +120,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
       (a) =>
         `${names.get(a.staffId)} ${a.kind}${a.shift ? ` (${a.shift} only)` : ''} ${a.start}${a.end === a.start ? '' : ` to ${a.end}`}`,
     );
+  const short = days.filter((d) => d >= ctx.today).flatMap((d) => shortages(world, d).map(describeShortage));
   const asks = world.offers
     .filter((o) => o.status !== 'agreed' && o.post.date >= ctx.today)
     .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
@@ -127,6 +129,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
     `Away this week: ${away.join('; ') || 'nobody'}`,
     `Open asks: ${asks.join('; ') || 'none'}`,
+    `Proven shortages (more posts than people who could possibly work them, so asking and moving can't close them; outside_cover drafts a request): ${short.join(' ') || 'none'}`,
     pending
       ? `Waiting for Apply: "${pending.summary}" (${pending.operation} ${JSON.stringify(pending.input)})`
       : 'No preview is waiting.',

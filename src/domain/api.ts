@@ -113,8 +113,8 @@ const fixSchema = choiceSchema.extend({
   message: z.string().nullable(),
   text: z.string(),
   cost: z.string(),
-  /** Asking someone to stretch, or moving someone already booked. */
-  kind: z.enum(['ask', 'move']),
+  /** Asking someone to stretch, moving someone already booked, or cover from outside the team. */
+  kind: z.enum(['ask', 'move', 'outside']),
 });
 export type FixView = z.infer<typeof fixSchema>;
 
@@ -132,6 +132,8 @@ export const detailsSchema = z.object({
   outreach: z
     .object({ to: z.string(), staffId: z.string(), post: z.object(postShape), text: z.string() })
     .optional(),
+  /** A dated request for outside cover, for the manager to send to an agency or a sister community. */
+  request: z.object({ post: z.object(postShape), text: z.string() }).optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
   /**

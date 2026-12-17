@@ -22,6 +22,15 @@ export type ChatConfig =
   | { kind: 'local'; reason: string }
   | { kind: 'model'; provider: Provider; apiKey: string; baseURL: string | undefined; model: string };
 
+/**
+ * What an hour of outside cover costs, from AGENCY_RATE, for the estimate on an
+ * outside-cover request. Unset or not a positive number, no estimate is shown.
+ */
+export function agencyRate(env: NodeJS.ProcessEnv): number | null {
+  const rate = Number(env.AGENCY_RATE);
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
 /** Which interpreter reads chat messages, from the environment. */
 export function chatConfig(env: NodeJS.ProcessEnv): ChatConfig {
   const e = envSchema.parse(env);

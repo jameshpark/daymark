@@ -43,7 +43,7 @@ import {
   type Weekday,
   type World,
 } from '../domain/model';
-import type { Choice, Details } from '../domain/api';
+import type { Choice, Details, FixView } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
@@ -67,8 +67,10 @@ import {
 } from '../scheduler/plans';
 import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, describeStretch, OVERTIME_HOURS, rank } from '../scheduler/rank';
+import { describeShortage, shortageFor, type Shortage } from '../scheduler/capacity';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
+import { COMMUNITY } from './seed';
 import { reply, type Outcome, type Reply } from './turn';
 
 /**
@@ -86,6 +88,8 @@ export interface Context {
   from: IsoDate;
   /** Hours since midnight today: a shift that has ended today is as worked as a day that's past. */
   hour: number;
+  /** An hour of outside cover, when one is configured: the only source of a cost estimate. */
+  rate: number | null;
 }
 
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
@@ -227,8 +231,12 @@ function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> 
   const notes = [...plan.notes, ...remaining];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
-  const fixes = after ? fixesFor(after, gap.post) : [];
-  if (gap && fixes.length) {
+  // A gap the roster can't cover however the day is arranged ends in outside cover, never a search.
+  const short = after && shortageFor(after, gap.post);
+  const fixes = !after ? [] : short ? [outsideFix(gap.post)] : fixesFor(after, gap.post);
+  if (short) {
+    notes.push(shortageLine(short));
+  } else if (gap && fixes.length) {
     notes.push(
       `Nobody can take ${describePost(gap.post)} as things stand. Ways to close it, fewest people first:`,
     );
@@ -342,6 +350,13 @@ function whoCould(
   const { fixes, noFix } = waysToClose(t);
   const why = explainGap(t.world.staff, t.post, t.ranking);
   const text = `${lead} no direct cover (${why}).`;
+  const short = !t.left && shortageFor(t.world, t.post);
+  if (short) {
+    return reply(`${text} ${shortageLine(short)}`, true, {
+      gaps: [{ ...t.post, count: 1, reason: why }],
+      fixes: [outsideFix(t.post)],
+    });
+  }
   if (!fixes.length) return reply(`${text} ${noFix ?? ''}`.trim());
   // The post is still held: what could be done if it opens is said, not drafted.
   if (t.left) {
@@ -376,6 +391,28 @@ function heldBy(world: World, absent: Staff, q: Asked): Assignment {
 const exact = (post: Post) => ({ date: post.date, shift: post.shift, role: post.role, skill: post.skill });
 
 type Wanted = Asked & { skill?: Skill | null };
+
+const outsideCommand = (post: Post) =>
+  `Draft an outside-cover request for ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}${post.skill ? ` with ${SKILL_LABEL[post.skill]}` : ''}`;
+
+function outsideFix(post: Post): FixView {
+  return {
+    text: `Outside cover for ${describePost(post)}`,
+    cost: 'Drafts a dated request for an agency or a sister community; nothing is sent or booked',
+    label: 'Draft an outside-cover request',
+    message: outsideCommand(post),
+    call: { operation: 'outside_cover', input: exact(post) },
+    kind: 'outside',
+  };
+}
+
+/** The arithmetic of a proven shortage, and what it leaves. */
+function shortageLine(short: Shortage): string {
+  const left = short.need - short.can.length;
+  return `${describeShortage(short)} However the day is arranged, ${left === 1 ? 'one stays' : `${left} stay`} open without outside cover.`;
+}
+
+const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
 /**
  * The open post someone would be asked about: the one booking them would take,
@@ -1360,6 +1397,65 @@ export const OPERATIONS = {
       editable(ctx, [input.date], 'change', input.shift);
       const absent = input.absent ? person(world, input.absent) : null;
       return outreach(world, person(world, input.staff), input, absent);
+    },
+  }),
+
+  outside_cover: operation({
+    description:
+      'Draft a request for outside cover (an agency or a sister community) for an open shift, by date, and shift, ' +
+      'role and certification when named. For "draft an outside-cover request", "call an agency". Drafting sends ' +
+      'and books nothing.',
+    readOnly: true,
+    input: z.strictObject({
+      date,
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+      skill: skillSchema.nullable().optional(),
+    }),
+    run: (world, input, ctx) => {
+      editable(ctx, [input.date], 'open', input.shift);
+      const posts = openPosts(world, [input.date])
+        .filter(
+          (p) =>
+            (!input.shift || p.shift === input.shift) &&
+            (!input.role || p.role === input.role) &&
+            (input.skill === undefined || p.skill === input.skill),
+        )
+        .filter((p, i, all) => all.findIndex((q) => samePost(q, p)) === i);
+      const [post, ...others] = posts;
+      if (!post) {
+        throw new Refusal(
+          `Nothing like that is open ${formatDay(input.date)}, so there's no outside cover to ask for.`,
+        );
+      }
+      if (others.length) {
+        return reply(
+          `Which opening is the request for: ${listOf(posts.map(describePost), 'or')}?`,
+          true,
+          choices(
+            posts.map((p) => ({
+              label: describePost(p),
+              message: outsideCommand(p),
+              call: { operation: 'outside_cover', input: exact(p) },
+            })),
+          ),
+        );
+      }
+      const hours = SHIFT_INFO[post.shift].hours.replace(/ – /, '-');
+      const cert = post.skill ? ` with ${SKILL_LABEL[post.skill]} certification` : '';
+      const cost = ctx.rate
+        ? ` At ${money(ctx.rate)} an hour, ${SHIFT_HOURS} hours comes to about ${money(ctx.rate * SHIFT_HOURS)}, an estimate at that rate.`
+        : '';
+      return reply(
+        `Here's a request for outside cover for ${describePost(post)}, to send to an agency or a sister community. Nothing is sent or booked.${cost}`,
+        true,
+        {
+          request: {
+            post,
+            text: `Hi, ${COMMUNITY.name} needs one ${ROLE_LABEL[post.role]}${cert} on ${formatDay(post.date)}, ${post.shift} shift ${hours} (${SHIFT_HOURS} hours). Can you cover it? Please confirm who's coming.`,
+          },
+        },
+      );
     },
   }),
 

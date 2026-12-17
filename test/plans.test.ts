@@ -174,9 +174,7 @@ test("demand the team can't meet is set, with the shortage stated", () => {
   assert.ok(plan.ok);
   assert.deepEqual(plan.edit.rules[0]?.after, { total: 3, skill: null, skilled: 0 });
   assert.ok(
-    plan.notes.includes(
-      "Monday's shifts together need 4 RNs, but the roster has 2: at least 2 will stay open every Monday.",
-    ),
+    plan.notes.includes('Every Monday is short at least 2: 2 RNs on the roster, for 4 RN posts.'),
     plan.notes.join('\n'),
   );
 });
@@ -310,7 +308,10 @@ test('a certified subset is carried as asked, and contradictions are refused', (
   const short = planCoverage(three, [day(3, { skill: 'memory_care', count: 2 })], opts);
   assert.ok(short.ok);
   assert.deepEqual(short.edit.rules[0]?.after, { total: 3, skill: 'memory_care', skilled: 2 });
-  assert.match(short.notes[0] ?? '', /need 2 CNAs with memory care, but the roster has 1/);
+  assert.match(
+    short.notes[0] ?? '',
+    /^Every Tuesday is short at least 1: 1 holds memory care, for 2 certified posts\.$/,
+  );
   assert.deepEqual(planCoverage(three, [day(1, { skill: 'memory_care', count: 2 })], opts), {
     ok: false,
     reason: '2 with memory care is more than the 1 CNAs in all.',

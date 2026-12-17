@@ -119,22 +119,26 @@ const touched = (diff: Diff) =>
   new Set([...diff.added, ...diff.removed].map((a) => `${a.staffId} ${a.date}`));
 
 /**
- * Whether a drafted ask no longer holds once `later` changes are made: one of
- * them answered it, wrote the person's shift that day, booked or took someone
- * off the post, or changed what the post needs.
+ * Whether a drafted message no longer holds once `later` changes are made: one
+ * of them booked or took someone off the post, or changed what the post needs.
+ * An ask to someone also goes out of date when they answer it or their shift
+ * that day changes; an outside-cover request, when anyone's leave that day does.
  */
-export function askOutOfDate(
-  ask: { staffId: string; post: Pick<Assignment, 'date' | 'shift' | 'role'> },
+export function draftOutOfDate(
+  draft: { staffId?: string; post: Pick<Assignment, 'date' | 'shift' | 'role'> },
   later: readonly ChangeView[],
 ): boolean {
-  const { date, shift, role } = ask.post;
+  const { staffId } = draft;
+  const { date, shift, role } = draft.post;
   const onPost = (p: { date: IsoDate; shift: Shift; role: string }) =>
     p.date === date && p.shift === shift && p.role === role;
   return later.some(
     ({ diff }) =>
-      touched(diff).has(`${ask.staffId} ${date}`) ||
+      (staffId
+        ? touched(diff).has(`${staffId} ${date}`) ||
+          diff.offers.some((o) => o.staffId === staffId && onPost(o.post))
+        : [...diff.absencesAdded, ...diff.absencesRemoved].some((a) => a.start <= date && date <= a.end)) ||
       [...diff.added, ...diff.removed, ...diff.overrides].some(onPost) ||
-      diff.offers.some((o) => o.staffId === ask.staffId && onPost(o.post)) ||
       diff.rules.some(
         (r) => r.weekday === weekdayOf(date) && r.shift === shift && r.role === role && r.from <= date,
       ),
