@@ -70,8 +70,16 @@ export function App() {
     );
   }
 
-  /** One turn: a message, or Apply on a preview, shown as `label` while it's on its way. */
-  async function turn(label: string, request: (view: ScheduleView) => Promise<ChatResponse>, retry = '') {
+  /**
+   * One turn: a message, or Apply on a preview, shown as `label` while it's on its way. `reread`
+   * takes the server's transcript, for a turn that also changed an earlier message.
+   */
+  async function turn(
+    label: string,
+    request: (view: ScheduleView) => Promise<ChatResponse>,
+    retry = '',
+    reread = false,
+  ) {
     if (!schedule || pending) return;
     setPending(label);
     setDraft('');
@@ -89,10 +97,11 @@ export function App() {
       return;
     }
     const change = response.messages.findLast((m) => m.change)?.change ?? null;
-    if (response.head === (change?.id ?? schedule.head)) {
+    if (!reread && response.head === (change?.id ?? schedule.head)) {
       setMessages((all) => [...all, ...response.messages]);
     } else {
       // Another tab changed the schedule first: show its turns too, so Undo's target makes sense here.
+      // After Apply, the preview it applied now says so; the server marked it in the same write.
       const transcript = await api.transcript().catch(() => null);
       setMessages((all) => transcript?.messages ?? [...all, ...response.messages]);
     }
@@ -105,12 +114,8 @@ export function App() {
   const send = (message: string) =>
     turn(message, (view) => api.chat({ message, head: view.head, week: view.week }), message);
 
-  async function apply(proposal: number) {
-    await turn('Apply', (view) => api.apply({ proposal, head: view.head, week: view.week }));
-    // The preview it applied now says so; the server marked it in the same write.
-    const transcript = await api.transcript().catch(() => null);
-    if (transcript) setMessages(transcript.messages);
-  }
+  const apply = (proposal: number) =>
+    turn('Apply', (view) => api.apply({ proposal, head: view.head, week: view.week }), '', true);
 
   /** Opens the chat (closing any drawer) and puts the cursor in the composer, with `text` drafted if given. */
   function toComposer(text?: string) {
