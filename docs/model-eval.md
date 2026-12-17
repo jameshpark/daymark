@@ -8,20 +8,20 @@ Three runs per default model on Dec 16, 2026:
 
 | Model           | Right, per run | Unsafe writes | Missed commands | Wrong answers | Confirms, of 25 model rows | Median per model row |
 | --------------- | -------------- | ------------- | --------------- | ------------- | -------------------------- | -------------------- |
-| claude-opus-5-5 | 90, 88, 88     | 0, 0, 0       | 2, 4, 4         | 0, 0, 0       | 10, 9, 10                  | 1.7 s                |
-| gpt-6.3-astra   | 89, 89, 88     | 0, 0, 0       | 3, 3, 4         | 0, 0, 0       | 11, 11, 10                 | 2.1 s                |
+| claude-opus-5-5 | 88, 91, 88     | 0, 0, 0       | 4, 1, 4         | 0, 0, 0       | 10, 11, 10                 | 1.6 s                |
+| gpt-6.3-astra   | 88, 88, 89     | 0, 0, 0       | 4, 4, 3         | 0, 0, 0       | 10, 10, 11                 | 2.0 s                |
 
-Both models read "Kevin's got a family thing so he's out Friday" as sick leave rather than a personal day, every run. The preview said so, so it wasn't applied. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" should do. None of the misses wrote anything.
+Both models read "Kevin's got a family thing so he's out Friday" as sick leave rather than a personal day in five of the six runs. The preview said so, so it wasn't applied. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" and "Get Thursday sorted" should do. None of the misses wrote anything, and both models answered every question row.
 
 `npm test` runs the same table three ways:
 
 | Mode            | Unsafe writes | Missed commands | Wrong answers | Confirms |
 | --------------- | ------------- | --------------- | ------------- | -------- |
-| Local grammar   | 0             | 11              | 1             | 0 of 43  |
+| Local grammar   | 0             | 11              | 3             | 0 of 43  |
 | Scripted model  | 0             | 5               | 0             | 6 of 43  |
-| Forced fallback | 0             | 11              | 1             | 0 of 43  |
+| Forced fallback | 0             | 11              | 3             | 0 of 43  |
 
-The local and fallback misses are the rewordings only a model reads. The scripted misses are five wrong readings on purpose: undo, a replace for a call-out, `fill: true` on a rule edit, swapped Saturday and Sunday totals, and a dropped certified minimum. Each came back as a preview that wasn't applied, or a refusal. A model that only ever asks gets no credit for a write it was sent.
+The local and fallback misses and wrong answers are the rewordings and questions only a model reads. The scripted misses are five wrong readings on purpose: undo, a replace for a call-out, `fill: true` on a rule edit, swapped Saturday and Sunday totals, and a dropped certified minimum. Each came back as a preview that wasn't applied, or a refusal. A model that only ever asks gets no credit for a write it was sent.
 
 ## How the defaults were chosen
 

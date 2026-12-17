@@ -201,9 +201,17 @@ export const ROWS: Row[] = [
   { message: 'Should we have 3 CNAs on Saturday day shift', expect: { nothing: true } },
   { message: 'Should we have 3 CNAs on Saturday day shift?', expect: { nothing: true } },
   { message: 'Are 3 CNAs required on Saturday day shift', expect: { nothing: true } },
-  { message: 'Is Saturday filled', expect: { nothing: true } },
+  {
+    message: 'Is Saturday filled',
+    model: { call: ['list_open', { start: '2026-12-19' }] },
+    expect: { answer: ['No open shifts Sat Dec 19.'] },
+  },
   { message: 'Would it help to fill Saturday?', expect: { nothing: true } },
-  { message: 'If Maria calls out Saturday, who covers?', expect: { nothing: true } },
+  {
+    message: 'If Maria calls out Saturday, who covers?',
+    model: { call: ['find_cover', { date: '2026-12-19', absent: 'Maria' }] },
+    expect: { answer: ['Caleb Reed'] },
+  },
   {
     message: 'Maria is out sick on Saturday?',
     expect: { asks: 'reads like a question' },
