@@ -73,6 +73,8 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
   const total = schedule.cells.reduce((n, c) => n + c.required, 0);
   const filled = schedule.cells.reduce((n, c) => n + c.assigned.length - c.over, 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+  // What shifts already worked went without: history, not something to fill.
+  const missed = schedule.cells.reduce((n, c) => n + c.missed, 0);
   const thin = new Set(schedule.cells.flatMap((c) => c.noBackup));
   const recorded = schedule.cells.reduce((n, c) => n + c.assigned.length, 0);
   const percent = total ? Math.round((100 * filled) / total) : 100;
@@ -176,7 +178,12 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
               </b>
               <span className={open ? 'warning' : ''}>
                 {open ? <CircleAlert size={13} /> : <Check size={13} />}
-                {open ? `${open} open` : 'Fully staffed'}
+                {open ? `${open} open` : missed ? 'No remaining openings' : 'Fully staffed'}
+                {missed > 0 && (
+                  <em title="Shifts already worked that went short of their rule">
+                    · {plural(missed, 'post')} went unfilled
+                  </em>
+                )}
                 {schedule.removed > 0 && (
                   <em title="Taken away by a rule change this week, not filled">
                     · {plural(schedule.removed, 'post')} no longer required
@@ -323,7 +330,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                         </span>
                       ))}
                       {cells
-                        .filter((c) => c.over > 0)
+                        .filter((c) => c.over > 0 && !c.settled)
                         .map((c) => (
                           <span key={c.role} className="over" title="Booked beyond the coverage rule">
                             +{c.over} {ROLE_LABEL[c.role]} over

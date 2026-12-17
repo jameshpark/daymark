@@ -24,7 +24,10 @@ interface Props {
 export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
-  const past = post.date < schedule.today;
+  // A shift already worked, earlier today or before, is the record: nobody is drafted onto it.
+  const past =
+    post.date < schedule.today ||
+    schedule.cells.some((c) => c.date === post.date && c.shift === post.shift && c.settled);
 
   useEffect(() => {
     if (past) return;
@@ -54,7 +57,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
         </p>
       )}
       {past ? (
-        <p className="note">This day is past. It shows what was worked.</p>
+        <p className="note">This shift is over. It shows what was worked.</p>
       ) : view === 'failed' ? (
         <p className="note">Couldn’t check the team. Close and try again.</p>
       ) : !view ? (

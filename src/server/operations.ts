@@ -17,6 +17,7 @@ import {
   SKILL_LABEL,
   SHIFT_HOURS,
   SHIFT_INFO,
+  settled,
   SHIFTS,
   WEEKDAY_NAMES,
   absenceKindSchema,
@@ -164,7 +165,12 @@ function editable(
 
 /** Whether today's `shift` is over; a night runs into tomorrow, so it never is. */
 function ended(ctx: Context, shift: Shift): boolean {
-  return shift !== 'night' && SHIFT_INFO[shift].start + SHIFT_HOURS <= ctx.hour;
+  return settled(ctx, ctx.today, shift);
+}
+
+/** The first shift a write would book, free or ask about that is already the record of what was worked. */
+function settledIn(ctx: Context, e: Edit): { date: IsoDate; shift: Shift } | undefined {
+  return [...e.add, ...e.remove, ...e.offers.map((o) => o.post)].find((p) => settled(ctx, p.date, p.shift));
 }
 
 /** "Wed Dec 16 day ended at 3pm, so it stays as worked." */
@@ -1009,7 +1015,15 @@ export const OPERATIONS = {
       const fillDates = input.fill
         ? (only ?? datesBetween(from, addDays(through, 6))).filter((d) => d >= ctx.today)
         : null;
-      return fromPlan(world, planCoverage(world, targets, { from, fillDates, ...(only ? { only } : {}) }));
+      return fromPlan(
+        world,
+        planCoverage(world, targets, {
+          from,
+          fillDates,
+          ahead: (p) => !settled(ctx, p.date, p.shift),
+          ...(only ? { only } : {}),
+        }),
+      );
     },
   }),
 
@@ -1034,7 +1048,11 @@ export const OPERATIONS = {
       editable(ctx, ahead.length ? ahead : dates);
       const outcome = fromPlan(
         world,
-        planFill(world, ahead, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
+        planFill(world, ahead, {
+          shifts: input.shifts ?? null,
+          roles: input.roles ?? null,
+          ahead: (p) => !settled(ctx, p.date, p.shift),
+        }),
       );
       return outcome;
     },
@@ -1644,6 +1662,7 @@ export const OPERATIONS = {
       const { posts, what } = openOnly(world, ahead, {
         shifts: input.shifts ?? null,
         roles: input.roles ?? null,
+        ahead: (p) => !settled(ctx, p.date, p.shift),
       });
       const needing = input.skill ? posts.filter((p) => p.skill === input.skill) : posts;
       const needs = input.skill ? ` needing ${SKILL_LABEL[input.skill]}` : '';
@@ -1692,6 +1711,14 @@ export function execute(name: OperationName, input: unknown, world: World, ctx: 
   }
   if (OPERATIONS[name].readOnly && outcome.kind !== 'reply') {
     throw new Error(`${name} is read-only but returned a ${outcome.kind}`);
+  }
+  // Every write, however it found its shifts, leaves the ones already worked as they were.
+  const done = outcome.kind === 'write' && settledIn(ctx, outcome.edit);
+  if (done) {
+    return reply(
+      done.date < ctx.today ? pastLine([done.date], 'change') : endedLine(ctx, done.shift, 'change'),
+      false,
+    );
   }
   return outcome;
 }

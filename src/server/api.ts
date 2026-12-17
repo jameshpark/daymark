@@ -27,7 +27,8 @@ export function api(store: Store, chat: Chat, now = () => new Date()): express.R
   router.get('/schedule', (req, res) => {
     const week = isoDateSchema.optional().safeParse(req.query.week);
     if (!week.success) return badRequest(res, week.error);
-    res.json(scheduleView(store, week.data ?? null, localIsoDate(now())));
+    const at = now();
+    res.json(scheduleView(store, week.data ?? null, localIsoDate(at), at.getHours()));
   });
 
   router.get('/chat', (_req, res) => {

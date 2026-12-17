@@ -261,7 +261,8 @@ export async function respond(
       return id === null ? nothingToCancel(store) : dismiss(store, id);
     });
   }
-  if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', today: ctx.today }));
+  if (UNDO.test(message))
+    return runTurn(store, turn, () => ({ kind: 'undo', today: ctx.today, hour: ctx.hour }));
 
   const choice = chosen(store, message, !!request.drafted);
   const call = choice?.call;

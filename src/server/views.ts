@@ -3,6 +3,7 @@ import { addDays, formatDay, formatShift, weekDates, weekStartOf } from '../doma
 import {
   ROLE_LABEL,
   SHIFT_HOURS,
+  settled,
   type Assignment,
   type IsoDate,
   type Post,
@@ -18,7 +19,12 @@ import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
 
 /** The week on screen, clamped to the weeks with shifts, leave or a dated requirement in them, plus the next one to plan. */
-export function scheduleView(store: Store, requested: IsoDate | null, today: IsoDate): ScheduleView {
+export function scheduleView(
+  store: Store,
+  requested: IsoDate | null,
+  today: IsoDate,
+  hour = 0,
+): ScheduleView {
   const world = loadWorld(store);
   const from = weekStartOf(today);
   const dates = [
@@ -38,21 +44,25 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   const undo = target && (earliestDate(target.diff) ?? today) >= today ? target : null;
 
   const cells: CellView[] = days.flatMap((date) => {
-    // A day already past shows what was worked: nothing on it is open to fill.
-    const past = date < today;
-    return coverageOn(world, date).map((c) => ({
-      date,
-      shift: c.shift,
-      role: c.role,
-      skill: c.rule.skill,
-      required: c.rule.total,
-      assigned: c.assigned,
-      skilled: c.skilled,
-      openSkilled: past ? 0 : c.openSkilled,
-      openGeneral: past ? 0 : c.openGeneral,
-      over: past ? 0 : c.over,
-      noBackup: past ? [] : withoutBackup(world, c, today),
-    }));
+    return coverageOn(world, date).map((c) => {
+      // A shift already worked shows what was worked: nothing on it is open to fill.
+      const past = settled({ today, hour }, date, c.shift);
+      return {
+        date,
+        shift: c.shift,
+        role: c.role,
+        skill: c.rule.skill,
+        required: c.rule.total,
+        assigned: c.assigned,
+        skilled: c.skilled,
+        openSkilled: past ? 0 : c.openSkilled,
+        openGeneral: past ? 0 : c.openGeneral,
+        over: c.over,
+        settled: past,
+        missed: past ? c.openSkilled + c.openGeneral : 0,
+        noBackup: past ? [] : withoutBackup(world, c, today),
+      };
+    });
   });
   const inWeek = world.assignments.filter((a) => a.date >= week && a.date <= addDays(week, 6));
 

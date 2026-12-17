@@ -657,6 +657,8 @@ export function planAgreed(world: World, staff: Staff, target: Target & { skill?
 export interface Only {
   shifts: readonly Shift[] | null;
   roles: readonly Role[] | null;
+  /** Leaves out posts on shifts already worked. */
+  ahead?: (p: Post) => boolean;
 }
 
 /**
@@ -669,7 +671,10 @@ export function openOnly(
   only: Only,
 ): { posts: Post[]; what: string } {
   const posts = openPosts(world, dates).filter(
-    (p) => (!only.shifts || only.shifts.includes(p.shift)) && (!only.roles || only.roles.includes(p.role)),
+    (p) =>
+      (!only.shifts || only.shifts.includes(p.shift)) &&
+      (!only.roles || only.roles.includes(p.role)) &&
+      (!only.ahead || only.ahead(p)),
   );
   const what = [only.shifts?.join('/'), only.roles?.map((r) => ROLE_LABEL[r]).join('/'), 'shift']
     .filter(Boolean)
@@ -756,7 +761,13 @@ interface Changed {
 export function planCoverage(
   world: World,
   targets: readonly RuleTarget[],
-  options: { from: IsoDate; fillDates: readonly IsoDate[] | null; only?: readonly IsoDate[] },
+  options: {
+    from: IsoDate;
+    fillDates: readonly IsoDate[] | null;
+    only?: readonly IsoDate[];
+    /** Leaves out openings on shifts already worked. */
+    ahead?: (p: Post) => boolean;
+  },
 ): Plan {
   const { only } = options;
   const dateOf = (weekday: Weekday) =>
@@ -843,7 +854,9 @@ export function planCoverage(
   const after = afterEdit(world, edit({ rules, overrides }));
   const asked = (p: { date: IsoDate; shift: Shift; role: Role }) =>
     requested.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
-  const openings = options.fillDates ? openPosts(after, options.fillDates).filter(asked) : [];
+  const openings = options.fillDates
+    ? openPosts(after, options.fillDates).filter((p) => asked(p) && (!options.ahead || options.ahead(p)))
+    : [];
   const already = unchanged.length
     ? `${describeByDays(unchanged, (t) => `${t.shift} ${ROLE_LABEL[t.role]} is already ${t.total}`)}.`
     : null;

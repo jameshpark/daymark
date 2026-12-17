@@ -1,6 +1,6 @@
 import type { ChatResponse, Details, HandledBy, Proposal } from '../domain/api';
-import { formatDay } from '../domain/dates';
-import type { Edit, IsoDate, World } from '../domain/model';
+import { formatDay, formatShift } from '../domain/dates';
+import { settled, type Edit, type IsoDate, type World } from '../domain/model';
 import type { Store } from './db';
 import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
 import * as repo from './repo';
@@ -29,8 +29,8 @@ export type Outcome =
       /** The message whose proposal this write applies; it's marked applied in the same transaction. */
       applies?: number;
     }
-  /** `from` is the first editable date; undo leaves closed weeks as worked. */
-  | { kind: 'undo'; today: IsoDate };
+  /** Undo leaves what was worked as worked: days before `today`, and today's shifts over by `hour`. */
+  | { kind: 'undo'; today: IsoDate; hour: number };
 
 export type Reply = Extract<Outcome, { kind: 'reply' }>;
 export const reply = (text: string, ok = true, details?: Details): Reply => ({
@@ -101,7 +101,7 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
         if (outcome.applies !== undefined && change)
           markProposal(store, outcome.applies, { applied: change.id });
       } else {
-        ok = undo(store, outcome.today, say);
+        ok = undo(store, outcome, say);
       }
     }
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
@@ -120,7 +120,7 @@ function markProposal(
 
 function undo(
   store: Store,
-  today: IsoDate,
+  now: { today: IsoDate; hour: number },
   say: (text: string, changeId: number | null, details?: Details) => void,
 ): boolean {
   const target = repo.undoTarget(store);
@@ -129,8 +129,16 @@ function undo(
     return false;
   }
   const earliest = earliestDate(target.diff);
-  if (earliest && earliest < today) {
+  if (earliest && earliest < now.today) {
     say(`"${target.summary}" changed ${formatDay(earliest)}, which is past, so it stays.`, null);
+    return false;
+  }
+  const worked = [...target.diff.added, ...target.diff.removed].find((a) => settled(now, a.date, a.shift));
+  if (worked) {
+    say(
+      `"${target.summary}" changed ${formatShift(worked.date, worked.shift)}, which has ended, so it stays.`,
+      null,
+    );
     return false;
   }
   const diff = invertDiff(target.diff);

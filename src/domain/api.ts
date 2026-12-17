@@ -262,9 +262,14 @@ export interface CellView extends Post {
   assigned: Assignment[];
   /** Ids of the people filling the certified posts. In a closed week, tiles show the tags as worked. */
   skilled: number[];
+  /** Open posts still to come; a shift already worked has none, whatever it was short. */
   openSkilled: number;
   openGeneral: number;
   over: number;
+  /** The shift is over: what it was short is history, kept apart from what's open. */
+  settled: boolean;
+  /** Posts a shift already worked went without. */
+  missed: number;
   /** Ids of people booked on a shift still to come whose post nobody else could take without asking. */
   noBackup: number[];
 }

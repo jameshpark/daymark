@@ -23,6 +23,15 @@ export const SHIFT_INFO: Record<Shift, { label: string; start: number; hours: st
   night: { label: 'Night', start: 23, hours: '11pm – 7am' },
 };
 export const SHIFT_HOURS = 8;
+
+/**
+ * Whether a shift is the record of what was worked: any before today, and one
+ * today that ended by `hour`. A night runs into tomorrow, so today's never has.
+ */
+export function settled(now: { today: string; hour: number }, date: string, shift: Shift): boolean {
+  if (date !== now.today) return date < now.today;
+  return shift !== 'night' && SHIFT_INFO[shift].start + SHIFT_HOURS <= now.hour;
+}
 export const MIN_REST_HOURS = 10;
 
 /** ISO weekday: 1 is Monday, 7 is Sunday. */
