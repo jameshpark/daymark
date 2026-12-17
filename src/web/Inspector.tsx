@@ -74,9 +74,11 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
           <h3>{person ? `If ${firstName(person)} can’t make it` : 'Could cover'}</h3>
           {view.options.length === 0 ? (
             <p className="note">
-              {view.fixes.length > 0
-                ? `No direct cover: nobody ${holder ? 'else ' : ''}could take this without asking.`
-                : `Nobody ${holder ? 'else ' : ''}can take it without breaking a rule.`}
+              {view.fixes.some((f) => f.kind === 'outside')
+                ? 'Nobody on the roster can take it.'
+                : view.fixes.length > 0
+                  ? `No direct cover: nobody ${holder ? 'else ' : ''}could take this without asking.`
+                  : `Nobody ${holder ? 'else ' : ''}can take it without breaking a rule.`}
             </p>
           ) : (
             <ol className="options">
@@ -94,13 +96,13 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
               ))}
             </ol>
           )}
+          {view.noFix && <p className="note">{view.noFix}</p>}
           {view.fixes.length > 0 && (
             <>
               <h3>{person ? 'Ways to cover it' : 'Ways to close it'}</h3>
               <Fixes fixes={view.fixes} onDraft={onDraft} />
             </>
           )}
-          {view.noFix && <p className="note">{view.noFix}</p>}
           {view.blocked.length > 0 && (
             <details open={view.options.length === 0}>
               <summary>Ruled out ({view.blocked.length})</summary>

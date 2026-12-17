@@ -44,7 +44,7 @@ import {
   type Weekday,
   type World,
 } from '../domain/model';
-import type { Choice, Details, FixView } from '../domain/api';
+import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
@@ -68,7 +68,7 @@ import {
 } from '../scheduler/plans';
 import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, describeStretch, OVERTIME_HOURS, rank } from '../scheduler/rank';
-import { describeShortage, shortageFor, type Shortage } from '../scheduler/capacity';
+import { outsideCommand, outsideFix, shortageFor, shortageLine } from '../scheduler/capacity';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
 import { COMMUNITY } from './seed';
@@ -353,11 +353,10 @@ function whoCould(
   const { fixes, noFix } = waysToClose(t);
   const why = explainGap(t.world.staff, t.post, t.ranking);
   const text = `${lead} no direct cover (${why}).`;
-  const short = !t.left && shortageFor(t.world, t.post);
-  if (short) {
-    return reply(`${text} ${shortageLine(short)}`, true, {
+  if (fixes.some((f) => f.kind === 'outside')) {
+    return reply(`${text} ${noFix ?? ''}`.trim(), true, {
       gaps: [{ ...t.post, count: 1, reason: why }],
-      fixes: [outsideFix(t.post)],
+      fixes,
     });
   }
   if (!fixes.length) return reply(`${text} ${noFix ?? ''}`.trim());
@@ -394,26 +393,6 @@ function heldBy(world: World, absent: Staff, q: Asked): Assignment {
 const exact = (post: Post) => ({ date: post.date, shift: post.shift, role: post.role, skill: post.skill });
 
 type Wanted = Asked & { skill?: Skill | null };
-
-const outsideCommand = (post: Post) =>
-  `Draft an outside-cover request for ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}${post.skill ? ` with ${SKILL_LABEL[post.skill]}` : ''}`;
-
-function outsideFix(post: Post): FixView {
-  return {
-    text: `Outside cover for ${describePost(post)}`,
-    cost: 'Drafts a dated request for an agency or a sister community; nothing is sent or booked',
-    label: 'Draft an outside-cover request',
-    message: outsideCommand(post),
-    call: { operation: 'outside_cover', input: exact(post) },
-    kind: 'outside',
-  };
-}
-
-/** The arithmetic of a proven shortage, and what it leaves. */
-function shortageLine(short: Shortage): string {
-  const left = short.need - short.can.length;
-  return `${describeShortage(short)} However the day is arranged, ${left === 1 ? 'one stays' : `${left} stay`} open without outside cover.`;
-}
 
 const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 

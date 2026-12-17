@@ -7,6 +7,7 @@ import { draftOutOfDate } from '../src/domain/tell';
 import { describeShortage, shortages } from '../src/scheduler/capacity';
 import { ruleFor } from '../src/scheduler/coverage';
 import { listMessages } from '../src/server/repo';
+import { inspectView } from '../src/server/views';
 import { conversation } from './conversation';
 import { facts } from './facts';
 import { scripted, type Call } from './table';
@@ -43,6 +44,19 @@ test('a proven shortage shows its arithmetic and offers outside cover in place o
   );
   assert.deepEqual(
     cover.details.fixes?.map((f) => [f.label, f.kind]),
+    [['Draft an outside-cover request', 'outside']],
+  );
+});
+
+test('the open post in the inspector shows the same arithmetic and outside cover, not a search that came up empty', async () => {
+  const { c } = await hardSaturday();
+  const view = inspectView(c.world(), { date: SAT, shift: 'day', role: 'CNA', skill: 'memory_care' });
+  assert.equal(
+    view.noFix,
+    'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts. However the day is arranged, one stays open without outside cover.',
+  );
+  assert.deepEqual(
+    view.fixes.map((f) => [f.label, f.kind]),
     [['Draft an outside-cover request', 'outside']],
   );
 });

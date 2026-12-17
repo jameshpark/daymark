@@ -1,4 +1,5 @@
-import { formatDay, weekdayOf } from '../domain/dates';
+import type { FixView } from '../domain/api';
+import { formatDay, formatShift, weekdayOf } from '../domain/dates';
 import {
   ROLE_LABEL,
   ROLES,
@@ -7,13 +8,14 @@ import {
   WEEKDAY_NAMES,
   firstName,
   type IsoDate,
+  type Post,
   type Role,
   type Shift,
   type Skill,
   type Staff,
   type World,
 } from '../domain/model';
-import { listOf, plural } from '../domain/text';
+import { describePost, listOf, plural } from '../domain/text';
 import { Bookings } from './constraints';
 import { ruleFor, weeklyRule } from './coverage';
 
@@ -109,4 +111,28 @@ export function describeShortage(s: Shortage): string {
       : `, so nobody is left for ${plural(s.need, post)}`;
   const day = s.weekly ? `Every ${WEEKDAY_NAMES[weekdayOf(s.date) - 1]}` : formatDay(s.date);
   return `${day} is short at least ${s.need - s.can.length}: ${hold}${out}${cover}.`;
+}
+
+/** The arithmetic of a proven shortage, and what it leaves. */
+export function shortageLine(short: Shortage): string {
+  const left = short.need - short.can.length;
+  return `${describeShortage(short)} However the day is arranged, ${left === 1 ? 'one stays' : `${left} stay`} open without outside cover.`;
+}
+
+export const outsideCommand = (post: Post) =>
+  `Draft an outside-cover request for ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}${post.skill ? ` with ${SKILL_LABEL[post.skill]}` : ''}`;
+
+/** The one way to close a post the roster can't cover: a request for outside cover. */
+export function outsideFix(post: Post): FixView {
+  return {
+    text: `Outside cover for ${describePost(post)}`,
+    cost: 'Drafts a dated request for an agency or a sister community; nothing is sent or booked',
+    label: 'Draft an outside-cover request',
+    message: outsideCommand(post),
+    call: {
+      operation: 'outside_cover',
+      input: { date: post.date, shift: post.shift, role: post.role, skill: post.skill },
+    },
+    kind: 'outside',
+  };
 }
