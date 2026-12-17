@@ -10,9 +10,9 @@ import { HINT, type Interpretation } from './local';
 
 /**
  * The model's whole job: one call that turns a message into one operation from
- * the registry, or a short question back. It never sees the roster or the
- * schedule, and never executes anything; the server answers reads and writes
- * the change, so whatever the model says, the calendar is the truth.
+ * the registry, or a short question back. The prompt carries no roster or
+ * schedule, only the recent chat, and the model never executes anything; the
+ * server answers reads and writes the change, so the calendar is the truth.
  */
 
 export interface Translator {

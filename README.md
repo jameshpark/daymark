@@ -33,9 +33,9 @@ Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it
 
 ## Where the AI sits
 
-- The model translates; the server decides. Each message is one model call that picks one typed operation (`src/server/operations.ts`) or asks a short question back. The server plans it, writes it in one transaction and replies with its own summary of the change.
+- The model translates; the server decides. Each message is one model call (retried once if the provider is busy or unreachable) that picks one typed operation (`src/server/operations.ts`) or asks a short question back. The server plans it, writes it in one transaction and replies with its own summary of the change.
 - With no key, a local interpreter maps messages to the same operations. The badge under "Schedule assistant" says which one is answering.
-- The model gets today's date, the week on screen, the vocabulary and the last 8 messages. It never sees the roster or the schedule; names go to the server as typed. Questions are only offered read operations, and the server answers them from the schedule.
+- The prompt has today's date, the week on screen, the vocabulary and the last 8 chat messages, which include the server's earlier replies. No roster or schedule goes in; names go to the server as typed. Questions are only offered read operations, and the server answers them from the schedule.
 - If the provider fails, the local interpreter answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429"). A slow answer that lands after another tab changed the schedule is refused as stale.
 
 ## Scope

@@ -68,7 +68,7 @@ test("a model's tool call runs the operation, and the reply is the server's summ
   assert.ok(world().absences.some((a) => a.start === '2026-12-19' && a.kind === 'sick'));
 });
 
-test('the model gets the week, vocabulary and recent transcript, but never the roster', async () => {
+test('the prompt has the week, vocabulary and recent chat, but no roster', async () => {
   const { translator, calls } = scripted([call('fill', {})], [text('Which day?')]);
   const { send, world } = await demo(translator);
 
@@ -81,6 +81,7 @@ test('the model gets the week, vocabulary and recent transcript, but never the r
   assert.match(String(system), /Sat = 2026-12-19/);
   assert.match(String(system), /Roles: RN, LPN, CNA, MED_TECH/);
   for (const s of world().staff) assert.doesNotMatch(JSON.stringify(first.prompt), new RegExp(s.name));
+  assert.equal(second.prompt.find((m) => m.role === 'system')?.content, system);
 
   assert.deepEqual(
     second.prompt.filter((m) => m.role !== 'system').map((m) => m.role),
