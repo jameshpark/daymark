@@ -382,7 +382,7 @@ test('configuration picks the provider, and only OpenAI-compatible servers get C
   assert.equal(provider(createTranslator(compatible)), 'openai.chat');
 });
 
-test('a model call that contradicts the words is refused: no fill for "don\'t fill", no leave for a question', async () => {
+test('a model call that contradicts the words is refused: no fill for "don\'t fill", no leave for a question, which gets the typed answer', async () => {
   const { translator } = scripted(
     [call('fill', { start: '2026-12-17' })],
     [call('fill', { start: '2026-12-14', end: '2026-12-20' })],
@@ -395,8 +395,11 @@ test('a model call that contradicts the words is refused: no fill for "don\'t fi
   for (const [message, answer] of [
     ["Don't fill Thursday", "OK, I won't change anything."],
     ['Can you please not fill the open shifts yet?', "OK, I won't change anything."],
-    ['Is Maria out next Saturday?', "That reads like a question, so I haven't changed anything."],
-    ['Maria is out sick on Saturday?', "That reads like a question, so I haven't changed anything."],
+    ['Is Maria out next Saturday?', 'Do you mean Sat Dec 19 or Sat Dec 26?'],
+    [
+      'Maria is out sick on Saturday?',
+      "That reads like a question, so I haven't changed anything. To make the change, send it as a statement.",
+    ],
   ] as const) {
     const sent = await send(message);
     assert.equal(sent.reply, answer, message);
@@ -409,4 +412,20 @@ test('a model call that contradicts the words is refused: no fill for "don\'t fi
     corrected.last?.details.proposal?.diff.absencesAdded.map((a) => [a.staffId, a.start, a.shift]),
     [['kevin-tran', '2026-12-18', 'night']],
   );
+});
+
+test('with a model, a call-out that asks for cover previews it, and "short Sunday, can you help?" answers what is open', async () => {
+  const { translator } = scripted(
+    [call('callout', { staff: 'Rose Baker', start: '2026-12-19', kind: 'sick' })],
+    [call('fill', { start: '2026-12-20' })],
+  );
+  const { send } = await demo(translator);
+  const callout = await send("Rose's sick Saturday, can you find someone?");
+  assert.deepEqual(
+    callout.last?.details.proposal?.diff.removed.map((a) => [a.staffId, a.date]),
+    [['rose-baker', '2026-12-19']],
+  );
+  const short = await send("We're short on Sunday, can you help?");
+  assert.equal(short.last?.details.proposal, undefined);
+  assert.match(short.reply, /^1 open shift Sun Dec 20:\n• Sun Dec 20 day RN: /);
 });

@@ -285,10 +285,10 @@ export const ROWS: Row[] = [
     model: { call: ['find_cover', { date: '2026-12-19', absent: 'Maria' }] },
     expect: { answer: ['Caleb Reed'] },
   },
-  // News or a question: Maria is on Saturday's day shift and not recorded out.
+  // News or a question: Maria is on Saturday's day shift and not recorded out. A model that reads
+  // it as the call-out still gets the question's answer.
   {
     message: 'Maria is out sick on Saturday?',
-    misread: true,
     expect: { question: ['out sick'] },
     model: callout('Maria Garcia', '2026-12-19'),
   },

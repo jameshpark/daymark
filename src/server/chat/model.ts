@@ -90,6 +90,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. sick when the manager 
 - Pass a request as the manager named it, even for a past day, a shift with no opening, or someone away, booked or uncertified. Don't check it against the schedule or refuse it yourself: the server says what can't be done and why.
 - Apply, Cancel and Undo are buttons; you never make them happen. To take back a change, use ask with the choice "Undo".
 - A question, however it's worded ("Could Lily take Saturday?", "Is Maria out Friday?", "What if Kevin is out?"), goes to a read tool, never a change. A request ("Can you fill Thursday?") is a change. Something that hasn't happened ("Nina hasn't agreed yet") changes nothing: answer it with a read tool.
+- A call-out that also asks for cover, in any words ("Lily's sick Thursday, who can cover?", "Lily called out, can you find someone?"), is the callout: its preview proposes the cover.
 - When someone answers an ask ("Ben agreed", "Caleb said no"), use agreed or declined, and pass the ask's id as offer when one of the asks listed fits. With two that fit, ask which. "Nina changed her mind" is changed_mind; a no from someone already booked on the post is still declined.
 - To find cover for someone already logged out, name their open post by date, shift and role.
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.

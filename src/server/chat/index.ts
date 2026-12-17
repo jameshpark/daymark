@@ -20,7 +20,7 @@ import { headChange, listMessages, loadWorld, messageDetails, recentRequests, un
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
 import { reply, runTurn, type Outcome } from '../turn';
-import { allows, read, type Intent, type Interpretation } from './local';
+import { allows, read, type Interpretation } from './local';
 import { createTranslator, describeFailure, translate, type Translator } from './model';
 
 const UNDO =
@@ -101,20 +101,12 @@ function openedByLast(store: Store): Post[] {
 const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>
   reply(interpretation.text, false, choices(interpretation.choices ?? []));
 
-/** A reading run against the schedule: a reply as it is, a call executed. What the grammar read as a question never changes anything. */
-function decide(interpretation: Interpretation, intent: Intent, ctx: Context) {
-  return (world: World): Outcome => {
-    if (interpretation.kind === 'reply') return answer(interpretation);
-    if (intent !== 'command' && !OPERATIONS[interpretation.name].readOnly) {
-      return reply(
-        intent === 'negated'
-          ? "OK, I won't change anything."
-          : "That reads like a question, so I haven't changed anything.",
-        false,
-      );
-    }
-    return execute(interpretation.name, interpretation.input, world, ctx);
-  };
+/** A reading run against the schedule: a reply as it is, a call executed. */
+function decide(interpretation: Interpretation, ctx: Context) {
+  return (world: World): Outcome =>
+    interpretation.kind === 'reply'
+      ? answer(interpretation)
+      : execute(interpretation.name, interpretation.input, world, ctx);
 }
 
 /**
@@ -186,9 +178,9 @@ function preview(
 }
 
 /** What was read, planned against the schedule as the turn commits. Reads answer; a change comes back as a preview. */
-function propose(interpretation: Interpretation, ctx: Context, head: number, intent: Intent = 'command') {
+function propose(interpretation: Interpretation, ctx: Context, head: number) {
   return (world: World): Outcome => {
-    const outcome = decide(interpretation, intent, ctx)(world);
+    const outcome = decide(interpretation, ctx)(world);
     if (outcome.kind !== 'write' || interpretation.kind !== 'call') return outcome;
     return preview(interpretation, outcome, ctx.week, head);
   };
@@ -232,12 +224,11 @@ function nothingToCancel(store: Store): Outcome {
   );
 }
 
-/** The grammar's reading of a message: its answer or question back, or its call planned into a preview. */
+/** The grammar's reading of a message: its answer or question back, or its call planned into a preview. A question or a stop reads only as an answer. */
 function readLocally(message: string, ctx: Context, head: number) {
   return (world: World): Outcome => {
     const reading = read(message, ctx, world.staff);
-    if (!('intent' in reading)) return answer(reading);
-    return propose(reading.local, ctx, head, reading.intent)(world);
+    return propose('intent' in reading ? reading.local : reading, ctx, head)(world);
   };
 }
 
@@ -307,11 +298,13 @@ export async function respond(
       readLocally(meant, ctx, request.head),
     );
   }
-  return runTurn(
-    store,
-    { ...turn, handledBy: 'model' },
-    propose(interpretation, ctx, request.head, allows(meant, ctx, world.staff)),
-  );
+  // A question or a stop never comes to a change: when the model reads one as a change, the grammar answers it.
+  const writes = interpretation.kind === 'call' && !OPERATIONS[interpretation.name].readOnly;
+  const answered =
+    writes && allows(meant, ctx, world.staff) !== 'command'
+      ? readLocally(meant, ctx, request.head)
+      : propose(interpretation, ctx, request.head);
+  return runTurn(store, { ...turn, handledBy: 'model' }, answered);
 }
 
 /**

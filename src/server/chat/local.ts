@@ -99,6 +99,10 @@ const REF =
   '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|(?:the )?(?:shift|post|spot|gap|opening)';
 // "Rose is out Saturday, find cover": the call-out's preview already proposes cover, so naming nobody adds nothing.
 const SEEK = ` (?:(?:and|so|then|please) )*(?:(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to (?:cover|fill in)|in))?|(?:fill|cover) (?:${REF})|(?:auto(?:-| )?|back|re)?fill(?: (?:it|in|that|the rest))?|autofill)(?: for (?:${REF}))?`;
+/** The same ask for cover in a question's words: "Lily's sick Thursday, who can cover?", "…can you find someone?". */
+const SEEKING = new RegExp(
+  ` (?:(?:so|and|then) )?(?:who(?: else)? (?:can|could|will|would)|(?:can|could|would) (?:you|u|someone|somebody|anyone|anybody)(?: please)?|any(?:one|body)(?: who can)?) (?:cover|fill in|take|pick up|work|find|get|help|free|available)(?: [a-z' ]+)?$`,
+);
 const OUT = [
   "(?:(?:has|had|is|was|'s|will be|just) )?(?:called|calls|call) (?:out|in|off)(?: sick)?",
   "(?:is|was|'s|will be|is going to be) (?:out|off|away|sick|unavailable|ill)(?: sick| on (?:pto|vacation|leave)| pto| personal)?",
@@ -1332,6 +1336,8 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
   const asksBack = !polite && (/\?\s*$/.test(message) || /^(?:did|has|have|does|do|is|was) /.test(shape));
   const reached = asksBack ? undefined : matchIn(OUTREACH, polite ?? shape, scope, ctx);
   if (reached) return { intent: 'command', local: reached };
+  const sought = coverSought(shape, scope, ctx);
+  if (sought) return { intent: 'command', local: sought };
   if (HYPOTHETICAL.test(shape)) return asking(shape);
   const correction = looksLikeQuestion ? undefined : matchIn(CORRECTIONS, polite ?? shape, scope, ctx);
   if (correction) return { intent: 'command', local: correction };
@@ -1344,6 +1350,22 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
   if (looksLikeQuestion) return asking(polite ?? shape);
   const command = commandIn(shape, scope, ctx);
   return { intent: 'command', local: command ?? leftover(scope, ctx, staff) };
+}
+
+/**
+ * A call-out that asks for its cover as a question is the call-out, whose preview
+ * proposes the cover, as "Rose is out Saturday, find cover" is. A question or a
+ * stop before the ask keeps it a question: "Is Lily out Thursday, who can cover?".
+ */
+function coverSought(shape: string, scope: Scope, ctx: Context): Interpretation | null {
+  const tail = SEEKING.exec(shape);
+  if (!tail) return null;
+  const head = shape.slice(0, tail.index).replace(/[ ,.]+$/, '');
+  if (QUESTION_START.test(head) || POLITE.test(head) || NEGATION.test(head.replace(IDIOMS, ' '))) return null;
+  const reading = commandIn(`${head} find cover`, scope, ctx);
+  return reading?.kind === 'call' && (reading.name === 'callout' || reading.name === 'replace')
+    ? reading
+    : null;
 }
 
 /** A question's answer, a question back about it, or null when the grammar can't read it. */

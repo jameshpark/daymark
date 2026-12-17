@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { conversation } from './conversation';
 
-// The challenge's own sentences, and the everyday questions around them, read with no key.
+// What a manager types with no model key: staffing rules, call-outs, swaps and the everyday
+// questions around them, read by the app's own grammar.
 
 test('a staffing rule naming its shift once, after the last count, covers every count', async () => {
   const c = await conversation();
@@ -68,4 +69,60 @@ test('who is on shift right now reads the shift on the floor at this hour', asyn
   );
   const late = await conversation(null, new Date(2026, 11, 17, 2));
   assert.match((await late.say("Who's working now?")).text, /^Wed Dec 16 night\nNight: /);
+});
+
+test('a call-out that asks for its cover as a question previews the call-out with its cover', async () => {
+  for (const [setup, message, who, day] of [
+    [null, 'Rose called in sick for Saturday, who can cover?', 'rose-baker', '2026-12-19'],
+    [null, "Rose's sick Saturday, can you find someone?", 'rose-baker', '2026-12-19'],
+    [null, 'Rose is out Saturday. Who could cover her shift?', 'rose-baker', '2026-12-19'],
+    [null, 'Rose is out Saturday, can someone cover?', 'rose-baker', '2026-12-19'],
+    [
+      'Put Lily on Thursday day',
+      'Lily called in sick for Thursday, who can cover?',
+      'lily-chen',
+      '2026-12-17',
+    ],
+    ['Put Lily on Thursday day', "Lily's sick Thursday, can you find someone?", 'lily-chen', '2026-12-17'],
+  ] as const) {
+    const c = await conversation();
+    if (setup) {
+      await c.say(setup);
+      c.apply();
+    }
+    const reply = await c.say(message);
+    assert.ok(c.pending(), `${message}: ${reply.text}`);
+    const diff = reply.details.proposal?.diff;
+    assert.deepEqual(
+      diff?.removed.map((a) => [a.staffId, a.date]),
+      [[who, day]],
+      message,
+    );
+    assert.equal(diff?.added.length, 1, message);
+    assert.deepEqual(
+      diff?.absencesAdded.map((a) => [a.staffId, a.start]),
+      [[who, day]],
+      message,
+    );
+  }
+});
+
+test('a question or a stop before the ask for cover changes nothing', async () => {
+  for (const [message, expected] of [
+    ['Is Rose out Saturday, who can cover?', null],
+    ["Rose isn't out Saturday, who can cover?", null],
+    ["Don't mark Rose out Saturday, who can cover?", "OK, I won't change anything."],
+  ] as const) {
+    const c = await conversation();
+    const reply = await c.say(message);
+    assert.equal(c.pending(), null, `${message}: ${reply.text}`);
+    if (expected) assert.equal(reply.text, expected, message);
+  }
+});
+
+test('"we\'re short on Sunday, can you help?" answers what is open Sunday and who could take it', async () => {
+  const c = await conversation();
+  const reply = await c.say("We're short on Sunday, can you help?");
+  assert.equal(c.pending(), null);
+  assert.match(reply.text, /^1 open shift Sun Dec 20:\n• Sun Dec 20 day RN: /);
 });
