@@ -97,6 +97,8 @@ export interface Context {
   rate: number | null;
   /** Posts the newest applied change left open and still open: what "it" or "her shift" means. */
   opened: readonly Post[];
+  /** The ask the last reply drafted, not yet sent as far as the record goes: what "Nina agreed" answers then. */
+  drafted?: { staff: string; post: Post } | null;
 }
 
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
@@ -507,63 +509,113 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
 
 type Answered = Partial<Wanted>;
 
-/**
- * The asks someone could be answering that fit what the manager named: ones
- * still waiting, and for a yes, a no they might be taking back. An ask for a day
- * that's past, or for a post they already hold, reads as history and never books anything.
- */
-function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context, yes: boolean): Offer[] {
-  const holds = (o: Offer) =>
-    world.assignments.some(
-      (a) => a.staffId === staff.id && a.date === o.post.date && a.shift === o.post.shift,
-    );
-  return world.offers
-    .filter(
-      (o) =>
-        o.staffId === staff.id &&
-        (o.status === 'asked' || (yes && o.status === 'declined')) &&
-        o.post.date >= ctx.today &&
-        !holds(o) &&
-        (!q.date || o.post.date === q.date) &&
-        (!q.shift || o.post.shift === q.shift) &&
-        (!q.role || o.post.role === q.role) &&
-        (q.skill === undefined || o.post.skill === q.skill),
-    )
-    .sort((a, b) => comparePosts(a.post, b.post));
+/** Where someone stands on one post ahead: whether they hold it, and the ask on record for it. */
+interface Standing {
+  post: Post;
+  offer: Offer | null;
+  held: Assignment | null;
 }
 
-function whichAsk(staff: Staff, asks: readonly Offer[], verb: 'agree to' | 'say no to'): Reply {
-  const operation = verb === 'agree to' ? 'agreed' : 'declined';
+type Answer = 'agreed' | 'declined' | 'changed_mind';
+
+/**
+ * The posts an answer could be about that fit what the manager named: every ask
+ * on record ahead, and with a day named, the shifts they hold that day. The one
+ * place a yes, a no or a change of mind is matched to a post, typed, read by a
+ * model or pressed as a button.
+ */
+function standings(world: World, staff: Staff, q: Answered & { offer?: number }, ctx: Context): Standing[] {
+  const held = (p: Post) =>
+    world.assignments.find((a) => a.staffId === staff.id && a.date === p.date && a.shift === p.shift) ?? null;
+  if (q.offer !== undefined) {
+    const offer = world.offers.find((o) => o.id === q.offer && o.staffId === staff.id);
+    if (!offer)
+      throw new Refusal(`That ask to ${firstName(staff)} isn't on record anymore, so nothing changed.`);
+    return [{ post: offer.post, offer, held: held(offer.post) }];
+  }
+  const fits = (p: Post) =>
+    p.date >= ctx.today &&
+    (!q.date || p.date === q.date) &&
+    (!q.shift || p.shift === q.shift) &&
+    (!q.role || p.role === q.role) &&
+    (q.skill === undefined || p.skill === q.skill);
+  const asks = world.offers
+    .filter((o) => o.staffId === staff.id && fits(o.post))
+    .map((o) => ({ post: o.post, offer: o, held: held(o.post) }));
+  const booked = world.assignments
+    .filter((a) => q.date && a.staffId === staff.id && fits(a) && !asks.some((s) => s.held === a))
+    .map((a) => ({ post: postOf(a), offer: null, held: a }));
+  return [...asks, ...booked].sort((a, b) => comparePosts(a.post, b.post));
+}
+
+/** Which of these an answer means: a yes is to an ask they don't hold, a no to one waiting or a shift they hold. */
+function answerable(all: readonly Standing[], answer: Answer): Standing[] {
+  if (answer === 'agreed') return all.filter((s) => s.offer && !s.held && s.offer.status !== 'agreed');
+  if (answer === 'declined') return all.filter((s) => s.held || s.offer?.status === 'asked');
+  return all.filter((s) => s.offer && s.offer.status !== 'asked');
+}
+
+function whichAsk(staff: Staff, found: readonly Standing[], answer: Answer): Reply {
+  const verb = { agreed: 'agree to', declined: 'say no to', changed_mind: 'change their mind about' }[answer];
+  const posts = found.map((s) => describePost(s.post));
+  const asked = found.every((s) => s.offer) ? 'was asked about' : 'has';
   return reply(
-    `No change made. ${firstName(staff)} was asked about ${listOf(asks.map((o) => describePost(o.post)))}. Which did they ${verb}?`,
+    `No change made. ${firstName(staff)} ${asked} ${listOf(posts)}. Which did they ${verb}?`,
     false,
     choices(
-      asks.map((o) => ({
-        label: describePost(o.post),
-        message: answerCommand(staff, o.post, operation),
-        call: { operation, input: { staff: staff.name, offer: o.id } },
+      found.map((s) => ({
+        label: describePost(s.post),
+        message:
+          answer === 'changed_mind'
+            ? `${staff.name} changed their mind about ${formatShift(s.post.date, s.post.shift)} ${ROLE_LABEL[s.post.role]}`
+            : answerCommand(staff, s.post, answer),
+        call: {
+          operation: answer,
+          input: { staff: staff.name, ...(s.offer ? { offer: s.offer.id } : postOf(s.post)) },
+        },
       })),
     ),
   );
 }
 
-/** The ask an answer names: by its id from a button, or the one waiting that fits the words. */
-function answering(
+/**
+ * A yes or a no, settled for the one post it's about: a yes books it, a no to a
+ * post they hold takes them off it as a call-out would, and a no to one they
+ * don't is recorded. Nothing found returns null, for the caller to say so.
+ */
+function settle(
   world: World,
   staff: Staff,
-  input: Answered & { offer?: number },
+  q: Answered & { offer?: number },
   ctx: Context,
-  verb: 'agree to' | 'say no to',
-): Offer | Reply | null {
-  if (input.offer !== undefined) {
-    const offer = world.offers.find((o) => o.id === input.offer && o.staffId === staff.id);
-    if (!offer)
-      throw new Refusal(`That ask to ${firstName(staff)} isn't on record anymore, so nothing changed.`);
-    return offer;
+  answer: Answer,
+): Outcome | null {
+  const all = standings(world, staff, q, ctx);
+  const found = answerable(all, answer);
+  if (found.length > 1) return whichAsk(staff, found, answer);
+  const [one] = found;
+  const yes = answer === 'agreed' || (answer === 'changed_mind' && one?.offer?.status === 'declined');
+  if (one) {
+    editable(ctx, [one.post.date], 'change', one.post.shift);
+    if (yes && one.offer) return agree(world, staff, one.post, one.offer);
+    if (one.held) return lateNo(world, staff, one, one.held);
+    return decline(world, staff, one.offer, one.post);
   }
-  const asks = waitingAsks(world, staff, input, ctx, verb === 'agree to');
-  if (asks.length > 1) return whichAsk(staff, asks, verb);
-  return asks[0] ?? null;
+  // A change of mind with nothing answered yet: the one ask still waiting, if that's all there is, asks which way.
+  const [waiting, ...more] = all.filter((s) => s.offer?.status === 'asked' && !s.held);
+  if (answer !== 'changed_mind' || !waiting || more.length) return null;
+  const first = firstName(staff);
+  return reply(
+    `No change made. ${first} hasn't answered about ${describePost(waiting.post)} yet. Did ${first} say yes or no?`,
+    false,
+    choices(
+      (['agreed', 'declined'] as const).map((a) => ({
+        label: a === 'agreed' ? `${first} agreed` : `${first} said no`,
+        message: answerCommand(staff, waiting.post, a),
+        call: { operation: a, input: { staff: staff.name, ...postOf(waiting.post) } },
+      })),
+    ),
+  );
 }
 
 /** A write that only records what someone said or that they were asked. */
@@ -627,8 +679,7 @@ const withOffer = (outcome: Write, change: OfferChange): Write => ({
  * with it. If that post isn't open anymore or needs something else now, nothing
  * is booked and it says so: a yes never lands on a different post.
  */
-function agree(world: World, staff: Staff, offer: Offer): Outcome {
-  const { post } = offer;
+function agree(world: World, staff: Staff, post: Post, offer: Offer | null): Outcome {
   const open = openPosts(world, [post.date]).some((p) => samePost(p, post));
   const plan = open ? planAgreed(world, staff, postOf(post)) : null;
   const booked = plan?.ok ? plan.edit.add[0] : undefined;
@@ -671,41 +722,21 @@ function decline(world: World, staff: Staff, offer: Offer | null, post: Post): O
 }
 
 /**
- * A no from someone booked onto the post they were asked about, after the
- * booking: it's a call-out from that shift, previewed as one, with the no recorded.
+ * A no from someone already on the post, whether they agreed to it or were
+ * booked by name: it's a call-out from that shift, previewed as one, with the no recorded.
  */
-function lateNo(world: World, staff: Staff, q: Answered, ctx: Context): Outcome | null {
-  const booked = (o: Offer) =>
-    world.assignments.find(
-      (a) =>
-        a.staffId === staff.id &&
-        a.date === o.post.date &&
-        a.shift === o.post.shift &&
-        a.role === o.post.role,
-    );
-  const [offer, ...more] = world.offers.filter(
-    (o) =>
-      o.staffId === staff.id &&
-      o.status === 'asked' &&
-      o.post.date >= ctx.today &&
-      booked(o) &&
-      (!q.date || o.post.date === q.date) &&
-      (!q.shift || o.post.shift === q.shift) &&
-      (!q.role || o.post.role === q.role),
-  );
-  const held = offer && booked(offer);
-  if (!offer || !held || more.length) return null;
-  editable(ctx, [held.date], 'change', held.shift);
-  const no = offerChange(staff, offer.post, offer, 'declined');
+function lateNo(world: World, staff: Staff, s: Standing, held: Assignment): Outcome {
+  const no = s.offer?.status === 'declined' ? null : offerChange(staff, s.post, s.offer, 'declined');
   // Planned with the no recorded, so the cover it finds never reads them as still waiting.
-  const after = afterEdit(world, edit({ offers: [no] }));
+  const after = no ? afterEdit(world, edit({ offers: [no] })) : world;
   const outcome = fromPlan(
     after,
     planCallout(after, staff, held.date, held.date, 'unavailable', null, false, held.shift),
   );
   if (outcome.kind !== 'write') return outcome;
-  const note = `${staff.name} said no to ${describePost(offer.post)} after being booked on it, so this takes them off it.`;
-  return withOffer({ ...outcome, text: `${outcome.text} ${note}`, notes: [note, ...outcome.notes] }, no);
+  const note = `${staff.name} said no to ${describePost(s.post)} after being booked on it, so this takes them off it.`;
+  const noted = { ...outcome, text: `${outcome.text} ${note}`, notes: [note, ...outcome.notes] };
+  return no ? withOffer(noted, no) : noted;
 }
 
 /** Anyone a named booking puts on a day they have an unanswered ask for, so the manager can square it with them. */
@@ -1266,12 +1297,8 @@ export const OPERATIONS = {
     }),
     run: (world, input, ctx) => {
       const staff = person(world, input.staff);
-      const found = answering(world, staff, input, ctx, 'agree to');
-      if (found && 'kind' in found) return found;
-      if (found) {
-        editable(ctx, [found.post.date], 'change', found.post.shift);
-        return agree(world, staff, found);
-      }
+      const settled = settle(world, staff, input, ctx, 'agreed');
+      if (settled) return settled;
       if (!input.date) {
         throw new Refusal(
           `${staff.name} has no ask waiting. Say what they agreed to, like "${firstName(staff)} agreed to work Saturday day".`,
@@ -1314,14 +1341,8 @@ export const OPERATIONS = {
     }),
     run: (world, input, ctx) => {
       const staff = person(world, input.staff);
-      const found = answering(world, staff, input, ctx, 'say no to');
-      if (found && 'kind' in found) return found;
-      if (found) {
-        editable(ctx, [found.post.date]);
-        return decline(world, staff, found, found.post);
-      }
-      const late = lateNo(world, staff, input, ctx);
-      if (late) return late;
+      const settled = settle(world, staff, input, ctx, 'declined');
+      if (settled) return settled;
       if (input.date && input.shift && input.role && input.skill !== undefined) {
         editable(ctx, [input.date]);
         const post = { date: input.date, shift: input.shift, role: input.role, skill: input.skill };
@@ -1340,6 +1361,27 @@ export const OPERATIONS = {
       return reply(
         `${staff.name} has no ask waiting${when}, so nothing is booked and the schedule is unchanged.`,
       );
+    },
+  }),
+
+  changed_mind: operation({
+    description:
+      'Someone changed their mind about a shift they answered: a yes becomes a no (taking them off it, with cover, ' +
+      "when they're booked) and a no becomes a yes. With no answer on record it asks which way.",
+    readOnly: false,
+    input: z.strictObject({
+      staff: name,
+      date: date.optional(),
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+      skill: skillSchema.nullable().optional(),
+      offer: z.int().optional().describe('The id of the answered ask, when one is listed'),
+    }),
+    run: (world, input, ctx) => {
+      const staff = person(world, input.staff);
+      const settled = settle(world, staff, input, ctx, 'changed_mind');
+      if (settled) return settled;
+      throw new Refusal(`${staff.name} has no answer on record to change, so nothing changed.`);
     },
   }),
 

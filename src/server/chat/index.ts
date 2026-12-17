@@ -48,15 +48,18 @@ export function createChat(config: ChatConfig): Chat {
   return { mode: { kind: 'model', label: translator.label }, translator };
 }
 
-function contextFor(week: string, now: Date, opened: readonly Post[] = []): Context {
+function contextFor(week: string, now: Date, store?: Store): Context {
   const today = localIsoDate(now);
+  const last = store && listMessages(store).findLast((m) => m.role === 'assistant');
+  const ask = last?.details.outreach;
   return {
     today,
     week: weekStartOf(week),
     from: weekStartOf(today),
     hour: now.getHours() + now.getMinutes() / 60,
     rate: agencyRate(process.env),
-    opened,
+    opened: store ? openedByLast(store) : [],
+    drafted: ask ? { staff: ask.to, post: ask.post } : null,
   };
 }
 
@@ -247,7 +250,7 @@ export async function respond(
   request: ChatRequest,
   now = new Date(),
 ): Promise<ChatResponse> {
-  const ctx = contextFor(request.week, now, openedByLast(store));
+  const ctx = contextFor(request.week, now, store);
   const message = request.message.trim();
   const turn = { message, head: request.head, handledBy: 'local' as const };
 

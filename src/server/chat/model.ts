@@ -90,7 +90,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. sick when the manager 
 - Pass a request as the manager named it, even for a past day, a shift with no opening, or someone away, booked or uncertified. Don't check it against the schedule or refuse it yourself: the server says what can't be done and why.
 - Apply, Cancel and Undo are buttons; you never make them happen. To take back a change, use ask with the choice "Undo".
 - A question, however it's worded ("Could Lily take Saturday?", "Is Maria out Friday?", "What if Kevin is out?"), goes to a read tool, never a change. A request ("Can you fill Thursday?") is a change. Something that hasn't happened ("Nina hasn't agreed yet") changes nothing: answer it with a read tool.
-- When someone answers an ask ("Ben agreed", "Caleb said no"), use agreed or declined, and pass the ask's id as offer when one of the open asks listed fits. With two that fit, ask which.
+- When someone answers an ask ("Ben agreed", "Caleb said no"), use agreed or declined, and pass the ask's id as offer when one of the asks listed fits. With two that fit, ask which. "Nina changed her mind" is changed_mind; a no from someone already booked on the post is still declined.
 - To find cover for someone already logged out, name their open post by date, shift and role.
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. Plurals and "every" ("Sunday nights", "weekends", "weekend days", "from now on") are standing rules: don't ask which week. "Weekend days" is the day shift on Saturday and Sunday. One standing change can give each weekday its own total ("Saturdays 3 and Sundays 4"): one rule per weekday. A need for particular dates ("Saturday Dec 19 needs 4 CNAs", "this Saturday only") passes those dates as only. A bare weekday in a staffing rule ("Saturday night needs 2 RNs") could mean this Saturday or every Saturday: ask, with both as choices. Different days with different one-off needs are separate changes.
@@ -125,13 +125,13 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     );
   const short = days.filter((d) => d >= ctx.today).flatMap((d) => shortages(world, d).map(describeShortage));
   const asks = world.offers
-    .filter((o) => o.status !== 'agreed' && o.post.date >= ctx.today)
+    .filter((o) => o.post.date >= ctx.today)
     .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
   return [
     `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen, except in a call-out (someone sick or can't come in), where it's the next one from today; if that isn't the one on screen and the one on screen is still ahead, ask which. Days before today are past: a record of what was worked that nothing changes.`,
     `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
     `Away this week: ${away.join('; ') || 'nobody'}`,
-    `Open asks: ${asks.join('; ') || 'none'}`,
+    `Asks on record: ${asks.join('; ') || 'none'}`,
     ctx.opened.length
       ? `The newest change left open: ${ctx.opened.map(describePost).join('; ')}. In a cover question, "it", "her shift" or "that shift" means ${ctx.opened.length > 1 ? 'one of these: ask which' : 'that post'}.`
       : 'The newest change left nothing open.',

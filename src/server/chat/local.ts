@@ -15,6 +15,7 @@ import {
   SHIFT_INFO,
   SKILL_LABEL,
   WEEKDAY_NAMES,
+  postOf,
   type AbsenceKind,
   type IsoDate,
   type Role,
@@ -405,16 +406,22 @@ command(
   },
 );
 
+/** Right after drafting an ask to Nina, "Nina agreed" or "Nina said no" answers that ask's post. */
+const draftedTo = (staff: string | null, ctx: Context) =>
+  ctx.drafted && ctx.drafted.staff === staff ? postOf(ctx.drafted.post) : {};
+
 /**
- * "Ben agreed" books what Ben was asked about, exactly as asked, and "Lily changed
- * her mind" takes back a no the same way. "Nina agreed to
+ * "Ben agreed" books what Ben was asked about, exactly as asked. "Nina agreed to
  * work Sunday day as RN" names the post: the one she was asked about, or an open
  * one she said yes to.
  */
 command(
-  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes|changed (?:his|her|their) mind)(?: to (?:it|that|do it|cover|cover it)|(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?)?(?: after all)?$`,
+  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes)(?: to (?:it|that|do it|cover|cover it)|(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?)?(?: after all)?$`,
   (p) => {
-    if (!p.matched('when')) return call('agreed', { staff: p.name('who') });
+    if (!p.matched('when')) {
+      const staff = p.name('who');
+      return call('agreed', { staff, ...draftedTo(staff, p.ctx) });
+    }
     const [staff, w] = [p.name('who'), when(p, 'when')];
     const [role, ...moreRoles] = p.roles('role', 'role2');
     if (moreRoles.length || w.roles.length || w.shifts.length > 1) return null;
@@ -423,6 +430,22 @@ command(
       `${staff} agreed to work ${day}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
     const date = oneDate(w, `Which day did ${staff} agree to work?`, say);
     return call('agreed', { staff, date, ...given({ shift, role }) });
+  },
+);
+
+/** "Lily changed her mind" turns her last answer around: a no becomes a yes, and a yes a no. */
+command(
+  `^(?<who>${N}) (?:has )?changed (?:his|her|their) mind(?: (?:about|on|for)(?: the)? (?<when>${WHEN})(?: (?<role>${R}))?(?: shift)?)?(?: after all)?$`,
+  (p) => {
+    const staff = p.name('who');
+    if (!p.matched('when')) return call('changed_mind', { staff });
+    const w = when(p, 'when');
+    const [role, ...moreRoles] = [...new Set([...p.roles('role'), ...w.roles])];
+    if (moreRoles.length || w.shifts.length > 1) return null;
+    const [shift] = w.shifts;
+    const say = (day: string) => `${staff} changed their mind about ${day}${shift ? ` ${shift}` : ''}`;
+    const date = oneDate(w, `Which day did ${staff} change their mind about?`, say);
+    return call('changed_mind', { staff, date, ...given({ shift, role }) });
   },
 );
 
@@ -1083,6 +1106,7 @@ function declined(p: Parts, out: boolean): Interpretation | null {
   const date = w.named
     ? oneDate(w, `Which day did ${staff} say no to?`, (d) => `${staff} said no to ${d}`)
     : null;
+  if (!w.named && !role) return call('declined', { staff, ...draftedTo(staff, p.ctx) });
   return call('declined', { staff, ...given({ date, shift, role }) });
 }
 const NO_TAIL = `(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`;

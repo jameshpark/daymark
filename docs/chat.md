@@ -20,7 +20,7 @@ Every message comes back as an answer, a question or a preview. Only **Apply** o
 | Leave and call-outs     | "Maria called out sick Saturday", "Maria is on PTO Saturday", "Maria is out Saturday day", "Maria isn't out Saturday after all"                                                |
 | Take off, swap, replace | "Take Caleb off Friday and find cover", "Swap out Caleb on Friday and fill the gap", "Replace Caleb on Friday", "Swap Ava and Jordan on Friday", "Give Leo's Thursday to Noah" |
 | Book someone            | "Put Nina on Sunday day", "Move Priya to Wednesday day"                                                                                                                        |
-| Ask and record answers  | "Ask Nina to work Sunday day", "check with James about Sunday day", "Nina agreed", "Nina said no"                                                                              |
+| Ask and record answers  | "Ask Nina to work Sunday day", "check with James about Sunday day", "Nina agreed", "Nina said no", "Nina changed her mind"                                                    |
 | Usual days              | "Priya can't work Mondays anymore", "Hannah can work weekends now"                                                                                                             |
 | Questions               | "Who can cover Sunday day?", "Is Maria working Friday?", "When is Maria working this week?", "Who is on shift right now?", "Are 3 CNAs required Saturday day?"                 |
 
