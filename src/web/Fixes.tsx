@@ -11,7 +11,12 @@ export function Fixes({ fixes, onDraft }: { fixes: FixView[]; onDraft?: (text: s
       {fixes.map((f) => {
         // "Ask Nina Shah: usually off Sunday days, 0/24h" reads as who, then what it stretches.
         const split = f.text.indexOf(': ');
-        const [who, what] = split > 0 ? [f.text.slice(0, split), f.text.slice(split + 2)] : [f.text, ''];
+        const [who, stretch] = split > 0 ? [f.text.slice(0, split), f.text.slice(split + 2)] : [f.text, ''];
+        // Hours used against the limit ("0/24h", "40 → 48h") only back up the reason, as "overtime".
+        const what = stretch
+          .split(', ')
+          .filter((p) => !/^\d+(\/| → )\d+h$/.test(p))
+          .join(', ');
         // Only a move changes someone's booked shift, so only its cost is worth reading.
         const body = (
           <div>

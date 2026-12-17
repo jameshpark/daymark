@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react';
+import { ChevronDown, Copy } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
 import { formatDay, formatRange } from '../domain/dates';
@@ -80,6 +80,7 @@ export function ChangeCard({
   outOfDate,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [opened, setOpened] = useState(false);
   const telling = diff ? whoToTell(diff, staff, today) : null;
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
@@ -159,6 +160,9 @@ export function ChangeCard({
       <div>
         {line.text}
         {line.why && !line.quiet && <small>{line.why}</small>}
+        {line.tone === 'open' && line.why && ruledOut(line.why) > 0 && (
+          <span className="count"> · {ruledOut(line.why)} ruled out</span>
+        )}
       </div>
     </div>
   );
@@ -179,9 +183,8 @@ export function ChangeCard({
     </>
   );
 
-  return (
-    <div className={preview ? 'card preview' : 'card'}>
-      {!preview && open}
+  const rest = (
+    <>
       {attention.slice(gaps.length).map(row)}
       {picks.length > 0 && <div className="picks">{shownPicks.map(row)}</div>}
       {picks.length > PICKS_SHOWN && (
@@ -189,7 +192,6 @@ export function ChangeCard({
           {expanded ? 'Show fewer picks' : `Show all ${picks.length} picks`}
         </button>
       )}
-      {preview && open}
       {dates?.includes('not on screen') && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell
@@ -198,8 +200,47 @@ export function ChangeCard({
           blocked={preview ? 'Copy once applied' : outOfDate ? 'Out of date' : null}
         />
       )}
+    </>
+  );
+  const hidden = attention.length > gaps.length || picks.length > 0 || !!telling?.notices.length;
+
+  // A preview shows what Apply would write, then what it leaves open. Once written, only what's
+  // still open shows; what it wrote and who to tell wait behind Details.
+  if (preview) {
+    return (
+      <div className="card preview">
+        {rest}
+        {open}
+      </div>
+    );
+  }
+  return (
+    <div className={gaps.length || ways ? 'card' : 'card quiet'}>
+      {open}
+      {hidden && (
+        <button
+          type="button"
+          className="details-toggle"
+          aria-expanded={opened}
+          onClick={() => setOpened(!opened)}
+        >
+          Details
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      )}
+      {hidden && (
+        <div className="rest" hidden={!opened}>
+          {rest}
+        </div>
+      )}
     </div>
   );
+}
+
+/** "3 not available then, 1 out sick" counts 4; any other wording counts 0. */
+function ruledOut(why: string) {
+  const counts = why.split(', ').map((p) => /^(\d+) /.exec(p)?.[1]);
+  return counts.every(Boolean) ? counts.reduce((n, c) => n + Number(c), 0) : 0;
 }
 
 /**

@@ -537,6 +537,7 @@ try {
     JSON.stringify(told) === JSON.stringify([`Ben H.: off ${formatDay(sat)}`]),
     told.join(' | '),
   );
+  await page.locator('.card').last().getByRole('button', { name: 'Details' }).click();
   await page.locator('.card').last().getByRole('button', { name: 'Copy messages' }).click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   check(

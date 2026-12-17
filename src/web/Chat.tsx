@@ -14,7 +14,6 @@ import {
   pendingProposal,
   type Details,
   type MessageView,
-  type ModeView,
   type ScheduleView,
 } from '../domain/api';
 import { draftOutOfDate, outOfDate } from '../domain/tell';
@@ -33,7 +32,6 @@ const STARTERS = [
 
 interface Props {
   schedule: ScheduleView;
-  mode: ModeView | null;
   messages: MessageView[];
   pending: string | null;
   draft: string;
@@ -53,7 +51,6 @@ interface Props {
 
 export function Chat({
   schedule,
-  mode,
   messages,
   pending,
   draft,
@@ -87,10 +84,6 @@ export function Chat({
 
   return (
     <aside>
-      <div className="assistant-title">
-        <h2 title={mode?.label}>Assistant</h2>
-      </div>
-
       <div className="history" ref={history} aria-live="polite">
         {messages.length === 0 && !pending && (
           <div className="intro">
@@ -170,7 +163,7 @@ export function Chat({
             onClick={() => onSend('Undo')}
           >
             <Undo2 size={14} />
-            <span>Undo: {schedule.undo.summary}</span>
+            <span>Undo {undoLabel(schedule.undo.summary)}</span>
           </button>
         )}
         <div className="compose">
@@ -193,34 +186,22 @@ export function Chat({
             <ArrowUp size={20} />
           </button>
         </div>
-        <div className="hint">
-          {(messages.length > 0 || pending) && (
-            <details
-              className="examples"
-              onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.removeAttribute('open')}
-            >
-              <summary>Examples</summary>
-              <div>
-                {STARTERS.map(({ icon: Icon, text }) => (
-                  <button
-                    key={text}
-                    type="button"
-                    onClick={(e) => {
-                      e.currentTarget.closest('details')?.removeAttribute('open');
-                      onSuggest(text);
-                    }}
-                  >
-                    <Icon size={14} />
-                    {text}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
       </form>
     </aside>
   );
+}
+
+/**
+ * What Undo takes back, cut before its date: "Maria Garcia out sick Sat Dec 19" -> "Maria Garcia
+ * out sick", and any fill -> "fill". One that names a shift by whose it was keeps its date.
+ */
+function undoLabel(summary: string) {
+  if (summary.startsWith('Filled ')) return 'fill';
+  const short =
+    summary.split(/,| (?:on |to work |for )?(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} \d/)[0] ?? '';
+  const label = short && !short.endsWith("'s") ? short : summary;
+  // "Swapped Ava and Jordan" reads as "Undo swapped Ava and Jordan"; a name keeps its capital.
+  return /^[A-Z][a-z]+ed /.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 }
 
 interface ReplyProps {

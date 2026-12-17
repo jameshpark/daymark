@@ -6,7 +6,6 @@ import {
   type ChangeView,
   type ChatResponse,
   type MessageView,
-  type ModeView,
   type ScheduleView,
 } from '../domain/api';
 import type { IsoDate } from '../domain/model';
@@ -20,7 +19,6 @@ import { Week } from './Week';
 export function App() {
   const [schedule, setSchedule] = useState<ScheduleView>();
   const [failed, setFailed] = useState(false);
-  const [mode, setMode] = useState<ModeView | null>(null);
   const [messages, setMessages] = useState<MessageView[]>([]);
   const [pending, setPending] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -53,7 +51,6 @@ export function App() {
     Promise.all([api.schedule(null), api.transcript()]).then(
       ([view, transcript]) => {
         setSchedule(view);
-        setMode(transcript.mode);
         setMessages(transcript.messages);
       },
       () => setFailed(true),
@@ -186,7 +183,6 @@ export function App() {
         />
         <Chat
           schedule={schedule}
-          mode={mode}
           messages={messages}
           pending={pending}
           draft={draft}
