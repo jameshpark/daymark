@@ -6,6 +6,7 @@ import { createServer as createVite } from 'vite';
 import { localIsoDate, weekStartOf } from '../domain/dates';
 import { api } from './api';
 import { createChat } from './chat';
+import { clockFor } from './clock';
 import { chatConfig } from './config';
 import { DEFAULT_DB_PATH, Store } from './db';
 import { seed } from './seed';
@@ -29,7 +30,7 @@ const vite = await createVite({
   appType: 'spa',
   server: { middlewareMode: true, hmr: { server } },
 });
-app.use('/api', api(store, chat));
+app.use('/api', api(store, chat, clockFor(store, process.env)));
 app.use(vite.middlewares);
 
 server.on('error', (error: NodeJS.ErrnoException) => {

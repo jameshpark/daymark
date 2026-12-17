@@ -21,6 +21,7 @@ import {
   type Assignment,
   type AssignmentDraft,
   type CoverageRule,
+  type IsoDate,
   type Staff,
   type World,
 } from '../domain/model';
@@ -97,6 +98,16 @@ export function loadWorld(store: Store): World {
       .all('SELECT * FROM assignment ORDER BY date, id', null, assignmentRow)
       .map(({ staff_id, ...a }) => ({ ...a, staffId: staff_id })),
   };
+}
+
+/** The demo's today, when the database was seeded as a demo. */
+export function storedToday(store: Store): IsoDate | null {
+  const [row] = store.all('SELECT today FROM clock', null, z.object({ today: isoDateSchema }));
+  return row?.today ?? null;
+}
+
+export function saveToday(store: Store, today: IsoDate): void {
+  store.run('INSERT OR REPLACE INTO clock VALUES (1, ?)', [today]);
 }
 
 export function insertStaff(store: Store, staff: Staff): void {

@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync } from 'node:fs';
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import initSqlJs from 'sql.js';
+import { clockFor } from '../src/server/clock';
 import { Store } from '../src/server/db';
 import { insertAssignment, insertStaff, loadWorld, saveRule } from '../src/server/repo';
+import { seed } from '../src/server/seed';
 import { MON, person } from './fixtures';
 
 async function withTeam(path: string | null = null) {
@@ -98,4 +101,19 @@ test('rows survive a reopen, and a failed disk write rolls memory back to the sa
     world.assignments.map((a) => a.staffId),
     ['ana'],
   );
+});
+
+test('a seeded demo keeps its Wednesday as today unless the real clock is asked for', async () => {
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  assert.deepEqual(clockFor(store, {})(), new Date(2026, 11, 16, 9));
+  const before = Date.now();
+  assert.ok(clockFor(store, { DAYMARK_CLOCK: 'real' })().getTime() >= before);
+});
+
+test('a database file from an older schema is refused with how to start over', async () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'daymark-')), 'db.sqlite');
+  const SQL = await initSqlJs();
+  writeFileSync(path, new SQL.Database().export());
+  await assert.rejects(Store.open(path), /older version of Daymark\. npm run reset/);
 });

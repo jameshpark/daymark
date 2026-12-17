@@ -19,8 +19,8 @@ import * as repo from './repo';
 /**
  * Willow House, a fictional assisted living and memory care community, seeded
  * around the current week: last week as it was worked, this week posted with
- * three open shifts, next week an empty draft. The open shifts are a fixture:
- * a test holds the story the README tour tells.
+ * three open shifts, next week an empty draft. Today is that week's Wednesday,
+ * whatever day it is seeded on.
  */
 export const COMMUNITY = { name: 'Willow House', tagline: 'assisted living and memory care' };
 
@@ -159,6 +159,9 @@ function postedWeek(monday: IsoDate): AssignmentDraft[] {
   );
 }
 
+/** The demo's today in the week starting `monday`. */
+export const demoToday = (monday: IsoDate): IsoDate => addDays(monday, 2);
+
 /** Seeds an empty database around the week starting `monday`. */
 export function seed(store: Store, monday: IsoDate): void {
   const lastWeek = addDays(monday, -7);
@@ -168,6 +171,7 @@ export function seed(store: Store, monday: IsoDate): void {
     { staffId: 'lily-chen', start: addDays(monday, 7), end: addDays(monday, 9), kind: 'pto' },
   ];
   store.transaction(() => {
+    repo.saveToday(store, demoToday(monday));
     for (const m of TEAM) repo.insertStaff(store, toStaff(m));
     for (const r of RULES) repo.saveRule(store, r);
     for (const a of absences) repo.insertAbsence(store, a);

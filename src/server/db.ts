@@ -94,7 +94,16 @@ CREATE TABLE message (
   handled_by TEXT CHECK (handled_by IN ('local', 'model', 'fallback')),
   details    TEXT NOT NULL
 );
+
+-- The demo's today, written when the demo is seeded, so the story reads the same on any day.
+CREATE TABLE clock (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  today TEXT NOT NULL
+);
 `;
+
+/** Bumped with every schema change. A file from an older version is refused, not half read. */
+const VERSION = 2;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 
@@ -119,7 +128,11 @@ export class Store {
     const SQL = await (sqlJs ??= initSqlJs());
     const image = path ? readIfExists(path) : null;
     const store = new Store(new SQL.Database(image ?? undefined), SQL, path);
-    if (!image) store.db.exec(SCHEMA);
+    if (!image) store.db.exec(`${SCHEMA}PRAGMA user_version = ${VERSION};`);
+    else if (store.version() !== VERSION) {
+      store.close();
+      throw new Error(`${path} was made by an older version of Daymark. npm run reset starts it over.`);
+    }
     return { store, created: !image };
   }
 
@@ -160,6 +173,10 @@ export class Store {
     return result;
   }
 
+  private version(): number {
+    return Number(this.db.exec('PRAGMA user_version')[0]?.values[0]?.[0] ?? 0);
+  }
+
   close(): void {
     this.db.close();
   }
@@ -178,7 +195,7 @@ export class Store {
     const image = readIfExists(path);
     this.db.close();
     this.db = new this.SQL.Database(image ?? undefined);
-    if (!image) this.db.exec(SCHEMA);
+    if (!image) this.db.exec(`${SCHEMA}PRAGMA user_version = ${VERSION};`);
     this.db.exec('PRAGMA foreign_keys = ON');
   }
 }
