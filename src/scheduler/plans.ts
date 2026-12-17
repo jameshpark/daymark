@@ -93,9 +93,7 @@ export const edit = (parts: Partial<Edit>): Edit => ({
 const done = (
   parts: Partial<Edit>,
   summary: string,
-  gaps: Gap[] = [],
-  notes: string[] = [],
-  does = summary,
+  { gaps = [], notes = [], does = summary }: { gaps?: Gap[]; notes?: string[]; does?: string } = {},
 ): Plan => ({ ok: true, edit: edit(parts), summary, does, gaps, notes });
 
 function bookingOn(world: World, staff: Staff, date: IsoDate): Assignment | undefined {
@@ -277,20 +275,15 @@ export function planCallout(
       bookings.book(assignment);
       added.push(assignment);
     }
-    const covered = `${summary}; ${firstName(cover)} covers`;
-    return done(
-      { absences: [absence], remove: held, add: added },
-      covered,
-      [],
-      [],
-      `${does}; ${firstName(cover)} covers`,
-    );
+    return done({ absences: [absence], remove: held, add: added }, `${summary}; ${firstName(cover)} covers`, {
+      does: `${does}; ${firstName(cover)} covers`,
+    });
   }
   const { added, gaps } = fill(after, posts);
   const notes = held.length
     ? []
     : [`${firstName(staff)} isn't scheduled ${when}; this keeps them from being booked then.`];
-  return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes, does);
+  return done({ absences: [absence], remove: held, add: added }, summary, { gaps, notes, does });
 }
 
 /**
@@ -328,8 +321,9 @@ export function planEndLeave(
   return done(
     { absencesRemoved: logged, absences: kept },
     `${staff.name} is no longer out ${listOf(freed)}`,
-    [],
-    notes,
+    {
+      notes,
+    },
   );
 }
 
@@ -372,9 +366,7 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
       ],
     },
     `Swapped ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
-    [],
-    [],
-    `Swaps ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
+    { does: `Swaps ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}` },
   );
 }
 
@@ -418,13 +410,10 @@ export function planReplace(
   const [freed] = opened(world, [current]);
   const when = formatShift(date, current.shift);
   if (!freed && !replacement) {
-    return done(
-      { remove: [current] },
-      `Took ${firstName(staff)} off ${when}`,
-      [],
-      [overNote(current)],
-      `Takes ${firstName(staff)} off ${when}`,
-    );
+    return done({ remove: [current] }, `Took ${firstName(staff)} off ${when}`, {
+      notes: [overNote(current)],
+      does: `Takes ${firstName(staff)} off ${when}`,
+    });
   }
 
   if (replacement) {
@@ -438,9 +427,7 @@ export function planReplace(
         add: [{ ...post, staffId: replacement.id, reason: `Took over from ${firstName(staff)} by request` }],
       },
       `${firstName(replacement)} took ${firstName(staff)}'s ${when}`,
-      [],
-      [],
-      `${firstName(replacement)} takes ${firstName(staff)}'s ${when}`,
+      { does: `${firstName(replacement)} takes ${firstName(staff)}'s ${when}` },
     );
   }
   const post = freed ?? spare(current);
@@ -453,9 +440,7 @@ export function planReplace(
   return done(
     { remove: [current], add: [{ ...post, staffId: taker.id, reason }] },
     `${firstName(taker)} took ${firstName(staff)}'s ${when}`,
-    [],
-    [],
-    `${firstName(taker)} takes ${firstName(staff)}'s ${when}`,
+    { does: `${firstName(taker)} takes ${firstName(staff)}'s ${when}` },
   );
 }
 
@@ -536,12 +521,9 @@ export function planAssign(
       return refuse(
         `${firstName(staff)} isn't working ${formatDay(date)}, so nobody needs to cover for them.`,
       );
-    return done(
-      { add: [placed] },
-      `${firstName(staff)} on ${describePost(post)}`,
-      [],
-      saidNo(world, staff, post),
-    );
+    return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`, {
+      notes: saidNo(world, staff, post),
+    });
   }
 
   const [opening] = opened(world, [current]);
@@ -549,9 +531,10 @@ export function planAssign(
     return done(
       { remove: [current], add: [placed] },
       `Moved ${firstName(staff)} to ${formatShift(date, shift)}`,
-      [],
-      [overNote(current)],
-      `Moves ${firstName(staff)} to ${formatShift(date, shift)}`,
+      {
+        notes: [overNote(current)],
+        does: `Moves ${firstName(staff)} to ${formatShift(date, shift)}`,
+      },
     );
   }
   const bookings = new Bookings(without(world, [current]));
@@ -575,9 +558,9 @@ export function planAssign(
   return done(
     { remove: [current], add: [placed, { ...freed, staffId: taker.id, reason }] },
     `Moved ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
-    [],
-    [],
-    `Moves ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
+    {
+      does: `Moves ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
+    },
   );
 }
 
@@ -668,9 +651,7 @@ export function planFill(world: World, dates: readonly IsoDate[], only: Only): P
     added.length
       ? `Filled ${added.length} of ${open}, ${when}`
       : `Can't fill ${posts.length === 1 ? 'the' : 'any of the'} ${open}, ${when}, so nothing changed`,
-    gaps,
-    [],
-    `Fills ${plural(added.length, what)}`,
+    { gaps, does: `Fills ${plural(added.length, what)}` },
   );
 }
 
@@ -897,13 +878,11 @@ export function planCoverage(
       : `${capitalized(of)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
   };
   const first = weekImpact(world, planned, touches, weekStartOf(start), start);
-  return done(
-    { rules, overrides, add: added },
-    say('filled'),
+  return done({ rules, overrides, add: added }, say('filled'), {
     gaps,
     notes,
-    changes.length ? `${say('fills')} · ${formatWeek(weekStartOf(start))}: ${first}` : say('fills'),
-  );
+    does: changes.length ? `${say('fills')} · ${formatWeek(weekStartOf(start))}: ${first}` : say('fills'),
+  });
 }
 
 /**
@@ -1007,7 +986,7 @@ export function planAvailability(
       `${first} stays booked ${listOf(kept.map((a) => formatShift(a.date, a.shift)))}: usual days decide new bookings, not ones already made.${one ? ` Say "Take ${staff.name} off ${formatDay(one.date)}" to release one.` : ''}`,
     );
   }
-  return done({ availability: [{ staffId: staff.id, before, after }] }, summary, [], notes);
+  return done({ availability: [{ staffId: staff.id, before, after }] }, summary, { notes });
 }
 
 /** "Saturday and Sunday day and evening shifts", "Monday day and Tuesday night shifts" */
