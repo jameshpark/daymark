@@ -52,7 +52,7 @@ export type Term =
   | { kind: 'n'; staff: Staff[] };
 
 /** One piece of the message: a term or a plain word, with where it sits in the message. */
-export type Item = ({ kind: 'w'; word: string } | Term) & { start: number; end: number };
+export type Item = ({ kind: 'w'; word: string } | Term) & Span;
 
 export interface Scope {
   /** The message as sent, trimmed, without closing punctuation. */
@@ -136,20 +136,17 @@ const exact = (dates: IsoDate[]): Extract<Term, { kind: 'd' }> => ({
 });
 const every = (weekdays: Weekday[]): Term => ({ kind: 'd', how: 'every', dates: [], weekdays });
 
-interface Token {
-  word: string;
+/** Where a piece sits in the message. */
+interface Span {
   start: number;
   end: number;
 }
+type Token = Span & { word: string };
 
 /** Anything one matcher found at a position: terms and plain words in order, and how many tokens it used. */
 type Found = (Term | { kind: 'w'; word: string })[];
 
 type Matcher = [RegExp, (m: RegExpExecArray, ctx: Context, span: () => Span) => Found];
-interface Span {
-  start: number;
-  end: number;
-}
 
 /** A question whose choices are the message with this span replaced. */
 interface Alternatives {
@@ -380,14 +377,9 @@ function lex(text: string, ctx: Context, staff: readonly Staff[]): Item[] {
         if (!found) continue;
         const span = at(n);
         if (found.length > 1) {
-          throw new Ambiguous({
-            text: `Which ${key.replace(/\b\w/g, (c) => c.toUpperCase())}: ${listOf(
-              found.map((s) => s.name),
-              'or',
-            )}?`,
-            span,
-            options: found.map((s) => s.name),
-          });
+          const options = found.map((s) => s.name);
+          const text = `Which ${key.replace(/\b\w/g, (c) => c.toUpperCase())}: ${listOf(options, 'or')}?`;
+          throw new Ambiguous({ text, span, options });
         }
         items.push({ kind: 'n', staff: found, ...span });
         used = n;

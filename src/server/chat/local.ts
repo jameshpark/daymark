@@ -47,6 +47,15 @@ const READ_HINT =
   'I can answer who\'s working, who can cover and what\'s open, like "Who\'s working Friday evening?" or "Can Lily cover for Maria Saturday?"';
 
 const call = (name: OperationName, input: unknown): Interpretation => ({ kind: 'call', name, input });
+type Reply = Extract<Interpretation, { kind: 'reply' }>;
+const answer = (text: string, choices?: Choice[]): Reply => ({
+  kind: 'reply',
+  text,
+  ...(choices && { choices }),
+});
+/** The optional parts a message named: an operation's input leaves out the ones it didn't. */
+const given = (parts: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(parts).filter(([, value]) => Boolean(value)));
 
 // Grammar pieces, over the shape: terms as "@d3", words as typed.
 
@@ -225,10 +234,9 @@ command(
     p.take('role');
     p.take('rest');
     if (!p.matched('hire') && !p.matched('new') && !p.matched('named')) return null;
-    return {
-      kind: 'reply',
-      text: 'I can\'t add people to the team; the roster is fixed in this demo. I can change who works when, and anyone\'s usual days, like "Hannah can work weekends now".',
-    };
+    return answer(
+      'I can\'t add people to the team; the roster is fixed in this demo. I can change who works when, and anyone\'s usual days, like "Hannah can work weekends now".',
+    );
   },
 );
 
@@ -243,7 +251,6 @@ function absenceKind(scope: Scope): AbsenceKind {
   if (/(?:^| )(?:called|calls|call) (?:out|in|off)(?: |$)/.test(scope.shape)) return 'unavailable';
   return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'unavailable';
 }
-const ABSENT = ABSENCE_SENTENCE;
 
 function callout(p: Parts): Interpretation | null {
   const [staff, w, cover, forWho] = [p.name('who'), when(p, 'when'), p.name('cover'), p.name('for')];
@@ -254,7 +261,7 @@ function callout(p: Parts): Interpretation | null {
     p.scope.shape,
   );
   const covers = cover ? `, ${cover} covers` : '';
-  const say = (days: string) => `${staff} ${ABSENT[kind]} ${days}${covers}`;
+  const say = (days: string) => `${staff} ${ABSENCE_SENTENCE[kind]} ${days}${covers}`;
   if (w.roles.length) return null;
   // One named shift scopes the leave to it, so the person stays bookable for the rest of the day.
   const [shift, ...moreShifts] = w.shifts;
@@ -266,14 +273,7 @@ function callout(p: Parts): Interpretation | null {
       options.map((o) => ({ label: o, message: say(o) })),
     );
   }
-  return call('callout', {
-    staff,
-    ...oneRun(w.dates, say),
-    ...(shift ? { shift } : {}),
-    kind,
-    ...(cover ? { cover } : {}),
-    ...(requested ? { requested } : {}),
-  });
+  return call('callout', { staff, ...oneRun(w.dates, say), kind, ...given({ shift, cover, requested }) });
 }
 command(
   `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? (?<when>${WHEN}))?(?:${COVER})?$`,
@@ -305,7 +305,7 @@ function replace(p: Parts): Interpretation | null {
     `Which day is that for ${staff}?`,
     (d) => `Take ${staff} off ${d}${shift ? ` ${shift}` : ''}${to ? ` and have ${to} cover` : ''}`,
   );
-  return call('replace', { staff, date, ...(shift ? { shift } : {}), ...(to ? { replacement: to } : {}) });
+  return call('replace', { staff, date, ...given({ shift, replacement: to }) });
 }
 const TAKER = ` ${ASKS}(?<to>${N})(?: (?:to|can|will|should))?(?: (?:${DOING}|on it|instead|in))?${FOR_THEM}`;
 command(`^give (?<who>${N}) 's (?:shift )?(?<when>${WHEN}) to (?<to>${N})$`, replace);
@@ -344,14 +344,7 @@ command(
         SHIFTS.map((s) => ({ label: s, message: put(formatDay(date), s) })),
       );
     }
-    return call('assign', {
-      staff,
-      date,
-      shift,
-      ...(role ? { role } : {}),
-      ...(backfill ? { backfill } : {}),
-      ...(backfillShift ? { backfillShift } : {}),
-    });
+    return call('assign', { staff, date, shift, ...given({ role, backfill, backfillShift }) });
   },
 );
 
@@ -371,7 +364,7 @@ command(
     const say = (day: string) =>
       `${staff} agreed to work ${day}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
     const date = oneDate(w, `Which day did ${staff} agree to work?`, say);
-    return call('agreed', { staff, date, ...(shift ? { shift } : {}), ...(role ? { role } : {}) });
+    return call('agreed', { staff, date, ...given({ shift, role }) });
   },
 );
 
@@ -748,7 +741,7 @@ const QUESTIONS: [RegExp, Answer][] = [
   ],
   [
     /(?:^| )(?:open|gaps?|unfilled|uncovered|holes?|short|shortages?|vacant|vacancies|understaffed|openings?)(?: |$)/,
-    (_g, scope) => (scope.people ? { kind: 'reply', text: READ_HINT } : listOpen(scope)),
+    (_g, scope) => (scope.people ? answer(READ_HINT) : listOpen(scope)),
   ],
 ];
 
@@ -769,14 +762,10 @@ function findCover(scope: Scope, g: Groups): Interpretation {
   const [role] = scope.roles ?? [];
   const skill = scope.items.find((i) => i.kind === 'k');
   const absent = g.absent ?? g.whose ?? g.object;
-  const nameOf = (piece: string) => nameIn(scope, piece);
+  const nameOf = (piece: string | undefined) => piece && nameIn(scope, piece);
   return call('find_cover', {
     date,
-    ...(shift ? { shift } : {}),
-    ...(role ? { role } : {}),
-    ...(absent ? { absent: nameOf(absent) } : {}),
-    ...(g.candidate ? { candidate: nameOf(g.candidate) } : {}),
-    ...(skill ? { skill: skill.skill } : {}),
+    ...given({ shift, role, absent: nameOf(absent), candidate: nameOf(g.candidate), skill: skill?.skill }),
   });
 }
 
@@ -788,11 +777,7 @@ function nameIn(scope: Scope, piece: string): string {
 
 function listOpen(scope: Scope): Interpretation {
   const skill = scope.items.find((i) => i.kind === 'k');
-  const only = {
-    ...(scope.shifts ? { shifts: scope.shifts } : {}),
-    ...(scope.roles ? { roles: scope.roles } : {}),
-    ...(skill ? { skill: skill.skill } : {}),
-  };
+  const only = given({ shifts: scope.shifts, roles: scope.roles, skill: skill?.skill });
   if (!scope.datesNamed) return call('list_open', only);
   return call('list_open', { ...exactDates(scope.dates, (days) => `What is open ${days}?`), ...only });
 }
@@ -801,7 +786,7 @@ function attempt(build: () => Interpretation | null): Interpretation | null {
   try {
     return build();
   } catch (error) {
-    if (error instanceof Ask) return { kind: 'reply', text: error.message, choices: error.choices };
+    if (error instanceof Ask) return answer(error.message, error.choices);
     throw error;
   }
 }
@@ -818,7 +803,7 @@ function endLeave(p: Parts): Interpretation | null {
   if (!w.named) throw new Ask(`Which day isn't ${staff} out after all?`);
   const run = oneRun(w.dates, (days) => `${staff} isn't out ${days} after all`);
   const kind = namedKind(p.scope);
-  return call('end_leave', { staff, ...run, ...(kind ? { kind } : {}) });
+  return call('end_leave', { staff, ...run, ...given({ kind }) });
 }
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [
@@ -853,13 +838,7 @@ function askStaff(p: Parts): Interpretation | null {
       ? `cover for ${absent} ${d}`
       : `work ${d}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
   const date = oneDate(w, `Which day should I ask ${to} about?`, (d) => `Ask ${to} to ${what(d)}`);
-  return call('ask_staff', {
-    staff: to,
-    date,
-    ...(shift ? { shift } : {}),
-    ...(role ? { role } : {}),
-    ...(absent ? { absent } : {}),
-  });
+  return call('ask_staff', { staff: to, date, ...given({ shift, role, absent }) });
 }
 const REACH =
   '(?:ask|check with|text|message|ping|reach out to|see if|see whether|find out if|find out whether|check if|check whether)';
@@ -883,7 +862,7 @@ OUTREACH.push([
     const [shift, ...moreShifts] = w.shifts;
     if (moreRoles.length || moreShifts.length) return null;
     const date = oneDate(w, `Which day did you ask ${to} about?`, (d) => `I asked ${to} about ${d}`);
-    return call('asked', { staff: to, date, ...(shift ? { shift } : {}), ...(role ? { role } : {}) });
+    return call('asked', { staff: to, date, ...given({ shift, role }) });
   },
 ]);
 // "Sam is out Friday, ask Lily to cover": Sam's shift isn't open to ask about until Sam is logged out.
@@ -899,7 +878,7 @@ OUTREACH.push([
       [
         {
           label: `Log ${who} out`,
-          message: `${who} ${ABSENT[absenceKind(p.scope)]} ${formatDates(w.dates)}`,
+          message: `${who} ${ABSENCE_SENTENCE[absenceKind(p.scope)]} ${formatDates(w.dates)}`,
         },
       ],
     );
@@ -921,12 +900,7 @@ function declined(p: Parts, out: boolean): Interpretation | null {
   const date = w.named
     ? oneDate(w, `Which day did ${staff} say no to?`, (d) => `${staff} said no to ${d}`)
     : null;
-  return call('declined', {
-    staff,
-    ...(date ? { date } : {}),
-    ...(shift ? { shift } : {}),
-    ...(role ? { role } : {}),
-  });
+  return call('declined', { staff, ...given({ date, shift, role }) });
 }
 const NO_TAIL = `(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`;
 
@@ -1046,16 +1020,12 @@ const IDIOMS = new RegExp(
 const NEGATION = /(?:^| )(?:not|never|don't|dont|nevermind|stop|cancel|hold|forget|no need|[a-z]+n't)(?: |$)/;
 
 /** Reads a message once: whether it may write, and what the local grammar makes of it. */
-export function read(
-  message: string,
-  ctx: Context,
-  staff: readonly Staff[],
-): Reading | Extract<Interpretation, { kind: 'reply' }> {
+export function read(message: string, ctx: Context, staff: readonly Staff[]): Reading | Reply {
   let scope: Scope;
   try {
     scope = readScope(message, ctx, staff);
   } catch (error) {
-    if (error instanceof Ask) return { kind: 'reply', text: error.message, choices: error.choices };
+    if (error instanceof Ask) return answer(error.message, error.choices);
     throw error;
   }
   const shape = scope.shape;
@@ -1067,7 +1037,7 @@ export function read(
 
   const asking = (q: string): Reading => {
     const local = question(q, scope, ctx);
-    return { intent: 'question', local: local ?? { kind: 'reply', text: READ_HINT }, read: !!local };
+    return { intent: 'question', local: local ?? answer(READ_HINT), read: !!local };
   };
   // "Did Caleb say no?" and "Nina said no?" ask about an answer; they never record one.
   const asksBack = !polite && (/\?\s*$/.test(message) || /^(?:did|has|have|does|do|is|was) /.test(shape));
@@ -1078,7 +1048,7 @@ export function read(
   if (correction) return { intent: 'command', local: correction, read: true };
   if (NEGATION.test(shape.replace(IDIOMS, ' '))) {
     if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) return asking(shape);
-    return { intent: 'negated', local: { kind: 'reply', text: "OK, I won't change anything." }, read: true };
+    return { intent: 'negated', local: answer("OK, I won't change anything."), read: true };
   }
   const politeCommand = polite ? commandIn(polite, scope, ctx) : null;
   if (politeCommand) return { intent: 'command', local: politeCommand, read: true };
@@ -1099,11 +1069,10 @@ function question(shape: string, scope: Scope, ctx: Context): Interpretation | n
     ? null
     : (matchIn(OUTREACH, shape, scope, ctx) ?? commandIn(shape, scope, ctx));
   if (statement?.kind === 'call') {
-    return {
-      kind: 'reply',
-      text: "That reads like a question, so I haven't changed anything. To make the change, send it as a statement.",
-      choices: [{ label: 'Draft it', message: scope.text }],
-    };
+    return answer(
+      "That reads like a question, so I haven't changed anything. To make the change, send it as a statement.",
+      [{ label: 'Draft it', message: scope.text }],
+    );
   }
   return null;
 }
@@ -1113,28 +1082,24 @@ function leftover(scope: Scope): Interpretation {
   const words = wordsIn(scope);
   const pronoun = ['her', 'him', 'them', 'she', 'he', 'they'].find((p) => words.has(p));
   if (pronoun) {
-    return {
-      kind: 'reply',
-      text: `Say who you mean by name. I read each message on its own, so I don't know who "${pronoun}" is.`,
-    };
+    return answer(
+      `Say who you mean by name. I read each message on its own, so I don't know who "${pronoun}" is.`,
+    );
   }
   if (/^(@d\d+ ?)+$/.test(scope.shape)) {
     const when = formatDates(scope.dates);
-    return {
-      kind: 'reply',
-      text: `I read each message on its own, so say what should happen on ${when}, like "Maria is out ${when}" or "Fill ${when}".`,
-    };
+    return answer(
+      `I read each message on its own, so say what should happen on ${when}, like "Maria is out ${when}" or "Fill ${when}".`,
+    );
   }
-  if (scope.roles && RELATIVE.test(scope.shape)) {
-    return { kind: 'reply', text: 'Give the total per shift, like "Friday nights need 2 RNs".' };
-  }
+  if (scope.roles && RELATIVE.test(scope.shape))
+    return answer('Give the total per shift, like "Friday nights need 2 RNs".');
   if (scope.items.some((i) => i.kind !== 'w')) {
-    return {
-      kind: 'reply',
-      text: `I couldn't read all of that as one change, so I haven't changed anything. Send one change at a time, like "Fill Saturday night", "Put Kevin on Thursday evening" or "Weekends need 3 CNAs on day shift".`,
-    };
+    return answer(
+      `I couldn't read all of that as one change, so I haven't changed anything. Send one change at a time, like "Fill Saturday night", "Put Kevin on Thursday evening" or "Weekends need 3 CNAs on day shift".`,
+    );
   }
-  return { kind: 'reply', text: HINT };
+  return answer(HINT);
 }
 
 /** The local interpreter on its own: a reading turned into one operation call or a reply. */
