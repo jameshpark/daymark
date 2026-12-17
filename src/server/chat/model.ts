@@ -65,7 +65,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" ar
 - Questions about the schedule go to a read tool. Never answer them yourself.
 - Coverage rules repeat every week from this week on. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
 - Use ask when the message could honestly mean two things (like "next Saturday"), is missing a day or person, leaves part of a range out, or asks for more than one change. Give complete messages as choices.
-- Earlier messages are there only to resolve words like "her" or "that day". Act on the newest message alone.`;
+- Earlier messages, when listed, were already handled. Use them only to resolve words like "her" or "that day", and act on the new message alone.`;
 }
 
 /** One provider call. Questions are only offered the read-only operations. Throws on any provider failure. */
@@ -82,10 +82,9 @@ export async function translate(
   const { toolCalls } = await generateText({
     model: translator.model,
     system: systemPrompt(turn.ctx),
-    messages: [
-      ...turn.history.map((text) => ({ role: 'user' as const, content: text })),
-      { role: 'user', content: turn.message },
-    ],
+    prompt: turn.history.length
+      ? `Earlier messages, already handled:\n${turn.history.map((text) => `- ${text}`).join('\n')}\n\nNew message:\n${turn.message}`
+      : turn.message,
     tools,
     providerOptions: {
       anthropic: { disableParallelToolUse: true },

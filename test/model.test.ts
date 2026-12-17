@@ -87,13 +87,20 @@ test("the prompt has the week and vocabulary, and later turns carry only the man
   assert.match(String(system), /Roles: RN, LPN, CNA, MED_TECH/);
   assert.equal(third.prompt.find((m) => m.role === 'system')?.content, system);
   // Replies name people and posts, so they never go back to the model; the roster never does either.
+  // Earlier messages arrive as one labeled turn: providers merge adjacent user turns into one request.
   for (const s of world().staff) assert.doesNotMatch(JSON.stringify(third.prompt), new RegExp(s.name));
   assert.deepEqual(
     third.prompt.filter((m) => m.role !== 'system').map((m) => [m.role, JSON.stringify(m.content)]),
     [
-      ['user', JSON.stringify([{ type: 'text', text: 'Fill all open shifts' }])],
-      ['user', JSON.stringify([{ type: 'text', text: "Who's working Saturday?" }])],
-      ['user', JSON.stringify([{ type: 'text', text: 'Put her on nights' }])],
+      [
+        'user',
+        JSON.stringify([
+          {
+            type: 'text',
+            text: "Earlier messages, already handled:\n- Fill all open shifts\n- Who's working Saturday?\n\nNew message:\nPut her on nights",
+          },
+        ]),
+      ],
     ],
   );
 });
