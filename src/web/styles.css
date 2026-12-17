@@ -1042,6 +1042,7 @@ h2 {
   transform: translateY(-1px);
 }
 form {
+  position: relative;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--line);
   background: var(--rail);
@@ -1108,12 +1109,59 @@ textarea::placeholder {
 .compose button:disabled {
   background: #b7c7be;
 }
-form small {
-  display: block;
+.hint {
   margin-top: 8px;
   font-size: 11px;
   text-align: center;
   color: var(--muted);
+}
+.examples {
+  display: inline;
+}
+.examples summary {
+  display: inline;
+  font-weight: 600;
+  color: var(--soft);
+  list-style: none;
+}
+.examples summary::before {
+  content: ' · ';
+  font-weight: 400;
+  color: var(--muted);
+}
+.examples summary:hover {
+  color: var(--pine);
+}
+/* Opens over the bottom of the chat, so the composer doesn't move. */
+.examples > div {
+  position: absolute;
+  right: 16px;
+  bottom: calc(100% - 4px);
+  left: 16px;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: var(--shadow);
+  animation: rise 0.2s var(--ease);
+}
+.examples button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+}
+.examples button:hover {
+  background: var(--pine-wash);
+}
+.examples button svg {
+  color: var(--pine);
 }
 
 /* Drawers */

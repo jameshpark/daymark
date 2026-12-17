@@ -190,7 +190,32 @@ export function Chat({
             <ArrowUp size={20} />
           </button>
         </div>
-        <small>One change per message · Enter to send</small>
+        <div className="hint">
+          One change per message · Enter to send
+          {messages.length > 0 && (
+            <details
+              className="examples"
+              onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.removeAttribute('open')}
+            >
+              <summary>Examples</summary>
+              <div>
+                {STARTERS.map(({ icon: Icon, text }) => (
+                  <button
+                    key={text}
+                    type="button"
+                    onClick={(e) => {
+                      e.currentTarget.closest('details')?.removeAttribute('open');
+                      onSuggest(text);
+                    }}
+                  >
+                    <Icon size={14} />
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
       </form>
     </aside>
   );
