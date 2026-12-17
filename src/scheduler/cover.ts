@@ -1,0 +1,57 @@
+import type { FixView } from '../domain/api';
+import type { Assignment, Post, World } from '../domain/model';
+import { Bookings } from './constraints';
+import { postLeftBy } from './plans';
+import { rank, type Ranking } from './rank';
+import { fixesFor, noRepair } from './repair';
+
+/**
+ * Who could take a post: an open one, or the one someone holds as it would be if
+ * they left. Keyed by the assignment, so the post is the one that actually opens
+ * under the current allocation (Leo leaving a memory-care tile opens a plain CNA
+ * post when Priya on the same shift holds memory care too). The inspector, the
+ * no-backup mark, the cover answers and the handoff all read this.
+ */
+export interface Takeover {
+  post: Post;
+  holder: Assignment | null;
+  /** False when the holder was over the rule: leaving opens nothing, so nobody has to take it. */
+  needed: boolean;
+  /** The schedule with the post open: the holder off it and out of the running. */
+  world: World;
+  /** Everyone who holds the role and isn't already on this shift in it, eligible first. */
+  ranking: Ranking;
+}
+
+export function whoCanTake(world: World, of: Assignment | Post): Takeover {
+  const holder = 'id' in of && 'staffId' in of ? of : null;
+  const { post, needed } = holder ? postLeftBy(world, holder) : { post: of, needed: true };
+  const open: World = holder
+    ? {
+        ...world,
+        staff: world.staff.filter((s) => s.id !== holder.staffId),
+        assignments: world.assignments.filter((a) => a.id !== holder.id),
+      }
+    : world;
+  const onIt = new Set(
+    open.assignments
+      .filter((a) => a.date === post.date && a.shift === post.shift && a.role === post.role)
+      .map((a) => a.staffId),
+  );
+  const ranking = rank(
+    new Bookings(open),
+    open.staff.filter((s) => !onIt.has(s.id)),
+    post,
+  );
+  return { post, holder, needed, world: open, ranking };
+}
+
+/** Nobody can simply take it: a call-out here needs someone to agree to something. */
+export const noDirectCover = (t: Takeover) => t.needed && t.ranking.eligible.length === 0;
+
+/** The same ways to close it a gap reply gives: who to ask, then the one same-day move. */
+export function waysToClose(t: Takeover): { fixes: FixView[]; noFix: string | null } {
+  if (!noDirectCover(t)) return { fixes: [], noFix: null };
+  const fixes = fixesFor(t.world, t.post);
+  return { fixes, noFix: fixes.length ? null : noRepair(t.world, t.post) };
+}

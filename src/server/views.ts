@@ -1,10 +1,10 @@
 import type { CellView, InspectView, ScheduleView } from '../domain/api';
 import { addDays, weekDates, weekStartOf } from '../domain/dates';
-import { SHIFT_HOURS, samePost, type IsoDate, type Post, type World } from '../domain/model';
-import { Bookings, describeBlocker } from '../scheduler/constraints';
-import { coverageOn, openPosts, type Coverage } from '../scheduler/coverage';
-import { describeCandidate, rank, whoToAsk } from '../scheduler/rank';
-import { fixesFor, noRepair } from '../scheduler/repair';
+import { SHIFT_HOURS, type Assignment, type IsoDate, type Post, type World } from '../domain/model';
+import { describeBlocker } from '../scheduler/constraints';
+import { noDirectCover, waysToClose, whoCanTake } from '../scheduler/cover';
+import { coverageOn, type Coverage } from '../scheduler/coverage';
+import { describeCandidate } from '../scheduler/rank';
 import type { Store } from './db';
 import { earliestDate } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
@@ -63,52 +63,26 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   };
 }
 
-/** Everyone not already on the post's shift and role, who could take it over or be asked to. */
-function others(world: World, post: Post) {
-  const holders = new Set(
-    world.assignments
-      .filter((a) => a.date === post.date && a.shift === post.shift && a.role === post.role)
-      .map((a) => a.staffId),
-  );
-  return world.staff.filter((s) => !holders.has(s.id));
-}
-
 /**
  * The people on a shift still to come whose post nobody else could take without
- * bending a rule, askable ones included: if they call out, someone has to agree
- * to something. Someone booked over the rule needs no backup.
+ * asking: if they call out, someone has to agree to something. It is the same
+ * question the inspector and "who can cover" answer, about the same post.
  */
 function withoutBackup(world: World, c: Coverage, today: IsoDate): number[] {
   if (c.date < today) return [];
-  const bookings = new Bookings(world);
-  return c.assigned
-    .filter((a) => c.skilled.includes(a.id) || c.over === 0)
-    .filter((a) => {
-      const post = {
-        date: c.date,
-        shift: c.shift,
-        role: c.role,
-        skill: c.skilled.includes(a.id) ? c.rule.skill : null,
-      };
-      return rank(bookings, others(world, post), post).eligible.length === 0;
-    })
-    .map((a) => a.id);
+  return c.assigned.filter((a) => noDirectCover(whoCanTake(world, a))).map((a) => a.id);
 }
 
-/** Who else could take a post right now, best first, and the rule that stops everyone else in the role. */
-export function inspectView(world: World, post: Post): InspectView {
-  const bookings = new Bookings(world);
-  const candidates = others(world, post);
-  const { eligible, blocked } = rank(bookings, candidates, post);
-  const open = openPosts(world, [post.date]).some((p) => samePost(p, post));
-  const stuck = eligible.length === 0;
-  const fixes = open && stuck ? fixesFor(world, post) : [];
+/** Who else could take a post right now, best first, why everyone else in the role can't, and the ways to close it when nobody can. */
+export function inspectView(world: World, of: Assignment | Post): InspectView {
+  const t = whoCanTake(world, of);
+  const { eligible, blocked } = t.ranking;
   return {
-    post,
+    post: t.post,
+    holder: t.holder?.id ?? null,
+    needed: t.needed,
     options: eligible.map((c) => ({ name: c.staff.name, note: describeCandidate(c) })),
-    blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, post, b.blocker) })),
-    fixes,
-    noFix: open && stuck && !fixes.length ? noRepair(world, post) : null,
-    askable: !open && stuck ? whoToAsk(bookings, candidates, post).length : 0,
+    blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, t.post, b.blocker) })),
+    ...waysToClose(t),
   };
 }

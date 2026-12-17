@@ -193,20 +193,23 @@ export interface ScheduleView {
   undo: { id: number; summary: string } | null;
 }
 
-export const inspectQuerySchema = z.object({
-  ...postShape,
-  skill: skillSchema.nullable().default(null),
-});
+/** A booked post by its assignment, or an open one by what it is. */
+export const inspectQuerySchema = z.union([
+  z.object({ assignment: z.coerce.number().int() }),
+  z.object({ ...postShape, skill: skillSchema.nullable().default(null) }),
+]);
 
 export interface InspectView {
+  /** The post that opens if its holder leaves, which can differ from the tile's certification. */
   post: Post;
+  holder: number | null;
+  /** False when the holder is over the rule, so nobody has to take it. */
+  needed: boolean;
   /** Everyone who could take the post now, best first. */
   options: { name: string; note: string }[];
   blocked: { name: string; why: string }[];
-  /** For an open post nobody can take: who could be asked and the one same-day move, fewest people first. */
+  /** When nobody can simply take it: who could be asked and the one same-day move, fewest people first. */
   fixes: FixView[];
-  /** For an open post with no fix at all: what was searched. */
+  /** When nobody can take it and nothing would close it: what was searched. */
   noFix: string | null;
-  /** For a booked post nobody else can simply take: how many could if they agreed to a stretch. */
-  askable: number;
 }

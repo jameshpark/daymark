@@ -23,7 +23,6 @@ import {
   skillSchema,
   type Assignment,
   type IsoDate,
-  type Post,
   type Role,
   type Shift,
   type Staff,
@@ -47,6 +46,7 @@ import {
   planSwap,
   type Plan,
 } from '../scheduler/plans';
+import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
@@ -130,7 +130,8 @@ function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
   return Array.from({ length: days }, (_, i) => addDays(start, i));
 }
 
-const reply = (text: string, ok = true): Outcome => ({ kind: 'reply', ok, text });
+type Reply = Extract<Outcome, { kind: 'reply' }>;
+const reply = (text: string, ok = true): Reply => ({ kind: 'reply', ok, text });
 
 /**
  * A plan becomes a write whose reply is the server's own summary, or a refusal.
@@ -168,21 +169,34 @@ function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
 
-/** "Caleb Reed (16/40h) and Ben Hall (0/16h, PRN) could." or why nobody can. */
-function whoCould(world: World, post: Post): string {
-  const ranking = rank(new Bookings(world), world.staff, post);
-  const top = ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
-  return top.length ? `${listOf(top)} could.` : `Nobody can: ${explainGap(world.staff, post, ranking)}.`;
+/**
+ * Who could take a post, from the same search the inspector and the no-backup
+ * mark use: the top three, or "no direct cover" with the ways to close it a gap
+ * reply would give.
+ */
+function whoCould(t: Takeover, lead = `For ${describePost(t.post)}:`): Reply {
+  const top = t.ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
+  if (top.length) return reply(`${lead} ${listOf(top)} could.`);
+  const { fixes, noFix } = waysToClose(t);
+  const why = explainGap(t.world.staff, t.post, t.ranking);
+  const text = `${lead} no direct cover (${why}).`;
+  if (!fixes.length) return reply(`${text} ${noFix ?? ''}`.trim());
+  return {
+    kind: 'reply',
+    ok: true,
+    text: `${text} Ways to close it, fewest people first:`,
+    details: { gaps: [{ ...t.post, count: 1, reason: why }], fixes },
+  };
 }
 
 /**
  * "Can Lily cover for Maria Saturday?" asks the handoff question the "Give
- * Maria's Saturday to Lily" plan asks, against the same post.
+ * Maria's Saturday to Lily" plan asks, against the post Maria's leaving opens.
  */
 function coverFor(
   world: World,
   absent: Staff,
-  q: { date: IsoDate; shift?: Shift | undefined },
+  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
   candidate: Staff | null,
 ): Outcome {
   const held = world.assignments.find((a) => a.staffId === absent.id && a.date === q.date);
@@ -190,14 +204,21 @@ function coverFor(
   if (q.shift && held.shift !== q.shift) {
     throw new Refusal(`${absent.name} works ${formatShift(q.date, held.shift)}, not ${q.shift}.`);
   }
-  const others = {
-    ...world,
-    staff: world.staff.filter((s) => s !== absent),
-    assignments: world.assignments.filter((a) => a !== held),
-  };
-  const { post, blocker } = handoff(world, held, candidate ?? absent);
-  if (!candidate) return reply(`For ${describePost(post)}: ${whoCould(others, post)}`);
-  if (blocker) return reply(`No: ${describeBlocker(candidate, post, blocker)}. ${whoCould(others, post)}`);
+  if (q.role && held.role !== q.role) {
+    throw new Refusal(
+      `${absent.name} works ${formatShift(q.date, held.shift)} as ${ROLE_LABEL[held.role]}, not ${ROLE_LABEL[q.role]}.`,
+    );
+  }
+  const t = whoCanTake(world, held);
+  if (!candidate) return whoCould(t);
+  const { post, blocker } = handoff(world, held, candidate);
+  if (blocker) {
+    const others = whoCould(t, 'Instead:');
+    return {
+      ...others,
+      text: `No: ${describeBlocker(candidate, post, blocker)}. ${others.kind === 'reply' ? others.text : ''}`,
+    };
+  }
   const command = `Give ${absent.name}'s ${formatDay(q.date)} to ${candidate.name}`;
   return {
     kind: 'reply',
@@ -225,7 +246,7 @@ function coverOpen(
   if (!candidate) {
     const [post] = open;
     if (!post) throw new Refusal(`Nothing is open ${when}.`);
-    return reply(`For ${describePost(post)}: ${whoCould(world, post)}`);
+    return whoCould(whoCanTake(world, post));
   }
   let refused: string | null = null;
   for (const shift of SHIFTS.filter((s) => open.some((p) => p.shift === s))) {
@@ -255,7 +276,10 @@ function coverOpen(
     };
   }
   const [post] = open;
-  if (post) return reply(`No: ${refused ?? 'that post is taken.'} ${whoCould(world, post)}`);
+  if (post) {
+    const others = whoCould(whoCanTake(world, post), 'Instead:');
+    return { ...others, text: `No: ${refused ?? 'that post is taken.'} ${others.text}` };
+  }
   const held = world.assignments.filter((a) => a.date === q.date && fits(a) && a.staffId !== candidate.id);
   if (!held.length)
     throw new Refusal(`Nothing is scheduled ${when}${q.role ? ` for ${ROLE_LABEL[q.role]}` : ''}.`);

@@ -45,9 +45,13 @@ export function api(store: Store, chat: Chat, now = () => new Date()): express.R
   });
 
   router.get('/inspect', (req, res) => {
-    const post = inspectQuerySchema.safeParse(req.query);
-    if (!post.success) return badRequest(res, post.error);
-    res.json(inspectView(loadWorld(store), post.data));
+    const query = inspectQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const world = loadWorld(store);
+    const q = query.data;
+    const of = 'assignment' in q ? world.assignments.find((a) => a.id === q.assignment) : q;
+    if (!of) return res.status(404).json({ error: 'That shift is no longer on the schedule.' });
+    res.json(inspectView(world, of));
   });
 
   router.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {

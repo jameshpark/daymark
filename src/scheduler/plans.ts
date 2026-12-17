@@ -77,7 +77,8 @@ export function afterEdit(world: World, edit: Edit): World {
 }
 
 function without(world: World, removed: readonly Assignment[]): World {
-  return { ...world, assignments: world.assignments.filter((a) => !removed.includes(a)) };
+  const ids = new Set(removed.map((a) => a.id));
+  return { ...world, assignments: world.assignments.filter((a) => !ids.has(a.id)) };
 }
 
 /** Someone's post when their leaving opens nothing: they were over the rule, so it needs no certification. */
@@ -198,12 +199,21 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
 }
 
 /**
+ * The post someone's leaving opens, or theirs as it is when they were over the
+ * rule and leaving opens nothing (`needed` false).
+ */
+export function postLeftBy(world: World, held: Assignment): { post: Post; needed: boolean } {
+  const [post] = opened(world, [held]);
+  return post ? { post, needed: true } : { post: spare(held), needed: false };
+}
+
+/**
  * Whether `to` could take over `from`'s shift: the post that would be (the one
  * `from` leaving opens, or theirs as it is when it was over the rule) and the
  * first rule that stops them. The handoff plan and the cover question both use it.
  */
 export function handoff(world: World, from: Assignment, to: Staff): { post: Post; blocker: Blocker | null } {
-  const post = opened(world, [from])[0] ?? spare(from);
+  const { post } = postLeftBy(world, from);
   if (to.id === from.staffId) return { post, blocker: { kind: 'same_day', shift: from.shift } };
   return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post) };
 }

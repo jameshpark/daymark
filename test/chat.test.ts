@@ -113,7 +113,10 @@ test('questions, negations and refusals change nothing', async () => {
   const { send, store, world } = await demo();
   const before = world();
   const replies: [string, RegExp][] = [
-    ['Can Lily cover for Maria Saturday?', /^No: Lily isn't certified for memory care\. Caleb Reed \(/],
+    [
+      'Can Lily cover for Maria Saturday?',
+      /^No: Lily isn't certified for memory care\. Instead: Caleb Reed \(/,
+    ],
     [
       "Who's working Friday evening?",
       /^Fri Dec 18 evening\nEvening: Priya Rao \(CNA · memory care\), Dani Lewis \(CNA\), 1 LPN open\.$/,

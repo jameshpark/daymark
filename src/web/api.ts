@@ -36,6 +36,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
     }),
-  inspect: ({ date, shift, role, skill }: Post) =>
-    call<InspectView>(`/api/inspect?${new URLSearchParams({ date, shift, role, ...(skill && { skill }) })}`),
+  /** A booked post by its assignment id, so the answer is about the post that would open. */
+  inspect: (of: { assignment: number } | Post) =>
+    call<InspectView>(
+      `/api/inspect?${new URLSearchParams(
+        'assignment' in of
+          ? { assignment: String(of.assignment) }
+          : { date: of.date, shift: of.shift, role: of.role, ...(of.skill && { skill: of.skill }) },
+      )}`,
+    ),
 };

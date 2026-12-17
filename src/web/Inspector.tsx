@@ -33,14 +33,14 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
   useEffect(() => {
     if (schedule.closed) return;
     let current = true;
-    api.inspect(post).then(
+    api.inspect(holder ? { assignment: holder.id } : post).then(
       (v) => current && setView(v),
       () => current && setView('failed'),
     );
     return () => {
       current = false;
     };
-  }, [post, schedule.closed]);
+  }, [post, holder, schedule.closed]);
 
   return (
     <Drawer
@@ -63,13 +63,23 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
         <p className="note">Couldn’t check the team. Close and try again.</p>
       ) : !view ? (
         <p className="note">Checking the team…</p>
+      ) : !view.needed && person ? (
+        <p className="note">
+          {firstName(person)} is over the rule here, so nobody needs to cover if they leave.
+        </p>
       ) : (
         <>
+          {person && view.post.skill !== post.skill && (
+            <p className="note">
+              If {firstName(person)} leaves, this opens a {postLabel(view.post)} post: someone else on the
+              shift holds the certification.
+            </p>
+          )}
           <h3>{holder ? 'Could cover instead' : 'Could cover'}</h3>
           {view.options.length === 0 ? (
             <p className="note">
-              {holder && view.askable > 0
-                ? 'Nobody else could take this without asking.'
+              {view.fixes.length > 0
+                ? `No direct cover: nobody ${holder ? 'else ' : ''}could take this without asking.`
                 : `Nobody ${holder ? 'else ' : ''}can take it without breaking a rule.`}
             </p>
           ) : (

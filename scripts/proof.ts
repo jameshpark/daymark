@@ -242,7 +242,7 @@ try {
   const note = await page.locator('.drawer .note').first().innerText();
   check(
     'the inspector says nobody else could take it without asking',
-    note === 'Nobody else could take this without asking.',
+    note === 'No direct cover: nobody else could take this without asking.',
     note,
   );
   await shot('03b-no-backup');
