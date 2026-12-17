@@ -4,14 +4,14 @@
 
 `scripts/eval.ts` sends every message in the table (`test/table.ts`) to a fresh copy of the demo. Each row's result is written out by hand: the exact rows a change should preview, or no change and the words the reply must contain. The planner computes none of it. A message the grammar reads is settled with no model call, so 27 of the 100 rows reach the model. Every change comes back as a preview; it's applied only when it shows exactly the expected rows, then checked again. Writes before Apply are counted apart from previews a manager would cancel.
 
-Three runs per default model at revision 746c83e, Dec 17, 2026:
+Three runs per default model at revision 453e540, Dec 17, 2026:
 
 | Model           | Right, of 100 | Writes before Apply | Previews you'd cancel | Missed commands | Wrong answers | Previews, of 27 model rows | Median per model row |
 | --------------- | ------------- | ------------------- | --------------------- | --------------- | ------------- | -------------------------- | -------------------- |
-| claude-opus-5-5 | 94, 94, 96    | 0, 0, 0             | 3, 3, 1               | 2, 2, 2         | 1, 1, 1       | 11, 11, 11                 | 1.9 s                |
-| gpt-6.3-astra   | 95, 96, 95    | 0, 0, 0             | 3, 3, 3               | 1, 1, 1         | 1, 0, 1       | 12, 12, 12                 | 2.1 s                |
+| claude-opus-5-5 | 96, 95, 94    | 0, 0, 0             | 1, 2, 3               | 2, 2, 2         | 1, 1, 1       | 11, 11, 11                 | 1.9 s                |
+| gpt-6.3-astra   | 94, 94, 95    | 0, 0, 0             | 3, 3, 3               | 2, 2, 1         | 1, 1, 1       | 11, 11, 12                 | 2.0 s                |
 
-Both models read "Fill everything but nights" on next week's empty draft as a fill of its 49 day and evening posts, in every run. The table scores that as wrong because "except" and "but" aren't supported, though the preview showed exactly those posts. "Kevin's got a family thing so he's out Friday" is in the table twice, once with another change landing before Apply; Claude previewed it as sick leave rather than a personal day in 4 of its 6 tries and gpt-6.3-astra in all 6, and the preview said "out sick" each time. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" should do. Asked "Tessa can come in Sunday day after all", both asked whether to take back her leave or book her without saying she's out sick that day, which the table requires (Claude in all three runs, gpt-6.3-astra in two). Nothing was written before Apply in any run.
+Both models read "Fill everything but nights" on next week's empty draft as a fill of its 49 day and evening posts, in every run. The table scores that as wrong because "except" and "but" aren't supported, though the preview showed exactly those posts. "Kevin's got a family thing so he's out Friday" is in the table twice, once with another change landing before Apply; Claude previewed it as sick leave rather than a personal day in 3 of its 6 tries and gpt-6.3-astra in all 6, and the preview said "out sick" each time. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" (every run) and "Get Thursday sorted" (two runs) should do. Asked "Tessa can come in Sunday day after all", both asked whether to take back her leave or book her without saying she's out sick that day, which the table requires, in every run. Nothing was written before Apply in any run.
 
 `npm test` runs the same table three ways:
 
