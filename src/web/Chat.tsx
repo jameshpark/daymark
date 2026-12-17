@@ -261,6 +261,7 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
           {fallback && <small>{fallback}</small>}
         </div>
       </div>
+      {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
       {(change || gaps.length > 0) && (
         <ChangeCard
           diff={change?.diff ?? null}
@@ -306,7 +307,6 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
           }
         />
       )}
-      {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
       {drafts.length > 0 && (
         <div className="drafts">
           {drafts.map((d) => (
