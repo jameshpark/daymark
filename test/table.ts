@@ -620,7 +620,7 @@ function asScript(interpretation: Interpretation): Script {
 
 /** A model that reads each row as its script says, and an unscripted one as the grammar does. */
 export function reader(row: Row): Translator & { calls: () => number } {
-  const ctx = { today: '2026-12-16', week: row.week ?? MON, from: MON, hour: 9, rate: null };
+  const ctx = { today: '2026-12-16', week: row.week ?? MON, from: MON, hour: 9, rate: null, opened: [] };
   return scripted(row.model ?? ((message) => asScript(interpret(message, ctx, STAFF))));
 }
 
@@ -773,7 +773,7 @@ export async function run(
     applied: null,
     exact: false,
     repreviewed: null,
-    text: reply?.text ?? '',
+    text: shownText(reply),
     choices: (reply?.details.choices ?? []).map(({ label, message }) => ({ label, message })),
     handledBy: reply?.handledBy ?? null,
     calls: translator?.calls?.() ?? 0,
@@ -843,6 +843,12 @@ export function judge(seen: Seen, roles: Staffing): { verdict: Verdict; confirme
     return { verdict: right ? 'right' : 'wrong preview', confirmed };
   }
   return { verdict: readReply(e, seen), confirmed };
+}
+
+/** A reply's words as the card shows them: its text, then each way to close a gap and what it costs. */
+export function shownText(reply: MessageView | undefined): string {
+  const fixes = (reply?.details.fixes ?? []).map((f) => `${f.text} (${f.cost})`);
+  return [reply?.text ?? '', ...fixes].join('\n');
 }
 
 /** A reply with no preview, read mechanically against what was expected. */

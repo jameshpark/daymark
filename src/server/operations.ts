@@ -18,6 +18,7 @@ import {
   SHIFT_HOURS,
   SHIFT_INFO,
   SHIFTS,
+  WEEKDAY_NAMES,
   absenceKindSchema,
   firstName,
   isoDateSchema,
@@ -90,6 +91,8 @@ export interface Context {
   hour: number;
   /** An hour of outside cover, when one is configured: the only source of a cost estimate. */
   rate: number | null;
+  /** Posts the newest applied change left open and still open: what "it" or "her shift" means. */
+  opened: readonly Post[];
 }
 
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
@@ -819,10 +822,26 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
       },
     );
   }
+  // Posts in a role they don't hold say nothing about them once there are posts in one they do.
+  const theirs = tries.filter((t) => candidate.roles.includes(t.from.role));
   const reasons = [
-    ...new Set(tries.map((t) => (t.blocker ? describeBlocker(candidate, t.post, t.blocker) : ''))),
+    ...new Set(
+      (theirs.length ? theirs : tries).map((t) =>
+        t.blocker ? describeBlocker(candidate, t.post, t.blocker) : '',
+      ),
+    ),
   ];
-  return reply(`No: ${when} is full, and ${listOf(reasons, 'and')}.`);
+  return reply(`No: ${when} is full, and ${listOf(sameDayOnce(reasons), 'and')}.`);
+}
+
+/** "Ben doesn't usually work Saturday days" and "… Saturday nights" read as one reason. */
+function sameDayOnce(reasons: readonly string[]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const reason of reasons) {
+    const [, head = reason, shift] = /^(.* doesn't usually work \w+) (\w+)$/.exec(reason) ?? [];
+    groups.set(head, [...(groups.get(head) ?? []), ...(shift ? [shift] : [])]);
+  }
+  return [...groups].map(([head, shifts]) => (shifts.length ? `${head} ${listOf(shifts, 'or')}` : head));
 }
 
 /** One day's people by shift, what's still open and who is out. */
@@ -1258,6 +1277,54 @@ export const OPERATIONS = {
           .map((d) => working(world, d, input.shift, d < ctx.today))
           .join('\n\n'),
       ),
+  }),
+
+  staffing_need: operation({
+    description:
+      'Answer what a date needs, by shift and role: the total, how many with a certification, whether that comes ' +
+      'from the weekly rule or a one-off for that date, and who is booked against it. For "Are 3 CNAs required ' +
+      'Saturday day?" pass the count asked about.',
+    readOnly: true,
+    input: z.strictObject({
+      date,
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+      count: z.number().int().min(0).optional(),
+    }),
+    run: (world, input) => {
+      const cells = coverageOn(world, input.date).filter(
+        (c) =>
+          (!input.shift || c.shift === input.shift) &&
+          (!input.role || c.role === input.role) &&
+          (c.rule.total > 0 || c.assigned.length > 0 || !!input.role),
+      );
+      const when = input.shift ? formatShift(input.date, input.shift) : formatDay(input.date);
+      if (!cells.length) return reply(`${when} needs nobody.`);
+      const line = (c: (typeof cells)[number]) => {
+        const certified =
+          c.rule.skill && c.rule.skilled ? `, ${c.rule.skilled} with ${SKILL_LABEL[c.rule.skill]}` : '';
+        const oneOff = world.overrides.some(
+          (o) => o.date === input.date && o.shift === c.shift && o.role === c.role,
+        );
+        const from = oneOff
+          ? `a one-off for ${formatDay(input.date)}`
+          : `every ${WEEKDAY_NAMES[weekdayOf(input.date) - 1]}'s rule`;
+        const booked = listOf(c.assigned.map((a) => nameOf(world, a.staffId)));
+        return `${plural(c.rule.total, ROLE_LABEL[c.role])}${certified} (${from}). Booked: ${booked || 'nobody'}.`;
+      };
+      const [only, ...more] = cells;
+      if (only && !more.length) {
+        const verdict =
+          input.count === undefined
+            ? ''
+            : only.rule.total === input.count
+              ? 'Yes: '
+              : `No, not ${input.count}: `;
+        return reply(`${verdict}${when} needs ${line(only)}`);
+      }
+      const label = (c: (typeof cells)[number]) => (input.shift ? '' : `${SHIFT_INFO[c.shift].label}: `);
+      return reply(`${when} needs:\n${cells.map((c) => `• ${label(c)}${line(c)}`).join('\n')}`);
+    },
   }),
 
   set_availability: operation({

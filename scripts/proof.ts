@@ -58,7 +58,7 @@ async function standIn(request: { messages: ChatMessage[] }) {
   const { staff } = await week(monday);
   const reading = interpret(
     said,
-    { today, week: monday, from: weekStartOf(today), hour: 9, rate: null },
+    { today, week: monday, from: weekStartOf(today), hour: 9, rate: null, opened: [] },
     staff,
   );
   if (reading.kind === 'call') return { name: reading.name, arguments: JSON.stringify(reading.input) };

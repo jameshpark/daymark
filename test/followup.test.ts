@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MockLanguageModelV3 } from 'ai/test';
+import type { Translator } from '../src/server/chat/model';
+import { conversation } from './conversation';
+
+// What a manager says next, read against what just happened: "her shift" is the post the newest
+// change opened, a message the reader can't place offers what it could have meant, and a
+// question about the rules answers from the rules.
+
+const labels = (reply: { details: { fixes?: { label: string }[] } }) =>
+  (reply.details.fixes ?? []).map((f) => f.label);
+
+test('"who could I get for her shift" after a call-out answers for the post it opened', async () => {
+  const c = await conversation();
+  assert.match((await c.say('Maria is on PTO Saturday')).text, /^Maria Garcia on PTO Sat Dec 19 /);
+  c.apply();
+  const named = await c.say('Who can cover Saturday day CNA?');
+  assert.match(named.text, /^For Sat Dec 19 day CNA · memory care: /);
+  for (const message of [
+    'ok so who could I get for her shift',
+    'who can cover it',
+    'Who else could take that shift?',
+  ]) {
+    const reply = await c.say(message);
+    assert.equal(reply.text, named.text, message);
+    assert.deepEqual(labels(reply), ['Ask Ben', 'Ask Caleb'], message);
+  }
+});
+
+test('when the change opened several posts, "her shift" asks which, and each choice answers for its post', async () => {
+  const c = await conversation();
+  await c.say('Maria is on PTO Thursday through Sunday');
+  c.apply();
+  const which = await c.say('who can cover her shift?');
+  assert.equal(
+    which.text,
+    'Which one: Thu Dec 17 day CNA · memory care or Sat Dec 19 day CNA · memory care?',
+  );
+  assert.equal(c.pending(), null);
+  const thursday = await c.press(which, 'Thu Dec 17 day CNA · memory care');
+  assert.match(thursday.text, /^For Thu Dec 17 day CNA · memory care: /);
+});
+
+test('once the change is undone nothing it opened is left, so "it" asks for the shift', async () => {
+  const c = await conversation();
+  await c.say('Maria is on PTO Saturday');
+  c.apply();
+  assert.equal((await c.say('Undo')).text, 'Undid: Maria Garcia on PTO Sat Dec 19.');
+  assert.equal(
+    (await c.say('who can cover it')).text,
+    'Which shift do you mean? Name it, like "Who can cover Saturday day CNA?"',
+  );
+});
+
+test('the model is told which post the newest change left open', async () => {
+  const systems: string[] = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async ({ prompt }) => {
+      systems.push(prompt.flatMap((m) => (m.role === 'system' ? [m.content] : [])).join('\n'));
+      return {
+        content: [{ type: 'text', text: 'Ben or Caleb could, if they agree.' }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  const translator: Translator = { label: 'Claude · test', vendor: 'Anthropic', model };
+  const c = await conversation();
+  await c.say('Maria is on PTO Saturday');
+  c.apply();
+  const asked = await conversation(translator, undefined, c.store);
+  await asked.say('who could I get for her shift');
+  assert.match(
+    systems.at(-1) ?? '',
+    /^The newest change left open: Sat Dec 19 day CNA · memory care\. In a cover question, "it", "her shift" or "that shift" means that post\.$/m,
+  );
+});
+
+test('a message the reader cannot place changes nothing and offers what it could have meant', async () => {
+  const c = await conversation();
+  const before = c.world();
+  const reply = await c.say('Kevin is under the weather Friday');
+  assert.equal(reply.text, "I didn't follow that. Nothing changed. Did you mean one of these?");
+  assert.deepEqual(
+    reply.details.choices?.map((choice) => choice.label),
+    ['Kevin Tran is out sick Fri Dec 18', 'Put Kevin Tran on Fri Dec 18', "Who's working Fri Dec 18?"],
+  );
+  assert.deepEqual(c.world(), before);
+  const callout = await c.press(reply, 'Kevin Tran is out sick Fri Dec 18');
+  assert.match(callout.text, /^Kevin Tran out sick Fri Dec 18/);
+  assert.ok(c.pending());
+});
+
+test('two changes in one message change nothing and come back as one-at-a-time choices', async () => {
+  const c = await conversation();
+  const before = c.world();
+  const reply = await c.say('Maria is out Saturday and put Ben on Sunday');
+  assert.equal(reply.text, "That's more than one change, so nothing changed. Send them one at a time:");
+  assert.deepEqual(
+    reply.details.choices?.map((choice) => choice.message),
+    ['Maria is out Saturday', 'put Ben on Sunday'],
+  );
+  assert.equal(c.pending(), null);
+  assert.deepEqual(c.world(), before);
+});
+
+test('"Are 3 CNAs required Saturday day?" answers from the rules, then from a one-off once there is one', async () => {
+  const c = await conversation();
+  assert.equal(
+    (await c.say('Are 3 CNAs required Saturday day?')).text,
+    "No, not 3: Sat Dec 19 day needs 2 CNAs, 1 with memory care (every Saturday's rule). Booked: Maria Garcia and Rose Baker.",
+  );
+  assert.equal(
+    (await c.say('Are 2 CNAs required on Saturday day shift?')).text,
+    "Yes: Sat Dec 19 day needs 2 CNAs, 1 with memory care (every Saturday's rule). Booked: Maria Garcia and Rose Baker.",
+  );
+  await c.say('This Saturday day shift needs 3 CNAs, 2 with memory care');
+  c.apply();
+  assert.equal(
+    (await c.say('Are 3 CNAs required Saturday day?')).text,
+    'Yes: Sat Dec 19 day needs 3 CNAs, 2 with memory care (a one-off for Sat Dec 19). Booked: Maria Garcia and Rose Baker.',
+  );
+  assert.equal(
+    (await c.say('What does Saturday day need?')).text,
+    [
+      'Sat Dec 19 day needs:',
+      "• 1 RN (every Saturday's rule). Booked: Grace Lee.",
+      '• 3 CNAs, 2 with memory care (a one-off for Sat Dec 19). Booked: Maria Garcia and Rose Baker.',
+      "• 1 Med Tech, 1 with med pass (every Saturday's rule). Booked: Claire Wood.",
+    ].join('\n'),
+  );
+});
+
+test("a full day says why the person can't take over in their own role, once per weekday", async () => {
+  const c = await conversation();
+  assert.equal(
+    (await c.say('Can Ben cover Saturday?')).text,
+    "No: Sat Dec 19 is full, and Ben doesn't usually work Saturday days, evenings or nights.",
+  );
+});

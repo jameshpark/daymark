@@ -1,4 +1,12 @@
-import { addDays, daysFrom, formatDates, formatDay, runsOf, weekdayOf } from '../../domain/dates';
+import {
+  addDays,
+  daysFrom,
+  formatDates,
+  formatDay,
+  formatShift,
+  runsOf,
+  weekdayOf,
+} from '../../domain/dates';
 import {
   ABSENCE_SENTENCE,
   ROLE_LABEL,
@@ -14,7 +22,7 @@ import {
   type Staff,
   type Weekday,
 } from '../../domain/model';
-import { listOf, plural } from '../../domain/text';
+import { describePost, listOf, plural } from '../../domain/text';
 import { WEEKDAYS, weekdayName, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
@@ -707,7 +715,16 @@ const QW =
   '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|with|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
 const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?| (?<object>@n\\d+))?`;
 const HOURS = '(?:hours|weekly hours|contracted hours|contract hours|max|limit)';
+/** A post the message points back to: "her shift", "it", "that one". */
+const REF =
+  '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|the (?:shift|post|spot|gap|opening)';
 const QUESTIONS: [RegExp, Answer][] = [
+  [
+    new RegExp(
+      `^who(?: else)? (?:can|could|would|might|should)(?: (?:i|we))? (?:cover|take|work|fill|fill in for|do|get|call|ask|use|find)(?: (?:for|on|in for|to cover|to take|to work|to fill))? (?:${REF})$`,
+    ),
+    (_g, _scope, ctx) => openedCover(ctx),
+  ],
   [
     new RegExp(
       `^(?:(?:did|has|have) (?<who>${N}) (?:say|said|answer|answered|reply|replied|get back|got back|agree|agreed|decline|declined)|(?<who2>${N}) (?:said|says) (?:no|yes)|what did (?<who3>${N}) say)(?: (?:no|yes|to (?:me|us)))?(?: ${QW})*$`,
@@ -751,6 +768,12 @@ const QUESTIONS: [RegExp, Answer][] = [
       `^(?:draft|prepare)(?: me)?(?: an?)? (?:outside(?: |-)cover|outside|agency) request(?: ${QW})*$`,
     ),
     (_g, scope) => outsideCover(scope),
+  ],
+  [
+    new RegExp(
+      `^(?:(?:are|is)(?: @c\\d+)?(?: @k\\d+)? @r\\d+ (?:required|needed)|how many(?: @k\\d+)?(?: @r\\d+)? (?:are|is|do|does)(?: we| you| it| @d\\d+| @s\\d+| shift| the| on| for)* (?:required|needed|need|require)|what (?:does|do)(?: @d\\d+| @s\\d+| shift| the| on)+ (?:need|require)|what 's (?:required|needed)|(?:do|does) (?:we|you) (?:need|require)(?: @c\\d+)?(?: @k\\d+)? @r\\d+)(?: ${QW})*$`,
+    ),
+    (_g, scope) => staffingNeed(scope),
   ],
   [
     /^(?:do|did|will|are|have) we (?:have |got )?(?:enough|fully staffed|staffed|covered)(?: |$)/,
@@ -812,6 +835,35 @@ function findCover(scope: Scope, g: Groups): Interpretation {
   return call('find_cover', {
     date,
     ...given({ shift, role, absent: nameOf(absent), candidate: nameOf(g.candidate), skill: skill?.skill }),
+  });
+}
+
+/** "Who can cover it": the post the newest change left open, or which of them when it left several. */
+function openedCover(ctx: Context): Interpretation {
+  const [post, ...more] = ctx.opened;
+  if (!post) return answer('Which shift do you mean? Name it, like "Who can cover Saturday day CNA?"');
+  if (more.length) {
+    return answer(
+      `Which one: ${listOf(ctx.opened.map(describePost), 'or')}?`,
+      ctx.opened.map((p) => {
+        const what = `${formatShift(p.date, p.shift)} ${ROLE_LABEL[p.role]}${p.skill ? ` with ${SKILL_LABEL[p.skill]}` : ''}`;
+        return { label: describePost(p), message: `Who can cover ${what}?` };
+      }),
+    );
+  }
+  const { date, shift, role, skill } = post;
+  return call('find_cover', { date, shift, role, ...given({ skill }) });
+}
+
+function staffingNeed(scope: Scope): Interpretation {
+  const [date, ...more] = scope.dates;
+  if (!scope.datesNamed || !date) throw new Ask('Which day?');
+  if (more.length) throw new Ask(`Which day: ${listOf(scope.dates.map(formatDay), 'or')}?`);
+  const count = scope.items.find((i) => i.kind === 'c')?.count;
+  return call('staffing_need', {
+    date,
+    ...given({ shift: scope.shifts?.[0], role: scope.roles?.[0] }),
+    ...(count !== undefined && { count }),
   });
 }
 
@@ -1124,7 +1176,8 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
     if (error instanceof Ask) return answer(error.message, error.choices);
     throw error;
   }
-  const shape = scope.shape;
+  // "so who could I get…" reads as the question it is.
+  const shape = scope.shape.replace(/^(?:(?:so|well|alright|hmm|and),? )+/, '');
   const polite = POLITE.exec(shape)?.[1];
   const looksLikeQuestion =
     /\?\s*$/.test(message) ||
@@ -1150,7 +1203,7 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
   if (politeCommand) return { intent: 'command', local: politeCommand };
   if (looksLikeQuestion) return asking(polite ?? shape);
   const command = commandIn(shape, scope, ctx);
-  return { intent: 'command', local: command ?? leftover(scope) };
+  return { intent: 'command', local: command ?? leftover(scope, ctx, staff) };
 }
 
 /** A question's answer, a question back about it, or null when the grammar can't read it. */
@@ -1173,8 +1226,8 @@ function question(shape: string, scope: Scope, ctx: Context): Interpretation | n
   return null;
 }
 
-/** Nothing read the whole message: say what got in the way. */
-function leftover(scope: Scope): Interpretation {
+/** Nothing read the whole message: say what got in the way, or what the words it did read could mean. */
+function leftover(scope: Scope, ctx: Context, staff: readonly Staff[]): Interpretation {
   const words = wordsIn(scope);
   const pronoun = ['her', 'him', 'them', 'she', 'he', 'they'].find((p) => words.has(p));
   if (pronoun) {
@@ -1190,12 +1243,48 @@ function leftover(scope: Scope): Interpretation {
   }
   if (scope.roles && RELATIVE.test(scope.shape))
     return answer('Give the total per shift, like "Friday nights need 2 RNs".');
-  if (scope.items.some((i) => i.kind !== 'w')) {
+  const pieces = scope.text.split(/\s*[,;]\s*(?:and |then )?|\s+(?:and then|then|and)\s+/i).filter(Boolean);
+  if (pieces.length > 1 && pieces.every((p) => namesAChange(p, ctx, staff))) {
     return answer(
-      `I couldn't read all of that as one change, so I haven't changed anything. Send one change at a time, like "Fill Saturday night", "Put Kevin on Thursday evening" or "Weekends need 3 CNAs on day shift".`,
+      "That's more than one change, so nothing changed. Send them one at a time:",
+      pieces.map((p) => ({ label: p, message: p })),
     );
   }
+  const offers = guesses(scope, ctx);
+  if (offers.length)
+    return answer("I didn't follow that. Nothing changed. Did you mean one of these?", offers);
   return answer(HINT);
+}
+
+/** Whether a piece of a message reads as a change on its own, even one that needs a question back. */
+function namesAChange(piece: string, ctx: Context, staff: readonly Staff[]): boolean {
+  try {
+    const scope = readScope(piece, ctx, staff);
+    return !!(matchIn(OUTREACH, scope.shape, scope, ctx) ?? commandIn(scope.shape, scope, ctx));
+  } catch (error) {
+    if (error instanceof Ask) return true;
+    throw error;
+  }
+}
+
+/** Messages the reader does follow, built from the people, dates and shifts this one named. */
+function guesses(scope: Scope, ctx: Context): Choice[] {
+  const person = scope.items.flatMap((i) => (i.kind === 'n' && i.staff.length === 1 ? i.staff : []))[0];
+  const dates = scope.datesNamed ? scope.dates : [];
+  const shift = scope.shifts?.[0];
+  const on = (d: IsoDate) => [formatDay(d), shift].filter(Boolean).join(' ');
+  const [first, last] = [dates[0], dates.at(-1)];
+  // A day that's past is only read about: nothing on it changes.
+  const ahead = first && last && last >= ctx.today;
+  const messages = [
+    ...(person && ahead
+      ? [`${person.name} is out sick ${on(first)}`, `Put ${person.name} on ${on(last)}`]
+      : []),
+    ...(person && !first ? [`How many hours is ${person.name} working?`] : []),
+    ...(first ? [`Who's working ${on(first)}?`] : []),
+    ...(!person && ahead ? [`Fill ${on(first)}`] : []),
+  ];
+  return messages.map((m) => ({ label: m, message: m }));
 }
 
 /** The local interpreter on its own: a reading turned into one operation call or a reply. */

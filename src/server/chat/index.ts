@@ -9,7 +9,8 @@ import {
   type ModeView,
 } from '../../domain/api';
 import { localIsoDate, weekStartOf } from '../../domain/dates';
-import type { World } from '../../domain/model';
+import { samePost, type Post, type World } from '../../domain/model';
+import { openPosts } from '../../scheduler/coverage';
 import { agencyRate, type ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
@@ -47,7 +48,7 @@ export function createChat(config: ChatConfig): Chat {
   return { mode: { kind: 'model', label: translator.label }, translator };
 }
 
-function contextFor(week: string, now: Date): Context {
+function contextFor(week: string, now: Date, opened: readonly Post[] = []): Context {
   const today = localIsoDate(now);
   return {
     today,
@@ -55,7 +56,19 @@ function contextFor(week: string, now: Date): Context {
     from: weekStartOf(today),
     hour: now.getHours() + now.getMinutes() / 60,
     rate: agencyRate(process.env),
+    opened,
   };
+}
+
+/** The posts the newest applied change left open that nobody has taken since. */
+function openedByLast(store: Store): Post[] {
+  const gaps = listMessages(store).findLast((m) => m.change)?.details.gaps ?? [];
+  if (!gaps.length) return [];
+  const world = loadWorld(store);
+  const open = openPosts(world, [...new Set(gaps.map((g) => g.date))]);
+  return gaps
+    .map(({ date, shift, role, skill }) => ({ date, shift, role, skill }))
+    .filter((p) => open.some((q) => samePost(q, p)));
 }
 
 const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>
@@ -217,7 +230,7 @@ export async function respond(
   request: ChatRequest,
   now = new Date(),
 ): Promise<ChatResponse> {
-  const ctx = contextFor(request.week, now);
+  const ctx = contextFor(request.week, now, openedByLast(store));
   const message = request.message.trim();
   const turn = { message, head: request.head, handledBy: 'local' as const };
 

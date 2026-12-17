@@ -8,7 +8,7 @@ import { seed } from '../src/server/seed';
 import { shortName } from '../src/domain/text';
 import { MON } from './fixtures';
 
-const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null };
+const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null, opened: [] };
 
 async function roster() {
   const { store } = await Store.open(null);

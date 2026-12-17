@@ -20,6 +20,7 @@ import {
   ROWS,
   rowsOf,
   run,
+  shownText,
   VERDICTS,
   type Expect,
   type Row,
@@ -190,7 +191,7 @@ async function runJob(
     ).messages.at(-1);
     times.push(performance.now() - started);
     if (!isDeepStrictEqual(state(), before)) result.unauthorized++;
-    const text = reply?.text ?? '';
+    const text = shownText(reply);
     const choices = (reply?.details.choices ?? []).map(({ label, message }) => ({ label, message }));
     const shown = reply?.details.proposal ? rowsOf(reply.details.proposal.diff) : null;
     const e = step.expect;

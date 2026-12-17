@@ -180,7 +180,7 @@ test('the transcript, cards, undo target and schedule survive a restart', async 
 test('an operation marked read-only that returns a change throws instead of writing', async () => {
   const { store } = await Store.open(null);
   const world = repo.loadWorld(store);
-  const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null };
+  const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null, opened: [] };
   const op = OPERATIONS.who_is_working;
   const run = op.run;
   op.run = () => ({

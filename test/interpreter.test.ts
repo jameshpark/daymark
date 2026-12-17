@@ -7,7 +7,7 @@ import { loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON, person } from './fixtures';
 
-const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null };
+const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9, rate: null, opened: [] };
 const SAT = '2026-12-19';
 const { store } = await Store.open(null);
 seed(store, MON);
@@ -363,8 +363,8 @@ const asks: [string, string, string[]][] = [
   ['Fill 12/18/202', 'Which year do you mean by 202?', []],
   [
     'Swap Jordan and Priya Tuesday night',
-    'I couldn\'t read all of that as one change, so I haven\'t changed anything. Send one change at a time, like "Fill Saturday night", "Put Kevin on Thursday evening" or "Weekends need 3 CNAs on day shift".',
-    [],
+    "I didn't follow that. Nothing changed. Did you mean one of these?",
+    ["Who's working Tue Dec 15 night?"],
   ],
   [
     'Weekends need 3 nurses on nights',
