@@ -279,7 +279,7 @@ try {
   check('phone: the inspector opens as a sheet', (await scroll()) === 390);
   await phone.screenshot({ path: join(out, '08-phone-inspector.png') });
   await phone.keyboard.press('Escape');
-  await phone.getByRole('button', { name: 'Chat' }).click();
+  await phone.getByRole('button', { name: 'Chat', exact: true }).click();
   check('phone: no sideways scroll in the chat', (await scroll()) === 390);
   await phone.screenshot({ path: join(out, '09-phone-chat.png') });
 

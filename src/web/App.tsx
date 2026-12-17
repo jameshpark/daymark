@@ -1,5 +1,6 @@
 import { Building2, CalendarDays, MessageCircle, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } from '../domain/api';
 import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
@@ -90,15 +91,22 @@ export function App() {
     setPending(null);
   }
 
-  function draftCommand(text: string) {
-    setFocus(null);
-    setChatOpen(true);
-    setDraft(text);
+  /** Opens the chat (closing any drawer) and puts the cursor in the composer, with `text` drafted if given. */
+  function toComposer(text?: string) {
+    // Commit first: a hidden chat or an open modal can't take focus.
+    flushSync(() => {
+      setFocus(null);
+      setChatOpen(true);
+      if (text !== undefined) setDraft(text);
+    });
     composer.current?.focus();
   }
 
   return (
     <>
+      <button type="button" className="skip" onClick={() => toComposer()}>
+        Skip to chat
+      </button>
       <header>
         <nav>
           <div className="brand">
@@ -137,7 +145,7 @@ export function App() {
           lastChange={lastChange}
           onWeek={(week) => void load(week)}
           onInspect={setFocus}
-          onDraft={draftCommand}
+          onDraft={toComposer}
         />
         <Chat
           schedule={schedule}
@@ -147,7 +155,7 @@ export function App() {
           draft={draft}
           composer={composer}
           onDraft={setDraft}
-          onSuggest={draftCommand}
+          onSuggest={toComposer}
           onSend={(text) => void send(text)}
           shown={chatOpen}
         />
@@ -159,7 +167,7 @@ export function App() {
           focus={focus}
           schedule={schedule}
           onClose={() => setFocus(null)}
-          onDraft={draftCommand}
+          onDraft={toComposer}
         />
       )}
     </>

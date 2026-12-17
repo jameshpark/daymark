@@ -73,6 +73,21 @@ select,
 svg {
   flex: none;
 }
+.skip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-weight: 650;
+  color: white;
+  background: var(--pine);
+  transform: translateY(-200%);
+}
+.skip:focus-visible {
+  transform: none;
+}
 
 @keyframes rise {
   from {
