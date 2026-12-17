@@ -2,7 +2,7 @@
 
 A weekly staffing desk for a senior care community. Tell it what changed; it shows exactly what it would do, why, and who has to hear about it, and nothing changes until you press **Apply**.
 
-![The first reply to "Fill all open shifts": a preview that fills two posts, shows them as proposed tiles on the week, leaves one RN open with the people who could be asked, and waits for Apply](docs/screenshot.png)
+![The hard Saturday after Ben calls out: Maria on PTO and Ben out sick in the Away row, one memory care CNA post open on Saturday day, and the reply saying no single move or ask closes it, read by the local interpreter](docs/screenshot.png)
 
 The demo is Willow House, an assisted living and memory care community: 23 staff across RN, LPN, CNA and Med Tech (8 full-time, 10 part-time, 5 PRN), two certifications (memory care, med pass), each with their own availability, preferred shift and time off. Their contracts carry about 1.27x the hours the week's posts need, full-timers end the week at or near 40 hours, and only five people hold memory care. Last week is closed, this week is in progress with three open shifts, and next week is an empty draft.
 
