@@ -262,13 +262,20 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
         </div>
       </div>
       {(change || gaps.length > 0) && (
-        <ChangeCard diff={change?.diff ?? null} gaps={gaps} staff={schedule.staff} gapState={gapState} />
+        <ChangeCard
+          diff={change?.diff ?? null}
+          gaps={gaps}
+          staff={schedule.staff}
+          today={schedule.today}
+          gapState={gapState}
+        />
       )}
       {proposal && (
         <ChangeCard
           diff={proposal.diff}
           gaps={[]}
           staff={schedule.staff}
+          today={schedule.today}
           gapState={gapState}
           preview={
             proposal.applied !== null

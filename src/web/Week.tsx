@@ -29,7 +29,8 @@ import {
   type Post,
 } from '../domain/model';
 import type { Focus } from './Inspector';
-import { ROLE_COLOR, shortName } from './ui';
+import { shortName } from '../domain/text';
+import { ROLE_COLOR } from './ui';
 
 const SHIFT_ICON = { day: Sun, evening: Sunset, night: MoonStar };
 const FILTERS = ['all', 'open', ...ROLES] as const;

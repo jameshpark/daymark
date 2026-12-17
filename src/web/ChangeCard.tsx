@@ -1,3 +1,4 @@
+import { Copy } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
 import { formatRange } from '../domain/dates';
@@ -11,8 +12,8 @@ import {
   type Role,
   type RuleCounts,
 } from '../domain/model';
-import { describePost, plural } from '../domain/text';
-import { shortName } from './ui';
+import { describePost, plural, shortName } from '../domain/text';
+import { messagesText, whoToTell } from '../domain/tell';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
 const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!', filled: '✓' };
@@ -37,6 +38,7 @@ interface Props {
   diff: Diff | null;
   gaps: NonNullable<Details['gaps']>;
   staff: StaffView[];
+  today: string;
   /** Whether the gap is open now, so a line can say a later change filled it, or only what it was then. */
   gapState: (gap: Props['gaps'][number]) => GapState;
   /** Set on a change that hasn't been written: the card says so and carries its Apply. */
@@ -47,8 +49,9 @@ interface Props {
  * What one turn left open, then what it wrote, line by line, or for a preview
  * what it would write. Undo lives under the composer.
  */
-export function ChangeCard({ diff, gaps, staff, gapState, preview }: Props) {
+export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const telling = diff && !preview ? whoToTell(diff, staff, today) : null;
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;
@@ -116,7 +119,40 @@ export function ChangeCard({ diff, gaps, staff, gapState, preview }: Props) {
           {expanded ? 'Show less' : `Show all ${lines.length} lines`}
         </button>
       )}
+      {telling && telling.notices.length > 0 && (
+        <Tell
+          lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
+          text={messagesText(telling.notices, staff)}
+        />
+      )}
       {preview?.action}
+    </div>
+  );
+}
+
+/** Who has to hear about a change, and their messages to copy. The app sends nothing. */
+function Tell({ lines, text }: { lines: string[]; text: string }) {
+  const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => setCopied('yes'),
+      () => setCopied('failed'),
+    );
+  return (
+    <div className="tell">
+      <div>
+        <b>Who to tell</b>
+        <button type="button" onClick={copy}>
+          <Copy size={13} />
+          {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy messages'}
+        </button>
+      </div>
+      <ul>
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      <small>Drafts, nothing is sent.</small>
     </div>
   );
 }

@@ -1062,6 +1062,51 @@ h2 {
 .drawer .fixes {
   margin: 0;
 }
+.tell {
+  margin: 6px -12px -5px;
+  padding: 8px 12px 9px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  background: white;
+}
+.tell > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tell b {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.tell button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid #b9d5c8;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--pine);
+  background: white;
+}
+.tell button:hover {
+  border-color: var(--pine-bright);
+  background: #f1f9f5;
+}
+.tell ul {
+  margin: 5px 0 3px;
+  padding-left: 16px;
+  line-height: 1.45;
+}
+.tell small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
 .suggestion {
   display: inline-flex;
   align-items: center;
