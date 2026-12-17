@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } from '../domain/api';
 import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
-import { api } from './api';
+import { api, HttpError } from './api';
 import { Chat } from './Chat';
 import { Inspector, type Focus } from './Inspector';
 import { Team } from './Team';
@@ -78,12 +78,14 @@ export function App() {
     let response: ChatResponse;
     try {
       response = await request(schedule);
-    } catch {
+    } catch (error) {
       setPending(null);
       setDraft(retry);
-      note(
-        retry ? 'Couldn’t reach the server. Your message is back in the box.' : 'Couldn’t reach the server.',
-      );
+      const why =
+        error instanceof HttpError
+          ? `The server ran into an error (${error.status}), so nothing changed.`
+          : 'Couldn’t reach the server.';
+      note(retry ? `${why} Your message is back in the box.` : why);
       return;
     }
     const change = response.messages.findLast((m) => m.change)?.change ?? null;

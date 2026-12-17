@@ -14,7 +14,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { MAX_MESSAGE, type Details, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
 import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
 import { plural } from '../domain/text';
-import { ChangeCard } from './ChangeCard';
+import { ChangeCard, type GapState } from './ChangeCard';
 
 type Gap = NonNullable<Details['gaps']>[number];
 
@@ -71,13 +71,18 @@ export function Chat({
   const when =
     schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
   const days = weekDates(schedule.week);
-  /** A gap in another week can't be checked from here, so it counts as open. */
-  const stillOpen = (g: Gap) =>
-    !days.includes(g.date) ||
-    schedule.cells.some(
-      (c) =>
-        c.date === g.date && c.shift === g.shift && c.role === g.role && c.openSkilled + c.openGeneral > 0,
-    );
+  const gapState = (g: Gap): GapState =>
+    !days.includes(g.date)
+      ? 'unknown'
+      : schedule.cells.some(
+            (c) =>
+              c.date === g.date &&
+              c.shift === g.shift &&
+              c.role === g.role &&
+              c.openSkilled + c.openGeneral > 0,
+          )
+        ? 'open'
+        : 'filled';
 
   return (
     <aside>
@@ -133,7 +138,7 @@ export function Chat({
               message={m}
               newest={m === messages.at(-1)}
               schedule={schedule}
-              stillOpen={stillOpen}
+              gapState={gapState}
               busy={!!pending}
               onSuggest={onSuggest}
               onApply={onApply}
@@ -232,20 +237,20 @@ interface ReplyProps {
   /** The last message in the chat, so its drafts still answer the latest state. */
   newest: boolean;
   schedule: ScheduleView;
-  stillOpen: (gap: Gap) => boolean;
+  gapState: (gap: Gap) => GapState;
   /** A message is on its way, so Apply waits. */
   busy: boolean;
   onSuggest: (text: string) => void;
   onApply: (messageId: number) => void;
 }
 
-function Reply({ message, newest, schedule, stillOpen, busy, onSuggest, onApply }: ReplyProps) {
+function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }: ReplyProps) {
   const { text, change, details } = message;
   const { gaps = [], suggestion, choices, fallback, proposal } = details;
   const [gap] = gaps;
   // A fix stays offered while the post it fills is open; any other draft only until the next message.
   const drafts = gap
-    ? suggestion && stillOpen(gap)
+    ? suggestion && gapState(gap) === 'open'
       ? [suggestion]
       : []
     : newest
@@ -261,14 +266,14 @@ function Reply({ message, newest, schedule, stillOpen, busy, onSuggest, onApply 
         </div>
       </div>
       {(change || gaps.length > 0) && (
-        <ChangeCard diff={change?.diff ?? null} gaps={gaps} staff={schedule.staff} stillOpen={stillOpen} />
+        <ChangeCard diff={change?.diff ?? null} gaps={gaps} staff={schedule.staff} gapState={gapState} />
       )}
       {proposal && (
         <ChangeCard
           diff={proposal.diff}
           gaps={[]}
           staff={schedule.staff}
-          stillOpen={stillOpen}
+          gapState={gapState}
           preview={
             proposal.applied !== null
               ? {

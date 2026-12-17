@@ -1,8 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
 import { formatDates } from '../domain/dates';
-import { ABSENCE_PHRASE, ROLE_LABEL, WEEKDAY_NAMES, type Absence, type Assignment } from '../domain/model';
-import { describePost } from '../domain/text';
+import {
+  ABSENCE_PHRASE,
+  ROLE_LABEL,
+  SKILL_LABEL,
+  WEEKDAY_NAMES,
+  type Absence,
+  type Assignment,
+  type Role,
+  type RuleCounts,
+} from '../domain/model';
+import { describePost, plural } from '../domain/text';
 import { shortName } from './ui';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
@@ -17,12 +26,19 @@ interface Line {
 
 const COLLAPSED = 8;
 
+/** Whether a gap a reply raised is open now. One outside the week on screen can't be checked from here. */
+export type GapState = 'open' | 'filled' | 'unknown';
+
+/** "2 CNAs, 1 memory care". */
+const counts = (role: Role, c: RuleCounts) =>
+  `${plural(c.total, ROLE_LABEL[role])}${c.skill && c.skilled ? `, ${c.skilled} ${SKILL_LABEL[c.skill]}` : ''}`;
+
 interface Props {
   diff: Diff | null;
   gaps: NonNullable<Details['gaps']>;
   staff: StaffView[];
-  /** False once a later change filled the gap; the line then says so instead of raising it. */
-  stillOpen: (gap: Props['gaps'][number]) => boolean;
+  /** Whether the gap is open now, so a line can say a later change filled it, or only what it was then. */
+  gapState: (gap: Props['gaps'][number]) => GapState;
   /** Set on a change that hasn't been written: the card says so and carries its Apply. */
   preview?: { status: ReactNode; action: ReactNode };
 }
@@ -31,7 +47,7 @@ interface Props {
  * What one turn left open, then what it wrote, line by line, or for a preview
  * what it would write. Undo lives under the composer.
  */
-export function ChangeCard({ diff, gaps, staff, stillOpen, preview }: Props) {
+export function ChangeCard({ diff, gaps, staff, gapState, preview }: Props) {
   const [expanded, setExpanded] = useState(false);
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
@@ -45,18 +61,15 @@ export function ChangeCard({ diff, gaps, staff, stillOpen, preview }: Props) {
   const lines: Line[] = [
     ...gaps.map((g) => {
       const post = `${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`;
-      return stillOpen(g)
-        ? {
-            key: `o${g.date}${g.shift}${g.role}${g.skill}`,
-            tone: 'open' as const,
-            text: `Still open: ${post}`,
-            why: g.reason,
-          }
-        : {
-            key: `o${g.date}${g.shift}${g.role}${g.skill}`,
-            tone: 'filled' as const,
-            text: `Filled since: ${post}`,
-          };
+      const key = `o${g.date}${g.shift}${g.role}${g.skill}`;
+      const state = gapState(g);
+      if (state === 'filled') return { key, tone: 'filled' as const, text: `Filled since: ${post}` };
+      return {
+        key,
+        tone: 'open' as const,
+        text: `${state === 'open' ? 'Still open' : 'Left open'}: ${post}`,
+        why: g.reason,
+      };
     }),
     ...(diff?.absencesAdded ?? []).map((a) => ({ key: `a${a.id}`, tone: 'add' as const, text: away(a) })),
     ...(diff?.absencesRemoved ?? []).map((a) => ({
@@ -67,7 +80,7 @@ export function ChangeCard({ diff, gaps, staff, stillOpen, preview }: Props) {
     ...(diff?.rules ?? []).map((r) => ({
       key: `r${r.weekday}${r.shift}${r.role}`,
       tone: 'rule' as const,
-      text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift} ${ROLE_LABEL[r.role]}: ${r.before.total} → ${r.after.total}`,
+      text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift}: ${counts(r.role, r.before)} → ${counts(r.role, r.after)}`,
     })),
     ...(diff?.removed ?? []).map((a) => {
       const out = outFor(a);

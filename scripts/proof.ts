@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Page, type Route } from 'playwright';
 import type { Diff, MessageView, ScheduleView, TranscriptView } from '../src/domain/api';
 import { addDays, formatDay } from '../src/domain/dates';
 
@@ -292,6 +292,12 @@ try {
       exactly(reply, ['rule 6 day CNA 2->3', 'rule 7 day CNA 2->3']),
     said(reply),
   );
+  const ruleLine = await page.locator('.card .line.rule > div').first().innerText();
+  check(
+    'the rule line reads as staffing counts',
+    ruleLine === 'Sat day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care',
+    ruleLine,
+  );
 
   head = v.head;
   reply = await turn(page, "Who's working Friday evening?");
@@ -393,6 +399,14 @@ try {
   );
   await page.getByRole('button', { name: 'Next week', exact: true }).click();
   await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
+  const earlier = await page.locator('.card .line.open > div').allInnerTexts();
+  check(
+    'gaps from a week off screen read as history, with no fix to use',
+    earlier.length > 0 &&
+      earlier.every((t) => t.startsWith('Left open')) &&
+      (await page.getByRole('button', { name: 'Use this fix' }).count()) === 0,
+    earlier.join(' | '),
+  );
   await page.getByLabel('Message the schedule assistant').focus();
   reply = await turn(page, () => page.keyboard.press('Enter'));
   v = await week();
@@ -454,6 +468,31 @@ try {
       (await otherTab.locator('.history .user').allInnerTexts()).includes(choices[0]?.message ?? ''),
     said(reply),
   );
+
+  // A server error and a dropped connection read differently, and both put the message back.
+  const logged = errors.length;
+  for (const [label, failure, says] of [
+    [
+      'a server error',
+      (r: Route) => r.fulfill({ status: 500 }),
+      /^The server ran into an error \(500\), so nothing changed\./,
+    ],
+    ['a dropped connection', (r: Route) => r.abort(), /^Couldn’t reach the server\./],
+  ] as const) {
+    await otherTab.route('**/api/chat', failure, { times: 1 });
+    await otherTab.getByLabel('Message the schedule assistant').fill('Fill Saturday');
+    await otherTab.keyboard.press('Enter');
+    await otherTab.waitForSelector('.working', { state: 'detached' });
+    const text = await otherTab.locator('.reply p').last().innerText();
+    check(
+      `${label} says so and puts the message back`,
+      says.test(text) &&
+        (await otherTab.getByLabel('Message the schedule assistant').inputValue()) === 'Fill Saturday',
+      text,
+    );
+  }
+  // The browser logs the failed requests this forced.
+  errors.splice(logged);
 
   const phone = await openPage(390, 844);
   const scroll = () => phone.evaluate(() => document.documentElement.scrollWidth);

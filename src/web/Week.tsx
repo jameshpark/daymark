@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { CellView, ChangeView, ScheduleView } from '../domain/api';
-import { dayName, formatDay, weekDates } from '../domain/dates';
+import { dayName, formatDay, weekDates, weekdayOf } from '../domain/dates';
 import {
   ABSENCE_LABEL,
   ROLES,
@@ -51,11 +51,12 @@ const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c
 /** The first day in the week a change touched, so the phone's day picker can open on it. */
 function firstChanged(change: ChangeView | null, days: readonly IsoDate[]): IsoDate | undefined {
   if (!change) return undefined;
-  const { added, removed, absencesAdded, absencesRemoved } = change.diff;
+  const { added, removed, absencesAdded, absencesRemoved, rules } = change.diff;
   return days.find(
     (d) =>
       [...added, ...removed].some((a) => a.date === d) ||
-      [...absencesAdded, ...absencesRemoved].some((a) => a.start <= d && d <= a.end),
+      [...absencesAdded, ...absencesRemoved].some((a) => a.start <= d && d <= a.end) ||
+      rules.some((r) => r.weekday === weekdayOf(d)),
   );
 }
 

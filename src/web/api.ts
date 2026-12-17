@@ -8,9 +8,16 @@ import type {
 } from '../domain/api';
 import type { IsoDate, Post } from '../domain/model';
 
+/** The server answered with an error, as opposed to never answering. */
+export class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(`The server returned ${status}`);
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
-  if (!response.ok) throw new Error(`${path} returned ${response.status}`);
+  if (!response.ok) throw new HttpError(response.status);
   return (await response.json()) as T;
 }
 
