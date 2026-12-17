@@ -41,91 +41,70 @@ async function demo(now = NOW, opened?: Store) {
   return { store, send, world, holder };
 }
 
-/** The README tour: fill, ask who agreed, call-out, swap, undo and a rule change. */
+/** The README tour: fill, then the hard Saturday: a dated need, PTO, a no, a yes, a call-out and an undo. */
 async function tour(wall: Date) {
   const { send, world, holder } = await startedOn(wall);
+  const sat = '2026-12-19';
+  const satOpen = () => openPosts(world(), [sat]).map((p) => `${p.shift} ${p.role} ${p.skill ?? ''}`.trim());
 
   const fill = await send('Fill all open shifts');
-  assert.equal(fill.ok, true);
   assert.equal(
     fill.reply,
     'Filled 2 of 3 open shifts, Wed Dec 16 – Sun Dec 20. Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
   );
-  assert.deepEqual(fill.messages.at(-1)?.details.gaps, [
-    {
-      date: '2026-12-20',
-      shift: 'day',
-      role: 'RN',
-      skill: null,
-      count: 1,
-      reason: '3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick',
-    },
-  ]);
+  assert.deepEqual(
+    (fill.messages.at(-1)?.details.fixes ?? []).map((f) => f.text),
+    [
+      'Ask Nina Shah: usually off Sunday days, 0/24h',
+      'Ask James Wu: usually off Sunday days, past contract, 24 → 32h',
+      'Ask Grace Lee: usually off Sunday days, overtime, 40 → 48h',
+    ],
+  );
   assert.deepEqual(
     openPosts(world(), weekDates(MON)).map((p) => `${p.date} ${p.shift} ${p.role}`),
     ['2026-12-20 day RN'],
   );
 
-  const fixes = fill.messages.at(-1)?.details.fixes ?? [];
+  const need = await send('This Saturday day shift needs 3 CNAs, 2 with memory care');
+  assert.equal(
+    need.reply,
+    'Day CNA 2 (1 memory care) → 3 (2 memory care) on Sat Dec 19 only. For Sat Dec 19 only; every other week keeps its rule. Dec 14 – 20: adds 1 CNA post, 1 open.',
+  );
+  assert.deepEqual(satOpen(), ['day CNA memory_care']);
+
+  const pto = await send('Maria is on PTO Saturday');
+  assert.equal(pto.reply.split('.')[0], 'Maria Garcia on PTO Sat Dec 19');
   assert.deepEqual(
-    fixes.map((f) => [f.text, f.cost, f.label]),
-    [
-      [
-        'Ask Nina Shah: usually off Sunday days, 8/24h',
-        "Needs Nina's OK; changes no existing shift",
-        'Ask Nina',
-      ],
-      [
-        'Ask James Wu: usually off Sunday days, 24/32h',
-        "Needs James's OK; changes no existing shift",
-        'Ask James',
-      ],
-      [
-        'Ask Grace Lee: usually off Sunday days, 32/40h',
-        "Needs Grace's OK; changes no existing shift",
-        'Ask Grace',
-      ],
-      [
-        'Move Owen from Sun Dec 20 night to day, and Nina covers the night (8/24h, prefers nights)',
-        "Changes Owen's Sun shift and adds Nina's: needs both OKs",
-        'Draft the move',
-      ],
-    ],
+    (pto.messages.at(-1)?.details.fixes ?? []).map((f) => f.label),
+    ['Ask Ben', 'Ask Caleb'],
   );
-  assert.equal(fixes[0]?.message, 'Ask Nina Shah to work Sun Dec 20 day RN');
-  const ask = await send(fixes[0]?.message ?? '');
-  assert.equal(ask.messages.at(-1)?.details.outreach?.to, 'Nina Shah');
-  const agreed = await send('Nina agreed to work Sun Dec 20 day RN');
-  assert.equal(agreed.reply, 'Nina agreed to work Sun Dec 20 day RN.');
-  assert.equal(
-    world().assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20')?.reason,
-    'Agreed to pick up (usually off Sunday days)',
+  assert.deepEqual(satOpen(), ['day CNA memory_care', 'day CNA memory_care']);
+
+  await send('Ask Caleb Reed to work Sat Dec 19 day CNA');
+  await send('Caleb said no');
+  await send('Ask Ben Hall to work Sat Dec 19 day CNA');
+  const ben = await send('Ben agreed');
+  assert.equal(ben.reply, 'Ben agreed to work Sat Dec 19 day CNA · memory care.');
+  const caleb = await send('Caleb agreed');
+  assert.equal(caleb.reply, 'Caleb agreed to work Sat Dec 19 day CNA · memory care.');
+  assert.deepEqual(holder(sat, 'day', 'CNA'), ['ben-hall', 'caleb-reed', 'rose-baker']);
+  assert.deepEqual(satOpen(), []);
+
+  const out = await send('Ben called out sick Saturday');
+  assert.match(out.reply, /^Ben Hall out sick Sat Dec 19\. No single move works/);
+  assert.deepEqual(satOpen(), ['day CNA memory_care']);
+  assert.ok(
+    world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === sat && a.kind === 'pto'),
   );
-  assert.deepEqual(openPosts(world(), weekDates(MON)), []);
 
-  const callout = await send('Maria called out sick Saturday');
-  assert.equal(callout.reply, 'Maria Garcia out sick Sat Dec 19.');
-  assert.deepEqual(holder('2026-12-19', 'day', 'CNA'), ['caleb-reed', 'rose-baker']);
-  assert.ok(world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === '2026-12-19'));
+  const next = await send("Who's working Saturday Dec 26 day?");
+  assert.match(next.reply, /^Sat Dec 26 day\nDay: 1 RN open, 1 CNA · memory care open, 1 CNA open/);
 
-  const friday = () => [holder('2026-12-18', 'day', 'CNA'), holder('2026-12-18', 'evening', 'CNA')];
-  const posted = friday();
-  await send('Swap Ava and Priya on Friday');
-  assert.deepEqual(friday(), [
-    posted[0]?.map((id) => (id === 'ava-wilson' ? 'priya-rao' : id)).sort(),
-    posted[1]?.map((id) => (id === 'priya-rao' ? 'ava-wilson' : id)).sort(),
-  ]);
-
+  const before = world();
+  await send('Rose called out sick Saturday');
   const undo = await send('undo that');
-  assert.equal(undo.reply, 'Undid: Swapped Ava and Priya on Fri Dec 18.');
-  assert.deepEqual(friday(), posted);
-
-  const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
-  assert.equal(
-    rule.reply,
-    'Day CNA 2 → 3 every Saturday and Sunday, from Wed Dec 16 on. Night RN is already 1 every Saturday and Sunday. Takes effect Wed Dec 16; days before it keep what they needed. Dec 14 – 20: adds 2 CNA posts, 2 open. Dec 21 – 27: adds 2 CNA posts, 2 open. Every week after changes the same way.',
-  );
-  assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
+  assert.equal(undo.reply, 'Undid: Rose Baker out sick Sat Dec 19.');
+  assert.deepEqual(world(), before);
 }
 
 for (const [i, day] of WEEKDAY_NAMES.entries()) {
@@ -139,18 +118,18 @@ test('questions, negations and refusals change nothing', async () => {
   const replies: [string, RegExp][] = [
     [
       'Can Lily cover for Maria Saturday?',
-      /^No: Lily isn't certified for memory care\. Instead: Caleb Reed \(/,
+      /^No: Lily isn't certified for memory care\. Instead: no direct cover \(.+\)\. It would take one of these, fewest people first: Ask Ben Hall: usually off Saturday days, 8\/16h; Ask Caleb Reed: overtime, 40 → 48h\.$/,
     ],
     [
       "Who's working Friday evening?",
-      /^Fri Dec 18 evening\nEvening: Priya Rao \(CNA · memory care\), Dani Lewis \(CNA\), 1 LPN open\.$/,
+      /^Fri Dec 18 evening\nEvening: Priya Rao \(CNA · memory care\), Jordan Park \(CNA\), 1 LPN · med pass open\.$/,
     ],
     ["Don't fill anything yet", /^OK, I won't change anything\.$/],
     ['never mind', /^No preview is waiting, so there's nothing to cancel\.$/],
     ['Fill last week', /^Dec 7 – 13 are past, so they stay as worked\. I can change today and later\.$/],
     [
       '12 RNs every night',
-      /^No change made\. 12 RNs is more than the 6 people on the team who work as RN, so at least 6 would stay open every time\. Set it anyway\?$/,
+      /^No change made\. 12 RNs is more than the 5 people on the team who work as RN, so at least 7 would stay open every time\. Set it anyway\?$/,
     ],
     ['Zelda called out Saturday', /^I don't know anyone named Zelda\./],
     ['Swap Ava and Lily on Friday', /^Lily isn't working Fri Dec 18/],
@@ -190,9 +169,9 @@ test('"cancel that" never undoes: with no preview waiting it points at Undo and 
 
 test('"have Hannah cover for Sam" is a request, and "this weekend" is Saturday and Sunday', async () => {
   const { send, holder } = await demo();
-  const cover = await send('Have Hannah cover for Sam Friday');
+  const cover = await send('Have Hannah cover for Ava Friday');
   assert.equal(cover.ok, true, cover.reply);
-  assert.equal(holder('2026-12-18', 'day', 'CNA').includes('sam-torres'), false);
+  assert.equal(holder('2026-12-18', 'day', 'CNA').includes('ava-wilson'), false);
   const fill = await send('Fill this weekend');
   assert.match(fill.reply, /^Can't fill the 1 open shift, Sat Dec 19 – Sun Dec 20, so nothing changed\./);
 });
@@ -222,12 +201,13 @@ test('a cover answer and the change it recommends come from the same search', as
 
 test('a cover answer plans the whole move, backfill included, and its draft does the same', async () => {
   const { send, world } = await demo();
+  await send("Give Owen's Saturday night to Nina");
   const yes = await send('Can Owen cover Sunday day?');
   assert.equal(
     yes.reply,
     "Not directly: Owen Brooks works Sun Dec 20 night RN. Moving Owen to the open Sun Dec 20 day RN works if Nina Shah covers the night. That changes Owen's shift and adds Nina's, so ask both first.",
   );
-  for (const who of ['Nina', 'Elena', 'James Wu']) await send(`${who} called out sick Sunday`);
+  for (const who of ['Nina', 'James Wu']) await send(`${who} called out sick Sunday`);
   const no = await send('Can Owen cover Sunday day?');
   assert.match(no.reply, /^No: Nobody can cover Owen's Sun Dec 20 night RN, so Owen stays on night\. /);
   assert.equal(no.messages.at(-1)?.details.suggestion, undefined);
@@ -240,20 +220,21 @@ test('what is open honors the shifts and roles asked about, the way fill picks t
   const { send } = await demo();
   assert.equal(
     (await send('Which RN shifts are open?')).reply,
-    '1 open RN shift Dec 14 – 20:\n• Sun Dec 20 day RN: 3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick',
+    '1 open RN shift Dec 14 – 20:\n• Sun Dec 20 day RN: 3 not available then, 1 already working that day, 1 out sick',
   );
   assert.equal((await send('Any open night shifts?')).reply, 'No open night shifts Dec 14 – 20.');
 });
 
 test('the move leaves out the backfill when it frees a post nobody needs, and still comes after asking', async () => {
   const { send, world } = await demo();
+  await send("Give Owen's Saturday night to Nina");
   await send('Every Sunday night needs 0 RNs');
   const fill = await send('Fill Sunday');
   const fixes = fill.messages.at(-1)?.details.fixes ?? [];
   const move = fixes.at(-1);
   assert.deepEqual(
     [fixes.length, move?.message, move?.cost],
-    [4, 'Move Owen Brooks to Sun Dec 20 day', "Changes Owen's Sun shift: needs Owen's OK"],
+    [3, 'Move Owen Brooks to Sun Dec 20 day', "Changes Owen's Sun shift: needs Owen's OK"],
   );
   const before = world().assignments.length;
   const fix = await send(move?.message ?? '');
@@ -289,41 +270,38 @@ test('asking to fill a rule that already matches still fills its openings', asyn
 
 test('a certified minimum counts who holds the certification, not how their post was tagged', async () => {
   const { send, world } = await demo(MONDAY);
-  const tue = '2026-12-15';
-  const cell = () => coverageOn(world(), tue).find((c) => c.shift === 'evening' && c.role === 'CNA');
+  const cell = () => coverageOn(world(), MON).find((c) => c.shift === 'day' && c.role === 'CNA');
 
-  // Priya and Leo both hold memory care; only Leo's post was tagged for it.
-  const raised = await send('Tuesdays need 2 CNAs on evening shift, 2 with memory care');
+  // Maria and Caleb both hold memory care; only Maria's post was tagged for it.
+  const raised = await send('Mondays need 2 CNAs on day shift, 2 with memory care');
   assert.ok(raised.messages.at(-1)?.change);
   assert.deepEqual(
     { open: cell()?.openSkilled, general: cell()?.openGeneral, over: cell()?.over },
     { open: 0, general: 0, over: 0 },
   );
-  const fill = await send('Fill Tuesday evening');
+  const fill = await send('Fill Monday day');
   assert.equal(fill.messages.at(-1)?.change, null);
   await send('Undo');
 
   // With no certified posts, nobody's tag keeps an uncertified cover out.
-  await send('Tuesdays need 2 CNAs on evening shift, 0 with memory care');
-  const leo = world().assignments.find((a) => a.staffId === 'leo-scott' && a.date === tue);
-  assert.ok(leo);
-  const inspect = inspectView(world(), { date: tue, shift: 'evening', role: 'CNA', skill: null });
-  assert.ok(inspect.options.some((o) => o.name === 'Noah Davis'));
-  const handoff = await send("Give Leo's Tuesday to Noah");
+  await send('Mondays need 2 CNAs on day shift, 0 with memory care');
+  const inspect = inspectView(world(), { date: MON, shift: 'day', role: 'CNA', skill: null });
+  assert.ok(inspect.options.some((o) => o.name === 'Hannah Schmidt'));
+  const handoff = await send("Give Maria's Monday to Hannah");
   assert.deepEqual(
     handoff.messages.at(-1)?.change?.diff.added.map((a) => [a.staffId, a.skill]),
-    [['noah-davis', null]],
+    [['hannah-schmidt', null]],
   );
   await send('Undo');
   await send('Undo');
 
   // A higher total opens one general post, and a fill takes it.
-  await send('Tuesdays need 3 CNAs on evening shift, 2 with memory care');
+  await send('Mondays need 3 CNAs on day shift, 2 with memory care');
   assert.deepEqual({ open: cell()?.openSkilled, general: cell()?.openGeneral }, { open: 0, general: 1 });
-  const filled = await send('Fill Tuesday evening');
+  const filled = await send('Fill Monday day');
   assert.deepEqual(
     filled.messages.at(-1)?.change?.diff.added.map((a) => [a.date, a.shift, a.role, a.skill]),
-    [[tue, 'evening', 'CNA', null]],
+    [[MON, 'day', 'CNA', null]],
   );
   await send('Undo');
   assert.equal(cell()?.openGeneral, 1);
@@ -367,10 +345,10 @@ test('zero of one certification keeps the other, and a second certification asks
 
 test('a day whose shifts need more people than hold the role says so', async () => {
   const { send } = await demo();
-  const rn = await send('Weekends need 6 RNs on day shift');
+  const rn = await send('Weekends need 5 RNs on day shift');
   assert.match(
     rn.reply,
-    /Saturday's shifts together need 7 RNs, but the roster has 6: at least 1 will stay open every Saturday\./,
+    /Saturday's shifts together need 6 RNs, but the roster has 5: at least 1 will stay open every Saturday\./,
   );
 });
 
@@ -415,22 +393,22 @@ test('named dates are exactly the dates filled or listed, or it asks which stret
 
 test('a refused cover still offers to log the absence, and leave logged by mistake can be taken back', async () => {
   const { send, world } = await demo();
-  const out = () =>
+  const out = (who = 'priya-rao') =>
     world()
-      .absences.filter((a) => a.staffId === 'maria-garcia')
+      .absences.filter((a) => a.staffId === who)
       .map((a) => [a.start, a.end]);
 
-  const lily = await send('Maria is out Saturday, Lily will cover');
+  const lily = await send('Priya is out Friday, Lily will cover');
   assert.deepEqual(out(), []);
   const [draft] = lily.messages.at(-1)?.details.choices ?? [];
-  assert.equal(draft?.message, "Maria Garcia can't work Sat Dec 19");
+  assert.equal(draft?.message, "Priya Rao can't work Fri Dec 18");
   const logged = await send(draft?.message ?? '');
-  assert.deepEqual(out(), [['2026-12-19', '2026-12-19']]);
+  assert.deepEqual(out(), [['2026-12-18', '2026-12-18']]);
   const cover = logged.messages.at(-1)?.change?.diff.added[0];
   assert.ok(cover && cover.staffId !== 'lily-chen');
 
-  await send('Swap Jordan and Priya Tuesday');
-  const back = await send("Maria isn't out Saturday after all");
+  await send('Swap Ava and Jordan on Friday');
+  const back = await send("Priya isn't out Friday after all");
   assert.deepEqual(out(), []);
   assert.deepEqual(back.messages.at(-1)?.change?.diff.removed, []);
   assert.ok(
@@ -438,14 +416,14 @@ test('a refused cover still offers to log the absence, and leave logged by mista
     'the cover keeps the shift',
   );
   await send('Undo');
-  assert.deepEqual(out(), [['2026-12-19', '2026-12-19']]);
+  assert.deepEqual(out(), [['2026-12-18', '2026-12-18']]);
 
   // Part of a longer stretch: the days around it stay logged.
   await send('Undo');
   await send('Undo');
   await send('Maria is off Dec 21 through Dec 23');
   await send("Cancel Maria's leave on Dec 22");
-  assert.deepEqual(out(), [
+  assert.deepEqual(out('maria-garcia'), [
     ['2026-12-21', '2026-12-21'],
     ['2026-12-23', '2026-12-23'],
   ]);
@@ -506,15 +484,12 @@ test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothin
   const ask = (message: string) => respond(store, null, { message, head: headChange(store), week: MON }, NOW);
 
   const first = (await ask('Fill all open shifts')).messages.at(-1);
-  assert.equal(first?.text, 'Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move');
+  assert.equal(first?.text, 'Fills 2 shifts · 1 RN still open · 3 people to ask');
   assert.equal(first?.change, null);
   // Before anything is written, the preview already carries what the written reply would.
   assert.deepEqual(
     [first?.details.gaps?.map((g) => g.reason), first?.details.fixes?.map((f) => f.kind)],
-    [
-      ['3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick'],
-      ['ask', 'ask', 'ask', 'move'],
-    ],
+    [['3 not available then, 1 already working that day, 1 out sick'], ['ask', 'ask', 'ask']],
   );
   assert.deepEqual(first?.details.notes, [
     'Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
@@ -529,8 +504,8 @@ test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothin
   const late = apply(store, { proposal: first?.id ?? 0, head: headChange(store), week: MON }, NOW);
   assert.match(late.messages.at(-1)?.text ?? '', /^That change was cancelled\./);
 
-  const second = (await ask('Swap Ava and Priya on Friday')).messages.at(-1);
-  assert.equal(second?.text, 'Swaps Ava and Priya on Fri Dec 18');
+  const second = (await ask('Swap Ava and Jordan on Friday')).messages.at(-1);
+  assert.equal(second?.text, 'Swaps Ava and Jordan on Fri Dec 18');
   cancel(store, { proposal: second?.id ?? 0 });
   assert.deepEqual(world(), before);
   assert.equal(headChange(store), 0);
@@ -562,9 +537,9 @@ test('asking someone drafts a message and books nothing; a request off is an app
   assert.match(caleb?.text ?? '', /^No change made\. Maria Garcia is still on Sat Dec 19 day CNA/);
   for (const reply of [lily, nina, caleb]) assert.equal(reply?.details.proposal, undefined);
 
-  const request = await say('Sam requested Friday off');
-  assert.equal(request?.text, "Approves Sam Torres's request: on PTO Fri Dec 18");
-  assert.equal(request?.details.proposal?.summary, "Approved Sam Torres's request: on PTO Fri Dec 18");
+  const request = await say('Ava requested Friday off');
+  assert.match(request?.text ?? '', /^Approves Ava Wilson's request: on PTO Fri Dec 18/);
+  assert.equal(request?.details.proposal?.summary, "Approved Ava Wilson's request: on PTO Fri Dec 18");
 
   const have = await say('We have 3 CNAs on Saturday day');
   assert.equal(have?.details.proposal, undefined);
@@ -578,7 +553,7 @@ test('asking someone drafts a message and books nothing; a request off is an app
 
 test('a manager decision: a refused cover, a held post, a handoff after another change, then apply, refill and undo', async () => {
   const { store, world, holder } = await demo();
-  const sat = '2026-12-19';
+  const fri = '2026-12-18';
   const say = async (message: string) => {
     const reply = (
       await respond(store, null, { message, head: headChange(store), week: MON }, NOW)
@@ -595,53 +570,53 @@ test('a manager decision: a refused cover, a held post, a handoff after another 
     const listed = (await say("What's open this week?")).text;
     assert.equal(Number(/^(\d+) open/.exec(listed)?.[1] ?? 0), open, `${step}: ${listed}`);
     const shown = view.cells
-      .filter((c) => c.date === sat && c.shift === 'day' && c.role === 'CNA')
+      .filter((c) => c.date === fri && c.shift === 'evening' && c.role === 'CNA')
       .flatMap((c) => c.assigned.map((a) => a.staffId))
       .sort();
-    assert.deepEqual(shown, holder(sat, 'day', 'CNA'), step);
+    assert.deepEqual(shown, holder(fri, 'evening', 'CNA'), step);
     // The no-backup mark and the inspector come from one answer to who could take the post.
     const thin = new Set(view.cells.flatMap((c) => c.noBackup));
-    for (const a of world().assignments.filter((x) => x.date === sat && x.shift === 'day')) {
+    for (const a of world().assignments.filter((x) => x.date === fri && x.shift === 'evening')) {
       assert.equal(inspectView(world(), a).options.length === 0, thin.has(a.id), `${step}: ${a.staffId}`);
     }
     assert.equal(view.head, headChange(store), step);
   };
   await agree('start');
 
-  const refused = await say('Maria called out sick Saturday, Lily covers');
+  const refused = await say('Priya called out sick Friday, Lily covers');
   assert.match(
     refused.text,
-    /^Lily isn't certified for memory care, so nothing changed and Maria isn't logged out\. Caleb Reed or Ben Hall could take/,
+    /^Lily isn't certified for memory care, so nothing changed and Priya isn't logged out\. Ben Hall could take/,
   );
   assert.equal(headChange(store), 0);
   await agree('refused cover');
 
-  const askCaleb = await say('Ask Caleb to cover for Maria Saturday');
-  assert.match(askCaleb.text, /^No change made\. Maria Garcia is still on Sat Dec 19 day CNA/);
+  const askCaleb = await say('Ask Ben to cover for Priya Friday');
+  assert.match(askCaleb.text, /^No change made\. Priya Rao is still on Fri Dec 18 evening CNA/);
   assert.equal(headChange(store), 0);
   await agree('held post');
 
-  const yes = "Give Maria's Saturday to Ben";
+  const yes = "Give Priya's Friday to Ben";
   // Something unrelated lands first: the handoff is planned against the schedule as it is then.
-  const swap = await say('Swap Ava and Priya on Friday');
+  const swap = await say('Swap Ava and Jordan on Friday');
   assert.ok(decide(swap)?.change);
   const plan = await say(yes);
   assert.equal(plan.details.proposal?.head, headChange(store));
   assert.deepEqual(
     plan.details.proposal?.diff.added.map((a) => [a.staffId, a.date, a.shift]),
-    [['ben-hall', sat, 'day']],
+    [['ben-hall', fri, 'evening']],
   );
   assert.deepEqual(
     plan.details.proposal?.diff.removed.map((a) => a.staffId),
-    ['maria-garcia'],
+    ['priya-rao'],
   );
-  assert.ok(holder(sat, 'day', 'CNA').includes('maria-garcia'), 'nothing moves before Apply');
+  assert.ok(holder(fri, 'evening', 'CNA').includes('priya-rao'), 'nothing moves before Apply');
   await agree('previewed');
 
   const done = decide(plan);
   assert.ok(done?.change);
-  assert.ok(holder(sat, 'day', 'CNA').includes('ben-hall'));
-  assert.ok(!holder(sat, 'day', 'CNA').includes('maria-garcia'));
+  assert.ok(holder(fri, 'evening', 'CNA').includes('ben-hall'));
+  assert.ok(!holder(fri, 'evening', 'CNA').includes('priya-rao'));
   assert.equal(
     listMessages(store).find((m) => m.id === plan.id)?.details.proposal?.applied,
     done?.change?.id,
@@ -654,10 +629,10 @@ test('a manager decision: a refused cover, a held post, a handoff after another 
 
   assert.match((await say('Undo')).text, /^Undid: Filled/);
   await agree('undid the fill');
-  assert.match((await say('Undo')).text, /^Undid: Ben took Maria's Sat Dec 19 day/);
-  assert.ok(holder(sat, 'day', 'CNA').includes('maria-garcia'));
+  assert.match((await say('Undo')).text, /^Undid: Ben took Priya's Fri Dec 18 evening/);
+  assert.ok(holder(fri, 'evening', 'CNA').includes('priya-rao'));
   assert.deepEqual(
-    world().absences.filter((a) => a.staffId === 'maria-garcia'),
+    world().absences.filter((a) => a.staffId === 'priya-rao'),
     [],
   );
   await agree('undid the cover');

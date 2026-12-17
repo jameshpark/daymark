@@ -14,8 +14,8 @@ import { MON } from './fixtures';
 test('"cancel" sets aside the waiting preview even after a question in between', async () => {
   const c = await conversation();
   const before = c.world();
-  const swap = await c.say('Swap Ava and Priya on Friday');
-  assert.equal(swap.text, 'Swaps Ava and Priya on Fri Dec 18');
+  const swap = await c.say('Swap Ava and Jordan on Friday');
+  assert.equal(swap.text, 'Swaps Ava and Jordan on Fri Dec 18');
   assert.equal(c.pending()?.id, swap.id);
 
   const read = await c.say("Who's working Friday evening?");
@@ -23,7 +23,7 @@ test('"cancel" sets aside the waiting preview even after a question in between',
   assert.equal(c.pending()?.id, swap.id);
 
   const cancelled = await c.say('cancel');
-  assert.equal(cancelled.text, 'Cancelled: Swapped Ava and Priya on Fri Dec 18. Nothing changed.');
+  assert.equal(cancelled.text, 'Cancelled: Swapped Ava and Jordan on Fri Dec 18. Nothing changed.');
   assert.equal(cancelled.details.cancels, swap.id);
   assert.equal(c.pending(), null);
   assert.equal(c.head(), 0);
@@ -32,7 +32,7 @@ test('"cancel" sets aside the waiting preview even after a question in between',
 
 test('"never mind" with nothing waiting says so and leaves the applied change for Undo', async () => {
   const c = await conversation();
-  await c.say('Swap Ava and Priya on Friday');
+  await c.say('Swap Ava and Jordan on Friday');
   c.apply();
   const after = c.world();
   assert.equal(c.head(), 1);
@@ -41,11 +41,11 @@ test('"never mind" with nothing waiting says so and leaves the applied change fo
   const reply = await c.say('never mind');
   assert.equal(
     reply.text,
-    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Swapped Ava and Priya on Fri Dec 18".',
+    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Swapped Ava and Jordan on Fri Dec 18".',
   );
   assert.equal(reply.change, null);
   assert.equal(c.head(), 1);
-  assert.equal(c.undo(), 'Swapped Ava and Priya on Fri Dec 18');
+  assert.equal(c.undo(), 'Swapped Ava and Jordan on Fri Dec 18');
   assert.deepEqual(c.world(), after);
 
   assert.equal((await c.say('cancel that')).change, null);
@@ -201,7 +201,7 @@ test("someone who can't work a day they aren't booked is recorded, and kept off 
 test('leave for one shift keeps the person bookable for the rest of the day', async () => {
   const c = await conversation();
   const reply = await c.say('Maria is out Saturday day');
-  assert.equal(reply.text, 'Maria Garcia unavailable Sat Dec 19 day');
+  assert.match(reply.text, /^Maria Garcia unavailable Sat Dec 19 day · 1 CNA \(memory care\) still open/);
   c.apply();
   assert.deepEqual(
     c
@@ -224,7 +224,7 @@ test('a no keeps that person last for the post: the reply names who is next and 
   const no = await c.press(ask, 'Hannah said no');
   assert.equal(no.text, 'Hannah Schmidt said no to Thu Dec 17 day CNA');
   const next = no.details.notes?.join(' ') ?? '';
-  assert.match(next, /^Who could instead: Jordan Park/);
+  assert.match(next, /^Who could instead: Lily Chen/);
   assert.doesNotMatch(next, /Hannah Schmidt \(/);
   c.apply();
   assert.deepEqual(
@@ -238,7 +238,7 @@ test('a no keeps that person last for the post: the reply names who is next and 
   await c.say('Fill Thursday');
   c.apply();
   assert.deepEqual(c.holders('2026-12-17', 'day', 'CNA').includes('hannah-schmidt'), false);
-  assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('jordan-park'));
+  assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('lily-chen'));
 });
 
 test('a held shift is not open to ask about: leave comes first, and its preview shows the cover', async () => {
@@ -360,27 +360,29 @@ test('a booking that leaves a post with no backup is flagged on the grid once ap
   const c = await conversation();
   await c.say('Fill all open shifts');
   c.apply();
-  const thin = () => scheduleView(c.store, MON, '2026-12-16').cells.flatMap((x) => x.noBackup).length;
-  assert.equal(thin(), 0);
+  const thin = () => scheduleView(c.store, MON, '2026-12-16').cells.flatMap((x) => x.noBackup);
+  const before = thin();
   await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
   c.apply();
-  assert.equal(thin(), 1);
+  const nina = c.world().assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20');
+  assert.ok(nina && thin().includes(nina.id));
+  assert.ok(before.every((id) => thin().includes(id)));
 });
 
 test("a who-to-tell draft goes out of date once a later change rewrites the same person's day, or undoes it", async () => {
   const c = await conversation();
   const changes = () => listMessages(c.store).flatMap((m) => (m.change ? [m.change] : []));
-  await c.say('Maria called out sick Saturday');
+  await c.say('Ava called out sick Friday');
   const callout = c.apply().change;
   assert.ok(callout);
   const [cover] = callout.diff.added;
-  assert.equal(cover?.staffId, 'caleb-reed');
+  assert.equal(cover?.staffId, 'rose-baker');
 
-  await c.say('Swap Ava and Priya on Friday');
+  await c.say('Lily needs Thursday off');
   c.apply();
   assert.deepEqual([...outOfDate(changes())], [], 'a change to other people leaves it standing');
 
-  await c.say("Give Caleb's Saturday to Ben");
+  await c.say("Give Rose's Friday to Hannah");
   const handoff = c.apply().change;
   assert.deepEqual([...outOfDate(changes())], [callout.id]);
 
@@ -501,7 +503,7 @@ test('an answer that is exactly one of the last choices sends that choice, and o
   const asked = await c.say('Maria called out');
   assert.equal(asked.text, 'Which day is Maria Garcia out? Today is Wed Dec 16.');
   const preview = await c.say('Thu Dec 17');
-  assert.equal(preview.text, 'Maria Garcia unavailable Thu Dec 17');
+  assert.match(preview.text, /^Maria Garcia unavailable Thu Dec 17 · /);
   assert.equal(c.pending()?.id, preview.id);
   c.cancel();
 
@@ -515,9 +517,12 @@ test('an answer that is exactly one of the last choices sends that choice, and o
 test('a named certification is checked: someone without it gets a no and who holds it', async () => {
   const c = await conversation();
   const lily = await c.say('Can Lily cover Thursday day CNA with memory care?');
-  assert.match(lily.text, /^No: Lily Chen doesn't hold memory care\. Instead: .* could, with memory care\.$/);
-  const maria = await c.say('Can Maria cover Thursday day CNA with memory care?');
-  assert.match(maria.text, /^Yes, Maria Garcia could take the open Thu Dec 17 day CNA/);
+  assert.match(
+    lily.text,
+    /^No: Lily Chen doesn't hold memory care\. Instead: nobody free holds memory care\./,
+  );
+  const maria = await c.say('Can Maria cover Mon Dec 21 day CNA with memory care?');
+  assert.equal(maria.text, 'Yes, Maria Garcia could take the open Mon Dec 21 day CNA · memory care.');
   assert.equal(
     (await c.say("What's open Thursday with memory care?")).text,
     'No open shifts needing memory care Thu Dec 17.',
@@ -532,19 +537,16 @@ test('a named certification is checked: someone without it gets a no and who hol
 
 test('remove, find cover, hours and enough-staff questions read with no model', async () => {
   const c = await conversation();
-  const removed = await c.say('Remove Maria from Saturday');
+  const removed = await c.say('Remove Ava from Friday');
   assert.equal(removed.details.proposal?.operation, 'replace');
-  assert.deepEqual(removed.details.proposal?.input, { staff: 'Maria Garcia', date: '2026-12-19' });
+  assert.deepEqual(removed.details.proposal?.input, { staff: 'Ava Wilson', date: '2026-12-18' });
   c.cancel();
 
   const find = await c.say('Can you find someone to cover Kevin on Friday night?');
   assert.match(find.text, /^If Kevin can't make it, for Fri Dec 18 night CNA: .* could\.$/);
   assert.equal((await c.say('Who can cover Kevin Friday night?')).text, find.text);
 
-  assert.match(
-    (await c.say('Who has the most hours?')).text,
-    /^Most hours, Dec 14 – 20: Kevin Tran 40\/40h, /,
-  );
+  assert.match((await c.say('Who has the most hours?')).text, /^Most hours, Dec 14 – 20: Amir Ali 40\/40h, /);
   assert.match(
     (await c.say("Who's under their hours?")).text,
     /^\d+ core staff members under their weekly hours Dec 14 – 20, furthest under first: .* and \d+ more\.$/,
@@ -639,7 +641,7 @@ test("undoing a draft week's first fill tells people they're off only if the wee
   assert.equal(applied.change && weekToShow(applied.change, MON), '2026-12-21');
 
   // Undo inside a week people were already told about still tells them.
-  await c.say('Swap Ava and Priya on Friday');
+  await c.say('Swap Ava and Jordan on Friday');
   c.apply();
   const back = await c.say('Undo');
   assert.equal(back.details.unannounced, undefined);
@@ -653,7 +655,7 @@ test("a manager's everyday questions and requests read as meant with no model", 
       'Can Lily cover Thursday day CNA with memory care?',
       /^No: Lily Chen doesn't hold memory care\. Instead: /,
     ],
-    ["Who's working Saturday day and night?", /^Sat Dec 19\nDay: .*\nEvening: .*\nNight: Elena Cruz \(RN\)/],
+    ["Who's working Saturday day and night?", /^Sat Dec 19\nDay: .*\nEvening: .*\nNight: Owen Brooks \(RN\)/],
     ["Who's working Friday and Sunday?", /^Fri Dec 18\n[\s\S]*\n\nSun Dec 20\n/],
     ['How many hours is Kevin working?', 'Kevin Tran is booked 40 of 40 hours Dec 14 – 20.'],
     ['Who is working overtime?', 'Nobody is past 40 hours Dec 14 – 20, so nobody is on overtime.'],
@@ -867,16 +869,16 @@ test('a fill names anyone it books who has an ask out that day, and anyone asked
   c.apply();
   const given = await c.say('Fill Thursday');
   assert.deepEqual(given.details.notes, [
-    "Rose Baker was asked about Thu Dec 17 day CNA and hasn't answered; this gives it to Hannah Schmidt, so let Rose know.",
+    "Rose Baker was asked about Thu Dec 17 day CNA and hasn't answered; this gives it to Lily Chen, so let Rose know.",
   ]);
   c.cancel();
-  await c.say('Ask Hannah to work Thursday day');
+  await c.say('Ask Lily to work Thursday day');
   await c.say('Mark as asked');
   c.apply();
   const booked = await c.say('Fill Thursday');
   assert.ok(
     booked.details.notes?.includes(
-      "Hannah Schmidt was asked about Thu Dec 17 day CNA and hasn't answered; this books them on Thu Dec 17 day.",
+      "Lily Chen was asked about Thu Dec 17 day CNA and hasn't answered; this books them on Thu Dec 17 day.",
     ),
   );
 });

@@ -78,8 +78,8 @@ test('inspector, no-backup mark, cover answer and handoff agree on every booked 
 
 test('they still agree with people out, viewed from Monday', async () => {
   const store = await seeded([
-    ['ava-wilson', '2026-12-15'],
-    ['maya-king', '2026-12-15'],
+    ['jordan-park', '2026-12-15'],
+    ['caleb-reed', '2026-12-15'],
   ]);
   assert.deepEqual(disagreements(store, MON), []);
 });
@@ -87,9 +87,9 @@ test('they still agree with people out, viewed from Monday', async () => {
 test('a holder whose leaving opens a plain post is judged on that post, not the tile', async () => {
   const store = await seeded();
   const world = loadWorld(store);
-  const leo = world.assignments.find((a) => a.staffId === 'leo-scott' && a.date === '2026-12-15');
-  assert.ok(leo);
-  const inspect = inspectView(world, leo);
+  const caleb = world.assignments.find((a) => a.staffId === 'caleb-reed' && a.date === '2026-12-16');
+  assert.ok(caleb);
+  const inspect = inspectView(world, caleb);
   assert.equal(inspect.post.skill, null);
   assert.ok(inspect.options.some((o) => o.name === 'Noah Davis'));
 });
@@ -112,5 +112,5 @@ test('a cover question keeps its role, and an empty answer shows the same ways t
   assert.match(sunday.text, /no direct cover/);
   const inspect = inspectView(world, { date: '2026-12-20', shift: 'day', role: 'RN', skill: null });
   assert.deepEqual(sunday.details?.fixes, inspect.fixes);
-  assert.ok(inspect.fixes.some((f) => f.text.startsWith('Move Owen')));
+  assert.ok(inspect.fixes.some((f) => f.text.startsWith('Ask Nina')));
 });

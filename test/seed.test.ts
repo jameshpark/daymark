@@ -5,7 +5,7 @@ import type { Staff, World } from '../src/domain/model';
 import { Bookings, findBlocker } from '../src/scheduler/constraints';
 import { openPosts } from '../src/scheduler/coverage';
 import { fill } from '../src/scheduler/fill';
-import { afterEdit, planAssign, planCallout, planSwap } from '../src/scheduler/plans';
+import { afterEdit, planCallout, planSwap } from '../src/scheduler/plans';
 import { findRepair } from '../src/scheduler/repair';
 import { Store } from '../src/server/db';
 import { loadWorld } from '../src/server/repo';
@@ -56,7 +56,7 @@ for (const monday of [MON, '2026-12-28']) {
     assert.deepEqual(fill(world, openPosts(world, next)).gaps, [], 'next week fills completely');
   });
 
-  test(`${monday}: the first fill covers two and leaves Sunday day RN, which one move closes`, async () => {
+  test(`${monday}: the first fill covers two and leaves Sunday day RN, which only someone's yes closes`, async () => {
     const world = await seeded(monday);
     const { added, gaps } = fill(world, openPosts(world, weekDates(monday)));
     assert.equal(added.length, 2);
@@ -72,39 +72,43 @@ for (const monday of [MON, '2026-12-28']) {
     });
     const gap = gaps[0]?.post;
     assert.ok(gap);
-    const repair = findRepair(after, gap);
-    assert.deepEqual(
-      [repair?.mover.name, repair?.move.shift, repair?.backfill?.staff.name],
-      ['Owen Brooks', 'night', 'Nina Shah'],
-    );
-    const owen = who(after, 'Owen');
-    const fix = planAssign(after, owen, { date: sun, shift: 'day', role: null }, who(after, 'Nina'));
-    assert.ok(fix.ok);
-    assert.deepEqual(openPosts(afterEdit(after, fix.edit), weekDates(monday)), []);
+    assert.equal(findRepair(after, gap), null);
     assert.deepEqual(
       gaps.map((g) => [describe(g.post), g.reason]),
-      [
-        [
-          `${sun} day RN`,
-          '3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick',
-        ],
-      ],
+      [[`${sun} day RN`, '3 not available then, 1 already working that day, 1 out sick']],
     );
   });
 
-  test(`${monday}: Maria's Saturday call-out is covered by someone certified for memory care`, async () => {
+  test(`${monday}: memory care is scarce on Saturday: Maria's day has no direct cover, only people to ask`, async () => {
     const world = await seeded(monday);
-    const plan = planCallout(world, who(world, 'Maria'), sat, sat, 'sick');
+    const plan = planCallout(world, who(world, 'Maria'), sat, sat, 'pto');
     assert.ok(plan.ok);
-    assert.deepEqual(plan.gaps, []);
-    const [cover] = plan.edit.add;
-    assert.equal(cover?.skill, 'memory_care');
-    assert.equal(cover?.staffId, who(world, 'Caleb').id);
+    assert.deepEqual(plan.edit.add, []);
+    assert.deepEqual(
+      plan.gaps.map((g) => describe(g.post)),
+      [`${sat} day CNA memory_care`],
+    );
   });
 
-  test(`${monday}: Jordan and Priya can swap Tuesday`, async () => {
+  test(`${monday}: Ava and Jordan can swap Friday`, async () => {
     const world = await seeded(monday);
-    const plan = planSwap(world, who(world, 'Jordan'), who(world, 'Priya'), addDays(monday, 1));
+    const plan = planSwap(world, who(world, 'Ava'), who(world, 'Jordan'), addDays(monday, 4));
     assert.ok(plan.ok, plan.ok ? '' : plan.reason);
+  });
+
+  test(`${monday}: contracts carry about 1.27x the week's posts, and full-timers end near their hours`, async () => {
+    const world = await seeded(monday);
+    const contracted = world.staff.reduce((n, s) => n + s.maxHours, 0);
+    assert.equal(contracted, 640);
+    assert.equal(
+      openPosts(world, weekDates(monday)).length +
+        world.assignments.filter((a) => weekDates(monday).includes(a.date)).length,
+      63,
+    );
+    const week = weekDates(monday);
+    for (const s of world.staff.filter((x) => x.employment === 'full_time')) {
+      const hours = world.assignments.filter((a) => a.staffId === s.id && week.includes(a.date)).length * 8;
+      assert.ok(hours >= s.maxHours - 8, `${s.name} ${hours}h`);
+    }
   });
 }

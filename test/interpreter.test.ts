@@ -208,8 +208,8 @@ const cases: [string, unknown][] = [
   ],
   ['Take Hannah off Friday', { name: 'replace', input: { staff: 'Hannah Schmidt', date: '2026-12-18' } }],
   [
-    "Give Ethan's Monday to Sofia",
-    { name: 'replace', input: { staff: 'Ethan Walker', date: MON, replacement: 'Sofia Ruiz' } },
+    "Give Ava's Monday to Hannah",
+    { name: 'replace', input: { staff: 'Ava Wilson', date: MON, replacement: 'Hannah Schmidt' } },
   ],
   [
     'Lily covers for Maria Saturday',

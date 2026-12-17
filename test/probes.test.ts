@@ -88,10 +88,10 @@ test('asking, a request and an observation are told apart', async () => {
     /^Approved Maria Garcia's request/,
   );
   assert.equal((await say('We have 3 CNAs Saturday day')).details.proposal, undefined);
-  const both = await say('Sam is out sick on Friday, ask Lily to cover');
+  const both = await say('Ava is out sick on Friday, ask Lily to cover');
   assert.deepEqual(
     both.details.choices?.map((c) => c.message),
-    ['Sam Torres called out sick Fri Dec 18'],
+    ['Ava Wilson called out sick Fri Dec 18'],
   );
 });
 
@@ -120,8 +120,8 @@ test('every answer about cover comes from the inspector’s search', async () =>
   const { say, world } = await demo();
   assert.match((await say('Who can cover Sunday day RN?')).text, /no direct cover/);
   assert.match(
-    (await say('Can Owen cover Sunday day RN?')).text,
-    /^Not directly: Owen Brooks works Sun Dec 20 night RN/,
+    (await say('Can Nina cover Sunday day RN?')).text,
+    /^No: Nina doesn't work Sunday days\. Instead: /,
   );
   assert.match(
     (await say('Can Lily cover for Maria Saturday as RN?')).text,
@@ -165,7 +165,7 @@ test('every drafted command reads back as the change it names', async () => {
     const name = c.call?.operation ?? '';
     reads(c.message, name, { staff: 'Nina Shah' });
   }
-  for (const c of (await say('Sam is out sick on Friday, ask Lily to cover')).details.choices ?? [])
+  for (const c of (await say('Ava is out sick on Friday, ask Lily to cover')).details.choices ?? [])
     reads(c.message, 'callout');
   for (const c of (await say('Maria is out Saturday, Lily will cover')).details.choices ?? [])
     reads(c.message, 'callout');
@@ -176,13 +176,12 @@ test('an old draft sent after the schedule moved is planned again at its cost no
   const { store, say, accept, world } = await demo();
   const fill = await accept('Fill all open shifts');
   const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message?.includes('Grace'));
-  assert.match(grace?.text ?? '', /32\/40h/);
-  await accept('Every Friday day needs 2 RNs');
-  await accept('Put Grace on Friday day RN');
+  assert.match(grace?.text ?? '', /overtime, 40 → 48h/);
+  await accept('Take Grace off Thursday day');
   const head = headChange(store);
   const before = world();
   const again = await say(grace?.message ?? '');
-  assert.match(again.text, /A yes means [^.]*overtime, 40 → 48h/);
+  assert.match(again.text, /A yes means Agreed to pick up \(usually off Sunday days\)\./);
   assert.equal(headChange(store), head);
   assert.deepEqual(world(), before);
 });
@@ -200,14 +199,12 @@ test('"the rest of the week" on Wednesday fills from Wednesday', async () => {
 });
 
 test('a preview shows the gap it would leave and the ways to close it, before Apply', async () => {
-  const { store, accept } = await demo();
-  await accept('Maria is out Saturday');
-  await accept('Caleb is out Saturday');
-  const model = scripted({ call: ['callout', { staff: 'Ben', start: '2026-12-19', kind: 'sick' }] });
+  const { store } = await demo();
+  const model = scripted({ call: ['callout', { staff: 'Maria', start: '2026-12-19', kind: 'sick' }] });
   const sent = await respond(
     store,
     model,
-    { message: 'Ben is under the weather Saturday', week: MON, head: headChange(store) },
+    { message: 'Maria is under the weather Saturday', week: MON, head: headChange(store) },
     NOW,
   );
   const preview = sent.messages.at(-1);

@@ -4,7 +4,7 @@ A weekly staffing desk for a senior care community. Tell it what changed; it sho
 
 ![The first reply to "Fill all open shifts": a preview that fills two posts, shows them as proposed tiles on the week, leaves one RN open with the people who could be asked, and waits for Apply](docs/screenshot.png)
 
-The demo is Willow House, an assisted living and memory care community: 30 staff across RN, LPN, CNA and Med Tech, two certifications (memory care, med pass), full-time, part-time and PRN, each with their own availability, preferred shift and time off. Last week is closed, this week is in progress with a few gaps, and next week is an empty draft.
+The demo is Willow House, an assisted living and memory care community: 23 staff across RN, LPN, CNA and Med Tech (8 full-time, 10 part-time, 5 PRN), two certifications (memory care, med pass), each with their own availability, preferred shift and time off. Their contracts carry about 1.27x the hours the week's posts need, full-timers end the week at or near 40 hours, and only five people hold memory care. Last week is closed, this week is in progress with three open shifts, and next week is an empty draft.
 
 ## Run
 
@@ -16,13 +16,19 @@ Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev`
 
 ## The 60-second tour
 
-1. Click **Fill all open shifts**. The reply is one line, "Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move", with **Apply** and **Cancel** right under it. The week shows the two people as dashed "Proposed" tiles; the counts don't move. The preview card says why each person won, that Sunday's day RN would stay open and why, and who could be asked. Press **Apply**.
-2. Click **Nina agreed** on the first way to close the gap. It drafts "Nina Shah agreed to work Sun Dec 20 day RN" into the box; press Enter, then **Apply**. After Apply it's 63 of 63, and the summary adds "1 with no backup": Nina's tile gets a small mark, and selecting it says nobody else could take it without asking.
-3. Type "Maria called out sick Saturday, Lily covers". Lily isn't certified for memory care, so nothing changes, and the reply names Caleb and Ben, who could. Type "Ask Caleb to cover for Maria Saturday": you get a message to send Caleb ("Drafts, nothing is sent"), and nothing is booked. "Caleb said no" books nothing either, and offers **Ask Ben**, who could. Send that and you get **Ben agreed**; click it, send, and the preview hands Maria's Saturday to Ben: Maria struck through, Ben proposed, and **Who to tell**: "Maria G.: off Sat Dec 19, covered" and Ben's new shift. Press **Apply**; **Copy messages** copies a text for each.
-4. Type "Swap Jordan and Priya on Tuesday" and press **Cancel**: nothing changes. Send it again and **Apply** it.
-5. Press **Undo**. The reply names exactly what it reversed, and the undone card's Copy messages reads "Out of date". Reload the page: the schedule, the chat and the undo target are all still there.
+1. Click **Fill all open shifts**. The reply is one line, "Fills 2 shifts · 1 RN still open · 3 people to ask", with **Apply** and **Cancel** right under it. The week shows the two people as dashed "Proposed" tiles; the counts don't move. The preview card says why each person won, that Sunday's day RN would stay open and why, and who could be asked. Press **Apply**.
 
-Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it in one preview, and last week refuses changes.
+Then the hard Saturday. Memory care is the scarce certification, and on Saturday the only holders not already working are Caleb, who'd go into overtime, and Ben, a PRN who doesn't usually work Saturdays.
+
+2. Type "This Saturday day shift needs 3 CNAs, 2 with memory care" (say there's a family event). The preview reads "Day CNA 2 (1 memory care) → 3 (2 memory care) on Sat Dec 19 only" and adds one open post. **Apply**.
+3. Type "Maria is on PTO Saturday". The preview strikes Maria through, records the PTO once, and says nobody can take her memory care post as things stand, with **Ask Ben** and **Ask Caleb**. **Apply**: two memory care posts are open on Saturday.
+4. Click **Ask Caleb**. You get a message to send ("Drafts, nothing is sent") and nothing is booked. Click **Caleb said no** and **Apply**: Caleb now ranks last for that post with "said no".
+5. Click **Ask Ben**, then **Ben agreed**, and **Apply**: Ben is on Saturday day. Caleb calls back after all: type "Caleb agreed" and **Apply**. Saturday is full, and each change card lists who to tell.
+6. Type "Ben called out sick Saturday" and **Apply**. Maria's PTO stays where it was. The reply says honestly that no single move works and nobody could take it by agreeing to a stretch, so one memory care post stays open, and the inspector shows why each CNA can't.
+7. Press the arrow to next week: Saturday shows the standing rule again, 2 CNAs with 1 memory care.
+8. Type "Rose called out sick Saturday" (the wrong person) and **Apply**, then press **Undo**. The reply names exactly what it reversed and the schedule is back as it was. Reload the page: the schedule, the chat and the undo target are all still there.
+
+Then try "Fill all open shifts" on next week's empty draft: it staffs it in one preview. Days before today refuse changes.
 
 ## How it decides
 
@@ -34,11 +40,11 @@ Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it
 ## Design decisions
 
 - **A schedule is promises to people, so nothing changes until you Apply a preview that shows exactly what changes and who has to hear about it. Undo is the only other write.** Every change you type, every button and every model reading comes back as a typed proposal the server plans: posts added and removed with reasons, rule totals before and after, absences, the gaps it would leave and the ways to close them, who to tell, and every date it touches, including weeks not on screen. The newest waiting preview also shows on the week as dashed tiles. **Apply** writes it only if the schedule is still the one it was planned on and the plan comes out the same; otherwise you see it planned again at today's cost. **Cancel**, or typing "cancel" or "never mind", sets it aside, even after questions in between; with no preview waiting it says so and never undoes. Only one preview waits at a time: a newer one replaces it. Enter never applies. `preview`, `apply` and `cancel` in `src/server/chat/index.ts`.
-- **Asking isn't booking.** "Ask Caleb to cover for Maria Saturday", "check with Caleb" and "see if Caleb can" draft a message to Caleb and record who was asked about which post. "Caleb agreed" then books exactly that post, as Caleb's cover for Maria; if the post changed since, it asks again. "Caleb said no" keeps him off that post in fill, cover answers and asks, and names who could instead. "Sam asked for Friday off" is a request, so its preview reads as approving it. "We have 3 CNAs Saturday" describes the week, so it's answered, never turned into a rule.
-- **Ask before you move anyone.** A gap lists up to three people who'd only stretch an askable rule (PRN first, then the lowest share of contracted hours, overtime past 40h last), then the one same-day move, each with who has to agree and which booked shifts change. Options for a post someone already holds read "if Nina can't make it" and book only on a yes. A booked shift is a promise, so on the seed asking Nina (one OK, nothing else changes) leads the move (two OKs, and Owen's shift changes). "Nina Shah agreed to work Sun Dec 20 day RN" stretches only those rules and undoes like any change. `whoToAsk` in `src/scheduler/rank.ts`, `fixesFor` in `src/scheduler/repair.ts`, `planAgreed` in `src/scheduler/plans.ts`.
+- **Asking isn't booking.** "Ask Caleb to work Saturday day", "check with Caleb" and "see if Caleb can" draft a message to Caleb; nothing is booked. A post someone still holds isn't open to ask about: the reply offers to log their leave first. "Caleb agreed" books exactly the post he was asked about; with two asks out it asks which, and if that post was filled or changed since, it asks again rather than booking another. "Caleb said no" is a preview like any change: once applied it ranks him last for that post with "said no", naming him still books him, Undo takes it back, and a later yes is accepted. "Ava asked for Friday off" is a request, so its preview reads as approving it. "We have 3 CNAs Saturday" describes the week, so it's answered, never turned into a rule.
+- **Ask before you move anyone.** A gap lists up to three people who'd only stretch an askable rule (PRN first, then the lowest share of contracted hours, overtime past 40h last), then the one same-day move, each with who has to agree and which booked shifts change. Options for a post someone already holds read "if Nina can't make it" and book only on a yes. A booked shift is a promise, so asking someone (one OK, nothing else changes) always comes before a move (two OKs, and someone's shift changes). "Nina Shah agreed to work Sun Dec 20 day RN" stretches only those rules and undoes like any change. `whoToAsk` in `src/scheduler/rank.ts`, `fixesFor` in `src/scheduler/repair.ts`, `planAgreed` in `src/scheduler/plans.ts`.
 - **Every change card says who to tell.** A change isn't done until the people on it know. The card works it out from the diff, one line per person, and leaves out why anyone else is away. **Copy messages** puts a text for each on the clipboard; Daymark contacts nobody. `src/domain/tell.ts`, with no stored state.
 - **One answer to "who can take this post".** The inspector's options, the no-backup flag, "Can Noah cover for Leo Thursday?", handoffs and the same-day move all come from `whoCanTake` in `src/scheduler/cover.ts`, and `test/probes.test.ts` holds them to it. When nobody can take a post directly, the reply says "no direct cover" and shows who could be asked and the move.
-- **Flag posts with no backup.** A filled post nobody else could take without asking is the next call-off you can't cover. On the seed a filled week has none, after Nina agrees there's one (Nina's Sunday day), and next week filled has one. The coverage line counts them, the tile gets a quiet mark and the inspector says why. `withoutBackup` in `src/server/views.ts`.
+- **Flag posts with no backup.** A filled post nobody else could take without asking is the next call-off you can't cover. On a roster this lean that's a lot of them: 17 of this week's posts once it's filled, mostly memory care, med techs and nights. The coverage line counts them, the tile gets a quiet mark and the inspector says why. `withoutBackup` in `src/server/views.ts`.
 
 ## Where the AI sits
 
@@ -70,9 +76,9 @@ No message writes. The local grammar, a model and the fallback all produce the s
 
 - Greedy fill plus one move, not a solver: every pick is explainable, but a gap that needs two moves stays a gap.
 - sql.js writes the whole file after each change: no native build on any Node version, fine for one desk, wrong for many writers.
-- Each turn loads every row. That's fine at 30 people and a few weeks; past a few hundred staff I'd query by week.
+- Each turn loads every row. That's fine at 23 people and a few weeks; past a few hundred staff I'd query by week.
 - One certified subset per shift and role ("2 of the 4 day CNAs need memory care"), not arbitrary skill mixes.
-- Weeks close, not days: you can still correct Monday on Wednesday.
+- Days before today are a read-only record, so a wrong entry for Monday can't be corrected on Wednesday.
 
 ## Open questions and the assumptions I made
 
@@ -82,9 +88,10 @@ No message writes. The local grammar, a model and the fallback all produce the s
 - **What's the overtime policy, and are doubles or stay-overs allowed?** I assumed overtime starts past 40 hours and is allowed only if the person agrees, so they're asked last. One shift a day and 10 hours' rest are hard, so a double or a stay-over is never offered.
 - **Fixed numbers, or ratios and census?** I assumed fixed totals per shift and role, with a certified subset, that the manager changes by chat.
 - **One community or many?** I assumed one. Nobody floats between buildings.
-- **Who adds and removes staff?** The roster is the seed's 30 people; chat changes usual days but can't hire anyone. I'd want to know whether the roster lives in an HR system first, since that would be the source of truth rather than this app.
+- **Who adds and removes staff?** The roster is the seed's 23 people; chat changes usual days but can't hire anyone. I'd want to know whether the roster lives in an HR system first, since that would be the source of truth rather than this app.
 - **When does a change to usual days start?** Today, always. "Priya can't work Mondays from January" would need a start date on availability, like coverage rules have.
-- **How many hours does the roster carry?** The seed's contracts add up to 1,008 hours a week against 504 hours of posts, about 2x, so "Who's under their hours?" lists 27 of 28 core staff. A real community runs nearer 1.1 to 1.3x. Cutting contracts to 616 hours (1.2x) makes this week's posted schedule break the new caps (Kevin's five nights alone are 40 hours), so it means redrawing the roster and the posted week. I'd do that against a real community's numbers rather than guess.
+- **How many hours does the roster carry?** I assumed contracts about 1.27x the posts (640 hours against 504), the low end of what I'd expect a community to carry, with memory care the thinnest: 136 certified hours against 112 hours of certified posts, and those people also work plain posts. I'd check it against a real community's numbers.
+- **Who corrects the record for a past day?** I assumed nobody here: days before today are read-only, so a shift worked by someone other than who's booked stays wrong in Daymark. I'd want to know whether payroll or timekeeping owns that correction.
 
 ## Config
 

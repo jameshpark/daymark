@@ -29,7 +29,7 @@ test('the schedule opens on this week and moves across the seeded weeks', async 
   assert.equal(now.closed, false);
   assert.deepEqual([now.prevWeek, now.nextWeek], ['2026-12-07', '2026-12-21']);
   assert.deepEqual([booked(now), open(now)], [60, 3]);
-  assert.equal(now.staff.find((s) => s.id === 'maria-garcia')?.hours, 24);
+  assert.equal(now.staff.find((s) => s.id === 'maria-garcia')?.hours, 40);
   assert.deepEqual(
     now.absences.map((a) => a.staffId),
     ['tessa-martin'],
@@ -95,7 +95,7 @@ test('the inspector ranks who could take a post and says why everyone else in th
   const world = loadWorld(store);
 
   const thursday = inspectView(world, { date: '2026-12-17', shift: 'day', role: 'CNA', skill: null });
-  assert.equal(thursday.options[0]?.name, 'Hannah Schmidt');
+  assert.equal(thursday.options[0]?.name, 'Lily Chen');
   assert.ok(thursday.blocked.every((b) => b.why.length > 0));
 
   const sunday = inspectView(world, { date: '2026-12-20', shift: 'day', role: 'RN', skill: null });
@@ -121,18 +121,35 @@ test('weeks with only leave in them can be reached', async () => {
   assert.equal(scheduleView(store, '2026-12-28', TODAY).nextWeek, '2027-01-04');
 });
 
-test('after the tour fills the week, only the post nobody else could take without asking has no backup', async () => {
+test('after the fill, the posts nobody else could take without asking are the ones with no backup', async () => {
   const store = await seeded();
   const send = (message: string) =>
     sendAndApply(store, null, { message, head: headChange(store), week: MON }, NOW);
-  const thin = () => scheduleView(store, MON, TODAY).cells.flatMap((c) => c.noBackup);
+  const thin = () =>
+    scheduleView(store, MON, TODAY)
+      .cells.flatMap((c) => c.noBackup)
+      .sort((a, b) => a - b);
+  const unbacked = () => {
+    const world = loadWorld(store);
+    return world.assignments
+      .filter((a) => a.date >= TODAY && a.date <= '2026-12-20')
+      .filter((a) => {
+        const inspect = inspectView(world, a);
+        return inspect.needed && inspect.options.length === 0;
+      })
+      .map((a) => a.id)
+      .sort((a, b) => a - b);
+  };
 
   await send('Fill all open shifts');
-  assert.deepEqual(thin(), []);
+  const before = thin();
+  assert.ok(before.length > 0, 'memory care and the RN posts are thin on this roster');
+  assert.deepEqual(before, unbacked());
   await send('Nina Shah agreed to work Sun Dec 20 day RN');
   const nina = loadWorld(store).assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20');
-  assert.deepEqual(thin(), [nina?.id]);
   assert.ok(nina);
+  assert.deepEqual(thin(), unbacked());
+  assert.ok(thin().includes(nina.id));
   const inspect = inspectView(loadWorld(store), nina);
   assert.deepEqual([inspect.options, inspect.fixes.length > 0], [[], true]);
 

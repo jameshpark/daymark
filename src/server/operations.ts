@@ -699,9 +699,14 @@ function working(world: World, date: IsoDate, only: Shift | undefined, closed: b
         return `${nameOf(world, a.staffId)} (${postLabel({ role: a.role, skill })})`;
       }),
     );
-    const open = here
-      .filter((c) => !closed && c.openSkilled + c.openGeneral > 0)
-      .map((c) => `${c.openSkilled + c.openGeneral} ${ROLE_LABEL[c.role]} open`);
+    const open = closed
+      ? []
+      : here.flatMap((c) => [
+          ...(c.openSkilled
+            ? [`${c.openSkilled} ${postLabel({ role: c.role, skill: c.rule.skill })} open`]
+            : []),
+          ...(c.openGeneral ? [`${c.openGeneral} ${ROLE_LABEL[c.role]} open`] : []),
+        ]);
     const all = [...people, ...open];
     return all.length ? [`${SHIFT_INFO[shift].label}: ${all.join(', ')}.`] : [];
   });

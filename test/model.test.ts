@@ -69,21 +69,21 @@ async function demo(translator: Translator) {
 
 test("a model's change is only a preview: nothing moves until Apply, which writes exactly what it showed", async () => {
   const { translator } = scripted([
-    text('Done! Bob is covering for Maria.'),
-    call('callout', { staff: 'Maria', start: '2026-12-19', kind: 'sick' }),
+    text('Done! Bob is covering for Priya.'),
+    call('callout', { staff: 'Priya', start: '2026-12-18', kind: 'sick' }),
   ]);
   const { store, send, applyTo, world } = await demo(translator);
   const before = world();
 
-  const preview = await send('Maria is under the weather Saturday');
-  assert.equal(preview.reply, 'Maria Garcia out sick Sat Dec 19');
+  const preview = await send('Priya is under the weather Friday');
+  assert.equal(preview.reply, 'Priya Rao out sick Fri Dec 18');
   assert.equal(preview.last?.handledBy, 'model');
   assert.equal(preview.last?.change, null);
   const proposal = preview.last?.details.proposal;
   assert.ok(proposal && preview.last);
   assert.deepEqual(
     proposal.diff.absencesAdded.map((a) => [a.staffId, a.start, a.end, a.kind]),
-    [['maria-garcia', '2026-12-19', '2026-12-19', 'sick']],
+    [['priya-rao', '2026-12-18', '2026-12-18', 'sick']],
   );
   assert.deepEqual(world(), before);
   assert.equal(headChange(store), 0);
@@ -91,7 +91,7 @@ test("a model's change is only a preview: nothing moves until Apply, which write
 
   const applied = applyTo(preview.last.id);
   assert.equal(applied.ok, true);
-  assert.match(applied.reply, /^Maria Garcia out sick Sat Dec 19\./);
+  assert.match(applied.reply, /^Priya Rao out sick Fri Dec 18\./);
   const diff = applied.last?.change?.diff;
   const ids = (rows: { id: number }[]) => rows.map(({ id: _, ...rest }) => rest);
   assert.ok(diff);

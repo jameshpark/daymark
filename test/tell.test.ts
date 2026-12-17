@@ -30,6 +30,7 @@ const lines = (t: ReturnType<typeof whoToTell>) => t.notices.map((n) => n.line);
 test('a move and its backfill: the mover hears what changed, the backfill hears about the new shift', async () => {
   const send = await demo();
   await send('Fill all open shifts');
+  await send("Give Owen's Saturday night to Nina");
   const move = await send('Move Owen Brooks to Sun Dec 20 day and have Nina Shah cover the night');
   assert.deepEqual(lines(move), [
     'Owen B.: Sun Dec 20 now day 7a-3p, was night',
@@ -50,24 +51,24 @@ test('a move and its backfill: the mover hears what changed, the backfill hears 
 
 test("a call-out tells the person they're covered and the cover about the shift, and nobody why", async () => {
   const send = await demo();
-  const callout = await send('Maria called out sick Saturday');
+  const callout = await send('Priya called out sick Friday');
   assert.deepEqual(lines(callout), [
-    'Maria G.: off Sat Dec 19, covered',
-    'Caleb R.: new shift Sat Dec 19 day 7a-3p',
+    'Priya R.: off Fri Dec 18, covered',
+    'Ben H.: new shift Fri Dec 18 evening 3p-11p',
   ]);
   for (const n of callout.notices) assert.doesNotMatch(n.message, /sick|out sick|covering/i);
-  const caleb = callout.notices.find((n) => n.staffId === 'caleb-reed');
-  assert.doesNotMatch(caleb?.message ?? '', /Maria/);
-  const maria = callout.notices.find((n) => n.staffId === 'maria-garcia');
-  assert.doesNotMatch(maria?.message ?? '', /Caleb/);
+  const ben = callout.notices.find((n) => n.staffId === 'ben-hall');
+  assert.doesNotMatch(ben?.message ?? '', /Priya/);
+  const priya = callout.notices.find((n) => n.staffId === 'priya-rao');
+  assert.doesNotMatch(priya?.message ?? '', /Ben/);
 });
 
 test('a swap tells both people their new shift', async () => {
   const send = await demo();
-  const swap = await send('Swap Ava and Priya on Friday');
+  const swap = await send('Swap Ava and Jordan on Friday');
   assert.deepEqual(lines(swap), [
     'Ava W.: Fri Dec 18 now evening 3p-11p, was day',
-    'Priya R.: Fri Dec 18 now day 7a-3p, was evening',
+    'Jordan P.: Fri Dec 18 now day 7a-3p, was evening',
   ]);
 });
 
@@ -76,7 +77,7 @@ test('a fill of the empty draft week reads as one line, with a message for every
   const small = await send('Fill all open shifts');
   assert.deepEqual(lines(small), [
     'Anika P.: new shift Fri Dec 18 evening 3p-11p',
-    'Hannah S.: new shift Thu Dec 17 day 7a-3p',
+    'Lily C.: new shift Thu Dec 17 day 7a-3p',
   ]);
   assert.equal(small.summary, null);
 
