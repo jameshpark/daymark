@@ -234,12 +234,23 @@ function whoCould(
       );
     }
   }
+  if (t.left && !t.needed) {
+    return reply(
+      `${firstName(t.left)} is over the rule on ${formatShift(t.post.date, t.post.shift)}, so nobody needs to cover if they can't make it.`,
+    );
+  }
   const top = named(t.ranking.eligible);
   if (top.length) return reply(`${lead} ${listOf(top)} could.`);
   const { fixes, noFix } = waysToClose(t);
   const why = explainGap(t.world.staff, t.post, t.ranking);
   const text = `${lead} no direct cover (${why}).`;
   if (!fixes.length) return reply(`${text} ${noFix ?? ''}`.trim());
+  // The post is still held: what could be done if it opens is said, not drafted.
+  if (t.left) {
+    return reply(
+      `${text} It would take one of these, fewest people first: ${fixes.map((f) => f.text).join('; ')}.`,
+    );
+  }
   return {
     kind: 'reply',
     ok: true,

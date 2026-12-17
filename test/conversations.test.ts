@@ -826,3 +826,33 @@ test('time questions answer for the week and the days asked about, in the unit a
     .filter((line) => /^\w{3} Dec \d+$/.test(line));
   assert.deepEqual(days, ['Thu Dec 17', 'Sat Dec 19']);
 });
+
+test('cover for a post someone still holds is said in words, and a holder over the rule needs none', async () => {
+  const c = await conversation();
+  await c.say('Fill all open shifts');
+  c.apply();
+  await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
+  c.apply();
+  const nina = await c.say('Who can cover for Nina Sunday?');
+  assert.match(
+    nina.text,
+    /^If Nina can't make it, for Sun Dec 20 day RN: no direct cover \(.+\)\. It would take one of these, fewest people first: Ask James Wu/,
+  );
+  // Nothing on it reads as an open gap or drafts a change for a post Nina still holds.
+  assert.equal(nina.details.gaps, undefined);
+  assert.equal(nina.details.fixes, undefined);
+  assert.equal(nina.details.choices, undefined);
+  const held = c.world().assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20');
+  assert.ok(held);
+  assert.ok(inspectView(c.world(), held).fixes.length > 0, 'the inspector keeps its options');
+
+  await c.say('Every Saturday day needs 1 CNA, 1 with memory care');
+  c.apply();
+  const rose = c.world().assignments.find((a) => a.staffId === 'rose-baker' && a.date === '2026-12-19');
+  assert.ok(rose);
+  assert.equal(inspectView(c.world(), rose).needed, false);
+  assert.equal(
+    (await c.say('Who can cover for Rose Saturday?')).text,
+    "Rose is over the rule on Sat Dec 19 day, so nobody needs to cover if they can't make it.",
+  );
+});
