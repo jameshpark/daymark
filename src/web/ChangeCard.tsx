@@ -25,6 +25,8 @@ interface Line {
   tone: Tone;
   text: string;
   why?: string;
+  /** The why only on hover: a routine pick's reason, or why nobody could take a post. */
+  quiet?: boolean;
 }
 
 /** Routine picks shown before "Show all". */
@@ -96,6 +98,7 @@ export function ChangeCard({
     tone: 'add',
     text: `${name(a.staffId)} on ${describePost(a)}`,
     why: a.reason,
+    quiet: true,
   });
   // What needs a decision comes first: posts left open and the ways to close them, then people
   // whose booked shifts or days change, then rules and asks. Routine picks follow, a few at a time.
@@ -107,7 +110,7 @@ export function ChangeCard({
       if (state === 'filled') return { key, tone: 'filled' as const, text: `Filled since: ${post}` };
       if (state === 'closed') return { key, tone: 'filled' as const, text: `No longer open: ${post}` };
       const label = { open: 'Still open', unknown: 'Left open', projected: 'Would stay open' }[state];
-      return { key, tone: 'open' as const, text: `${label}: ${post}`, why: g.reason };
+      return { key, tone: 'open' as const, text: `${label}: ${post}`, why: g.reason, quiet: true };
     }),
     ...(diff?.absencesAdded ?? []).map((a) => ({ key: `a${a.id}`, tone: 'add' as const, text: away(a) })),
     ...(diff?.absencesRemoved ?? []).map((a) => ({
@@ -151,22 +154,23 @@ export function ChangeCard({
   const dates = diff && week ? datesLine(diff, week) : null;
 
   const row = (line: Line) => (
-    <div key={line.key} className={`line ${line.tone}`}>
+    <div key={line.key} className={`line ${line.tone}`} title={line.quiet ? line.why : undefined}>
       <i aria-hidden="true">{MARK[line.tone]}</i>
       <div>
         {line.text}
-        {line.why && (line.tone === 'open' ? <RuledOut why={line.why} /> : <small>{line.why}</small>)}
+        {line.why && !line.quiet && <small>{line.why}</small>}
       </div>
     </div>
   );
 
+  const said = gaps.length ? notes.map(withoutGapIntro).filter(Boolean) : notes;
   // A preview shows what Apply would write first; once written, what's still open comes first.
   const open = (
     <>
       {attention.slice(0, gaps.length).map(row)}
-      {notes.length > 0 && (
+      {said.length > 0 && (
         <ul className="notes">
-          {notes.map((n) => (
+          {said.map((n) => (
             <li key={n}>{n}</li>
           ))}
         </ul>
@@ -177,7 +181,6 @@ export function ChangeCard({
 
   return (
     <div className={preview ? 'card preview' : 'card'}>
-      {preview && <div className="card-label">Preview · not saved</div>}
       {!preview && open}
       {attention.slice(gaps.length).map(row)}
       {picks.length > 0 && <div className="picks">{shownPicks.map(row)}</div>}
@@ -200,28 +203,15 @@ export function ChangeCard({
 }
 
 /**
- * Why nobody could take a post, as a tally: "3 not available then, 1 out sick" reads as one
- * row per rule with its count. Any other wording shows as it is.
+ * Drops the sentences that only introduce an open post and its ways to close it,
+ * as "Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest
+ * people first:", when the card shows that post and those ways right there.
  */
-function RuledOut({ why }: { why: string }) {
-  const parts = why.split(', ').map((p) => /^(\d+) (.+)$/.exec(p));
-  if (!parts.every(Boolean)) return <small>{why}</small>;
-  const total = parts.reduce((n, m) => n + Number(m?.[1]), 0);
-  return (
-    <ul className="ruled-out" aria-label={`${total} ruled out: ${why}`}>
-      <li>{total} ruled out:</li>
-      {parts.map(
-        (m) =>
-          m && (
-            <li key={m[2]}>
-              <b>{m[1]}</b>
-              {m[2]}
-            </li>
-          ),
-      )}
-    </ul>
-  );
-}
+export const withoutGapIntro = (text: string) =>
+  text
+    .replace(/Nobody can take .+? as things stand\.\s*/g, '')
+    .replace(/[^.:]*fewest people first:/g, '')
+    .trim();
 
 /** Who has to hear about a change, or whom to ask, and the messages to copy. The app sends nothing. */
 export function Tell({
@@ -258,7 +248,7 @@ export function Tell({
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <small>Drafts, nothing is sent.</small>
+      {quote && <small>Drafts, nothing is sent.</small>}
     </div>
   );
 }

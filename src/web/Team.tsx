@@ -13,16 +13,7 @@ interface Props {
 export function Team({ schedule, onClose }: Props) {
   const away = (id: string) => schedule.absences.filter((a) => a.staffId === id);
   return (
-    <Drawer
-      eyebrow={schedule.community.name}
-      title={`Care team (${schedule.staff.length})`}
-      onClose={onClose}
-    >
-      <p>
-        One shift a day, at least 10 hours off between shifts, and each person’s weekly hours as their
-        ordinary weekly limit; an agreement can exceed it. A night belongs to the day it starts, for leave and
-        for the week’s hours.
-      </p>
+    <Drawer title={`Care team (${schedule.staff.length})`} onClose={onClose}>
       {ROLES.map((role) => (
         <section key={role}>
           <h3>{ROLE_LABEL[role]}</h3>

@@ -153,10 +153,7 @@ export function App() {
             <Logo />
             Daymark
           </div>
-          <div className="location">
-            {schedule.community.name}
-            <span>{schedule.community.tagline}</span>
-          </div>
+          <div className="location">{schedule.community.name}</div>
           <button type="button" className="team-button" onClick={() => setFocus('team')}>
             <Users size={17} /> Team <b>{schedule.staff.length}</b>
           </button>

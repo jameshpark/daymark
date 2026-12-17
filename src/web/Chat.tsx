@@ -17,25 +17,12 @@ import {
   type ModeView,
   type ScheduleView,
 } from '../domain/api';
-import { formatWeek, weekStartOf } from '../domain/dates';
 import { draftOutOfDate, outOfDate } from '../domain/tell';
-import { plural } from '../domain/text';
-import { ChangeCard, Tell, type GapState } from './ChangeCard';
+import { ChangeCard, Tell, withoutGapIntro, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
 import { gapState as gapNow } from './ui';
 
 type Gap = NonNullable<Details['gaps']>[number];
-
-/** What every pick is checked against, hard rules first. */
-const RULES = [
-  'Role',
-  'Certification',
-  'Time off',
-  'One shift a day',
-  '10h rest',
-  'Usual days',
-  'Weekly hours',
-];
 
 const STARTERS = [
   { icon: CalendarCheck, text: 'Fill all open shifts' },
@@ -90,9 +77,6 @@ export function Chat({
     box.scrollTo({ top: last ? top : box.scrollHeight });
   }, [messages, pending, shown]);
 
-  const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
-  const when =
-    schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
   // A change retires the drafts and fixes offered before it: they answered a schedule that's gone.
   const latestChange = messages.findLastIndex((m) => m.change);
   const stale = outOfDate(messages.flatMap((m) => (m.change ? [m.change] : [])));
@@ -104,29 +88,13 @@ export function Chat({
   return (
     <aside>
       <div className="assistant-title">
-        <h2>Assistant</h2>
-        {mode && (
-          <small className={mode.kind} title={mode.label}>
-            {mode.label.split(' · ')[0]}
-          </small>
-        )}
+        <h2 title={mode?.label}>Assistant</h2>
       </div>
 
       <div className="history" ref={history} aria-live="polite">
         {messages.length === 0 && !pending && (
           <div className="intro">
             <h2>What changed?</h2>
-            <p>
-              {open ? (
-                <>
-                  <b>{plural(open, 'open shift')}</b> {when}.{' '}
-                </>
-              ) : (
-                'Every shift is covered. '
-              )}
-              Tell me about a call-out, a new need or someone’s yes. You’ll see the exact change and why
-              before anything is saved.
-            </p>
             <div className="starters">
               {STARTERS.map(({ icon: Icon, text }) => (
                 <button key={text} type="button" onClick={() => onSend(text, true)}>
@@ -134,14 +102,6 @@ export function Chat({
                   {text}
                 </button>
               ))}
-            </div>
-            <div className="rules">
-              <span>Every pick is checked against</span>
-              <ul>
-                {RULES.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
             </div>
           </div>
         )}
@@ -156,6 +116,7 @@ export function Chat({
               key={m.id}
               message={m}
               newest={m === messages.at(-1)}
+              applied={messages[i - 1]?.details.pressed === 'apply'}
               retired={i < latestChange}
               live={m.id === live}
               outOfDate={!!m.change && stale.has(m.change.id)}
@@ -233,7 +194,6 @@ export function Chat({
           </button>
         </div>
         <div className="hint">
-          One change per message · Enter to send
           {(messages.length > 0 || pending) && (
             <details
               className="examples"
@@ -267,6 +227,8 @@ interface ReplyProps {
   message: MessageView;
   /** The last message in the chat, so its drafts still answer the latest state. */
   newest: boolean;
+  /** Answers an Apply, whose preview above already says what this did. */
+  applied: boolean;
   /** A later change superseded what this reply offered. */
   retired: boolean;
   /** The preview still waiting for the manager. */
@@ -290,6 +252,7 @@ function Reply(props: ReplyProps) {
   const {
     message,
     newest,
+    applied,
     retired,
     live,
     outOfDate: stale,
@@ -307,12 +270,17 @@ function Reply(props: ReplyProps) {
   // lasts until the next message.
   const fixing = !proposal && !retired && gap && gapState(gap) === 'open' ? fixes : [];
   const drafts = gap || !newest ? [] : (choices ?? (suggestion ? [suggestion] : []));
+  // The card lists the open post and its ways, and an Apply's preview already gave its summary.
+  const lead = applied && change ? text.replace(`${change.summary}.`, '') : text;
+  const said = (gap ? withoutGapIntro(lead) : lead).trim();
   return (
     <div>
-      <div className="reply">
-        <p>{text}</p>
-        {handler && <small>{handler}</small>}
-      </div>
+      {(said || handler) && (
+        <div className="reply">
+          {said && <p>{said}</p>}
+          {handler && <small>{handler}</small>}
+        </div>
+      )}
       {proposal && <Decision {...props} proposal={proposal} />}
       {outreach && (
         <div className="card">
@@ -397,8 +365,8 @@ function Decision({
       </div>
     );
   }
-  if (proposal.cancelled) return <div className="decision done">Cancelled · nothing changed</div>;
-  if (!live) return <div className="decision done">Replaced by a newer preview · not applied</div>;
+  if (proposal.cancelled) return <div className="decision done">Cancelled</div>;
+  if (!live) return <div className="decision done">Not applied</div>;
   const current = proposal.head === schedule.head;
   return (
     <div className="decision">
@@ -415,7 +383,6 @@ function Decision({
       <button type="button" className="dismiss" disabled={busy} onClick={() => onCancel(message.id)}>
         <X size={15} /> Cancel
       </button>
-      {current && <small>Nothing changes until you apply.</small>}
     </div>
   );
 }

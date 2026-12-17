@@ -2,7 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 interface Props {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   onClose: () => void;
   children: ReactNode;
@@ -25,7 +25,7 @@ export function Drawer({ eyebrow, title, onClose, children }: Props) {
         <button type="button" className="close" onClick={() => ref.current?.close()} aria-label="Close">
           <X size={18} />
         </button>
-        <div className="eyebrow">{eyebrow}</div>
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h2 id="drawer-title">{title}</h2>
         {children}
       </article>

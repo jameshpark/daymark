@@ -184,7 +184,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
       {draft && (
         <div className="draft-note">
           <p>
-            <b>Nothing is scheduled yet.</b> Ask for a fill and every pick comes with its reason.
+            <b>Nothing scheduled yet</b>
           </p>
           <button type="button" onClick={() => onDraft('Fill all open shifts')}>
             <MessageSquarePlus size={14} /> Fill this week
@@ -334,10 +334,6 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
           </div>
         </div>
       </div>
-      <footer>
-        <BadgeCheck size={13} /> Certification required · Select any shift to see why that person and who else
-        could take it
-      </footer>
     </section>
   );
 }
