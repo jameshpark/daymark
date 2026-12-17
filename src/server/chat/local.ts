@@ -971,12 +971,17 @@ function openedCover(ctx: Context): Interpretation {
       `Which one: ${listOf(ctx.opened.map(describePost), 'or')}?`,
       ctx.opened.map((p) => {
         const what = `${formatShift(p.date, p.shift)} ${ROLE_LABEL[p.role]}${p.skill ? ` with ${SKILL_LABEL[p.skill]}` : ''}`;
-        return { label: describePost(p), message: `Who can cover ${what}?` };
+        const { date, shift, role, skill } = p;
+        return {
+          label: describePost(p),
+          message: `Who can cover ${what}?`,
+          call: { operation: 'find_cover', input: { date, shift, role, skill } },
+        };
       }),
     );
   }
   const { date, shift, role, skill } = post;
-  return call('find_cover', { date, shift, role, ...given({ skill }) });
+  return call('find_cover', { date, shift, role, skill });
 }
 
 function staffingNeed(scope: Scope): Interpretation {

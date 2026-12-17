@@ -283,3 +283,17 @@ test('"fill it" fills what the newest change left open, and asks when that is se
   // "Fill all that are left" is the week, not a reference.
   assert.ok(added(await c.say('Fill all that are left')).some((a) => !a.includes('2026-12-19')));
 });
+
+test('each choice of which post "it" means answers for its own post, certified or not', async () => {
+  const c = await conversation();
+  await c.say('This Thursday day shift needs 4 CNAs, 2 with memory care');
+  c.apply();
+  const answers = [];
+  for (const label of ['Thu Dec 17 day CNA · memory care', 'Thu Dec 17 day CNA']) {
+    const which = await c.say('Who can cover it?');
+    assert.equal(which.text, 'Which one: Thu Dec 17 day CNA · memory care or Thu Dec 17 day CNA?');
+    answers.push((await c.press(which, label)).text);
+  }
+  assert.match(answers[0] ?? '', /^For Thu Dec 17 day CNA · memory care: no direct cover/);
+  assert.match(answers[1] ?? '', /^For Thu Dec 17 day CNA \(2 open\): Lily Chen .* could\.$/);
+});

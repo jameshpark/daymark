@@ -798,10 +798,16 @@ function coverFor(
  * works. With every matching post taken, it asks the handoff question for each
  * holder and only says yes for a post the candidate could actually take.
  */
-function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill | null = null): Outcome {
+function coverOpen(
+  world: World,
+  q: Asked,
+  candidate: Staff | null,
+  skill: Skill | null = null,
+  general = false,
+): Outcome {
   const when = q.shift ? formatShift(q.date, q.shift) : formatDay(q.date);
-  const fits = (p: { shift: Shift; role: Role }) =>
-    (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
+  const fits = (p: Post) =>
+    (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role) && (!general || p.skill === null);
   // A named certification puts the post that needs it first.
   const open = openPosts(world, [q.date])
     .filter(fits)
@@ -1674,8 +1680,11 @@ export const OPERATIONS = {
       absent: name.optional(),
       candidate: name.optional(),
       skill: skillSchema
+        .nullable()
         .optional()
-        .describe('Only when the manager names a certification the cover must hold'),
+        .describe(
+          'Only when the manager names a certification the cover must hold, or null for the post that needs none',
+        ),
     }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date], 'open', input.shift);
@@ -1689,7 +1698,7 @@ export const OPERATIONS = {
         return reply(`No: ${candidate.name} doesn't hold ${SKILL_LABEL[skill]}.${text}`);
       }
       if (input.absent) return coverFor(world, person(world, input.absent), input, candidate, skill);
-      return coverOpen(world, input, candidate, skill);
+      return coverOpen(world, input, candidate, skill, input.skill === null);
     },
   }),
 
