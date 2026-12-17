@@ -882,3 +882,40 @@ test('a fill names anyone it books who has an ask out that day, and anyone asked
     ),
   );
 });
+
+test('a certified minimum above who holds it opens a post in the preview, and a new post the fill books is counted booked', async () => {
+  const c = await conversation();
+  const skilled = await c.say('every Saturday day needs 2 CNAs, 2 with memory care');
+  assert.equal(
+    skilled.text,
+    'Day CNA 2 (1 memory care) → 2 (2 memory care) every Saturday, from Wed Dec 16 on · Dec 14 – 20: 1 CNA post newly open, needing memory care',
+  );
+  c.apply();
+  const saturday = coverageOn(c.world(), '2026-12-19').find((x) => x.shift === 'day' && x.role === 'CNA');
+  assert.deepEqual([saturday?.openSkilled, saturday?.over], [1, 1]);
+
+  const rn = await c.say('every Saturday evening needs 1 RN and fill them');
+  assert.equal(
+    rn.text,
+    'Evening RN 0 → 1 every Saturday, from Wed Dec 16 on; fills 1 of 1 opening · Dec 14 – 20: adds 1 RN post, all booked',
+  );
+  assert.deepEqual(
+    rn.details.proposal?.diff.added.map((a) => `${a.date} ${a.shift} ${a.role}`),
+    ['2026-12-19 evening RN'],
+  );
+});
+
+test('a one-off weeks away moves the calendar to its week, and that week can be opened', async () => {
+  const c = await conversation();
+  const far = await c.say('Jan 9 day needs 4 CNAs');
+  assert.equal(far.text, 'Day CNA 2 → 4 on Sat Jan 9 only · Jan 4 – 10: adds 2 CNA posts, 2 open');
+  const applied = c.apply();
+  assert.equal(applied.change && weekToShow(applied.change, MON), '2027-01-04');
+  const view = scheduleView(c.store, '2027-01-04', '2026-12-16');
+  assert.equal(view.week, '2027-01-04');
+  const jan9 = view.cells.filter((x) => x.date === '2027-01-09' && x.shift === 'day' && x.role === 'CNA');
+  assert.equal(
+    jan9.reduce((n, x) => n + x.openSkilled + x.openGeneral, 0),
+    4,
+  );
+});
