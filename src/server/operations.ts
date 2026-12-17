@@ -971,7 +971,7 @@ export const OPERATIONS = {
       shift: shiftSchema.optional(),
       role: roleSchema.optional(),
       skill: skillSchema.nullable().optional(),
-      offer: z.int().optional().describe('Never set this; buttons do'),
+      offer: z.int().optional().describe('The id of the open ask they answered, when one is listed'),
     }),
     run: (world, input, ctx) => {
       const staff = person(world, input.staff);
@@ -1019,7 +1019,7 @@ export const OPERATIONS = {
       shift: shiftSchema.optional(),
       role: roleSchema.optional(),
       skill: skillSchema.nullable().optional(),
-      offer: z.int().optional().describe('Never set this; buttons do'),
+      offer: z.int().optional().describe('The id of the open ask they answered, when one is listed'),
     }),
     run: (world, input, ctx) => {
       const staff = person(world, input.staff);

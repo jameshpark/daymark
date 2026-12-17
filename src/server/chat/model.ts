@@ -1,20 +1,40 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
-import { APICallError, generateText, RetryError, tool, type LanguageModel, type ToolSet } from 'ai';
+import {
+  APICallError,
+  generateText,
+  RetryError,
+  tool,
+  type LanguageModel,
+  type SystemModelMessage,
+  type ToolSet,
+} from 'ai';
+import type { Proposal } from '../../domain/api';
 import { addDays, formatDay, formatWeek, weekDates } from '../../domain/dates';
-import { ABSENCE_KINDS, ROLES, SHIFT_INFO, SHIFTS, SKILL_LABEL, SKILLS } from '../../domain/model';
+import {
+  ABSENCE_KINDS,
+  EMPLOYMENT_LABEL,
+  ROLE_LABEL,
+  ROLES,
+  SHIFT_INFO,
+  SHIFTS,
+  SKILL_LABEL,
+  SKILLS,
+  type World,
+} from '../../domain/model';
+import { describePost } from '../../domain/text';
+import { coverageOn } from '../../scheduler/coverage';
 import type { ChatConfig } from '../config';
 import { isOperation, OPERATIONS, type Context } from '../operations';
 import { COMMUNITY } from '../seed';
 import { HINT, type Interpretation } from './local';
 
 /**
- * The model's whole job: one call that turns a message the local grammar
- * couldn't read into one operation from the registry, or the `ask` operation for
- * a question back. The prompt carries no roster or schedule, only the manager's
- * last few messages, and the model never executes anything or writes a reply:
- * the server answers reads, and a change it picks is only planned and shown for
- * the manager to apply.
+ * The model's whole job: one call that turns the manager's message into one
+ * operation from the registry, or the `ask` operation for a question back. It
+ * sees the team and the week on screen so it can ground names, dates and asks,
+ * and it never executes anything or writes a reply: the server answers reads,
+ * and a change it picks is only planned and shown for the manager to apply.
  */
 
 export interface Translator {
@@ -45,50 +65,117 @@ export function createTranslator(config: Extract<ChatConfig, { kind: 'model' }>)
   };
 }
 
-function systemPrompt(ctx: Context): string {
-  const week = weekDates(ctx.week)
-    .map((d) => `${formatDay(d).slice(0, 3)} = ${d}`)
-    .join(', ');
+/** The rules and the team: the same for every message, so Anthropic caches it with the tools. */
+function instructions(world: World): string {
   const shifts = SHIFTS.map((s) => `${s} ${SHIFT_INFO[s].hours}`).join(', ');
   const skills = SKILLS.map((s) => `${s} (${SKILL_LABEL[s]})`).join(', ');
+  const team = world.staff
+    .map((s) => {
+      const certs = s.skills.length ? `, ${s.skills.map((k) => SKILL_LABEL[k]).join(', ')}` : '';
+      return `- ${s.name}: ${s.roles.map((r) => ROLE_LABEL[r]).join('/')}${certs}; ${EMPLOYMENT_LABEL[s.employment]}, ${s.maxHours}h a week`;
+    })
+    .join('\n');
   return `You turn a care manager's chat messages into schedule operations for ${COMMUNITY.name}, ${COMMUNITY.tagline}.
-
-Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}: ${week}. A bare weekday means that day in the week on screen; the week after starts ${addDays(ctx.week, 7)}. Days before ${ctx.today} are past: a record of what was worked that nothing changes.
 
 Shifts: ${shifts}. "Morning" is day, "overnight" is night.
 Roles: ${ROLES.join(', ')}. "Aide" or "caregiver" is CNA; "nurse" alone is ambiguous between RN and LPN.
 Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. sick when the manager says they're ill or unwell, in any words; "off", "time off" and vacation are pto, whatever the reason; personal for a personal or family matter; with no reason given, like "is out" or "can't work", unavailable.
 
 - Always call exactly one tool. Never reply in text: the manager doesn't see it.
-- Pass people's names exactly as the manager wrote them. You can't see the team or the schedule; the server looks them up.
+- Pass people by their full name from the team below. If a name could be two people, or nobody on the team, ask.
 - Use only the dates, shifts, roles and people the message names. Leave out optional fields it doesn't mention. The manager sees the change you pick and applies it themselves.
-- To take back a change, use ask with the choice "Undo".
-- When someone answered an ask ("Ben agreed", "Caleb said no"), use agreed or declined with only what the message names; the server knows what they were asked.
+- Pass a request as the manager named it, even for a past day, a shift with no opening, or someone away, booked or uncertified. Don't check it against the schedule or refuse it yourself: the server says what can't be done and why.
+- Apply, Cancel and Undo are buttons; you never make them happen. To take back a change, use ask with the choice "Undo".
+- A question, however it's worded ("Could Lily take Saturday?", "Is Maria out Friday?", "What if Kevin is out?"), goes to a read tool, never a change. A request ("Can you fill Thursday?") is a change. Something that hasn't happened ("Nina hasn't agreed yet") changes nothing: answer it with a read tool.
+- When someone answers an ask ("Ben agreed", "Caleb said no"), use agreed or declined, and pass the ask's id as offer when one of the open asks listed fits. With two that fit, ask which.
+- To find cover for someone already logged out, name their open post by date, shift and role.
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
-- Questions about the schedule go to a read tool. Never answer them yourself.
-- Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. "Lily can't work Mondays anymore" and "Lily can work weekends now" change her usual days with set_availability; "Kevin can't work Friday" is about one date. A need for particular dates ("Saturday Dec 19 needs 4 CNAs", "this Saturday only") passes those dates as only. A bare weekday in a staffing rule ("Saturday night needs 2 RNs") could mean this Saturday or every Saturday: ask, with both as choices. Different days with different needs are separate changes. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
-- Use ask when the message could honestly mean two things (like "next Saturday"), is missing a day or person, leaves part of a range out, or asks for more than one change. Give complete messages as choices.
-- Earlier messages, when listed, were already handled. Use them only to resolve words like "her" or "that day", and act on the new message alone.`;
+- Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. Plurals and "every" ("Sunday nights", "weekends", "weekend days", "from now on") are standing rules: don't ask which week. "Weekend days" is the day shift on Saturday and Sunday. One standing change can give each weekday its own total ("Saturdays 3 and Sundays 4"): one rule per weekday. A need for particular dates ("Saturday Dec 19 needs 4 CNAs", "this Saturday only") passes those dates as only. A bare weekday in a staffing rule ("Saturday night needs 2 RNs") could mean this Saturday or every Saturday: ask, with both as choices. Different days with different one-off needs are separate changes.
+- Numbers are totals per shift and exact: for "one more CNA", "at least 3" or "up to 4" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1; "3 memory care CNAs" doesn't say how many of the 3 need it, so ask.
+- Use ask when the message could honestly mean two things (like "next Saturday" or "Monday or Tuesday"), is missing a day or person, has a date that doesn't exist or a typo in it, leaves part of a range out ("except Friday", "everything but nights"), or asks for more than one change. Give complete messages as choices. Write dates as the app does: "Sat Dec 19".
+- A preview waiting for Apply is listed when there is one. A correction to it ("no, Sunday") is the whole corrected change; it replaces the waiting one.
+- Earlier messages, when listed, were already handled. Use them and your last reply only to resolve words like "her", "that day" or an answer to your question, and act on the new message alone.
+
+Team (name: roles, certifications; employment, contracted hours):
+${team}`;
 }
 
-/** One provider call. Questions are only offered the read-only operations. Throws on any provider failure. */
-export async function translate(
-  translator: Translator,
-  turn: { message: string; history: readonly string[]; ctx: Context; inquiry: boolean },
-): Promise<Interpretation> {
-  const tools: ToolSet = {};
-  for (const [name, op] of Object.entries(OPERATIONS)) {
-    if (!turn.inquiry || op.readOnly)
-      // Not strict: OpenAI's strict tools make every optional field required, so the model fills them all in.
-      tools[name] = tool({ description: op.description, inputSchema: op.input, strict: false });
-  }
-  const { toolCalls } = await generateText({
-    model: translator.model,
-    system: systemPrompt(turn.ctx),
+/** Where the schedule stands right now, from the rows the turn will plan against. */
+function situation(world: World, ctx: Context, pending: Proposal | null, lastReply: string | null): string {
+  const days = weekDates(ctx.week);
+  const names = new Map(world.staff.map((s) => [s.id, s.name]));
+  const posted = days.map((date) => {
+    const cells = coverageOn(world, date).map((c) => {
+      const who = c.assigned.map((a) => names.get(a.staffId) ?? a.staffId);
+      const open = date < ctx.today ? 0 : c.openSkilled + c.openGeneral;
+      const rule = `${c.rule.total}${c.rule.skill ? ` (${c.rule.skilled} ${SKILL_LABEL[c.rule.skill]})` : ''}`;
+      return `${c.shift} ${ROLE_LABEL[c.role]} needs ${rule}: ${who.join(', ') || 'nobody'}${open ? `; ${open} open` : ''}`;
+    });
+    return `${formatDay(date)} (${date})${date < ctx.today ? ', past' : ''}: ${cells.join(' | ')}`;
+  });
+  const away = world.absences
+    .filter((a) => a.end >= ctx.week && a.start <= addDays(ctx.week, 6))
+    .map(
+      (a) =>
+        `${names.get(a.staffId)} ${a.kind}${a.shift ? ` (${a.shift} only)` : ''} ${a.start}${a.end === a.start ? '' : ` to ${a.end}`}`,
+    );
+  const asks = world.offers
+    .filter((o) => o.status !== 'agreed' && o.post.date >= ctx.today)
+    .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
+  return [
+    `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen. Days before today are past: a record of what was worked that nothing changes.`,
+    `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
+    `Away this week: ${away.join('; ') || 'nobody'}`,
+    `Open asks: ${asks.join('; ') || 'none'}`,
+    pending
+      ? `Waiting for Apply: "${pending.summary}" (${pending.operation} ${JSON.stringify(pending.input)})`
+      : 'No preview is waiting.',
+    ...(lastReply ? [`Your last reply: ${lastReply}`] : []),
+  ].join('\n\n');
+}
+
+export interface Turn {
+  message: string;
+  /** The manager's earlier messages, oldest first. */
+  history: readonly string[];
+  ctx: Context;
+  world: World;
+  pending: Proposal | null;
+  lastReply: string | null;
+}
+
+/** Every operation as a tool, in a fixed order, so the cached prefix is the same on every call. */
+const TOOLS: ToolSet = Object.fromEntries(
+  Object.entries(OPERATIONS).map(([name, op]) => [
+    name,
+    // Not strict: OpenAI's strict tools make every optional field required, so the model fills them all in.
+    tool({ description: op.description, inputSchema: op.input, strict: false }),
+  ]),
+);
+
+/** The model's input for one turn: what's stable first, marked for Anthropic's cache, then the turn's own state. */
+export function promptFor(turn: Turn): { system: SystemModelMessage[]; prompt: string } {
+  return {
+    system: [
+      {
+        role: 'system',
+        content: instructions(turn.world),
+        providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+      },
+      { role: 'system', content: situation(turn.world, turn.ctx, turn.pending, turn.lastReply) },
+    ],
     prompt: turn.history.length
       ? `Earlier messages, already handled:\n${turn.history.map((text) => `- ${text}`).join('\n')}\n\nNew message:\n${turn.message}`
       : turn.message,
-    tools,
+  };
+}
+
+/** One provider call. Throws on any provider failure. */
+export async function translate(translator: Translator, turn: Turn): Promise<Interpretation> {
+  const { toolCalls } = await generateText({
+    model: translator.model,
+    ...promptFor(turn),
+    tools: TOOLS,
     providerOptions: { anthropic: { disableParallelToolUse: true }, openai: { parallelToolCalls: false } },
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
@@ -102,10 +189,14 @@ export async function translate(
   return { kind: 'reply', text: `No change made. ${HINT}` };
 }
 
-/** "Anthropic returned 429", for the note on a reply the local interpreter answered instead. */
+/** "Read locally: the model didn't answer (Anthropic returned 429).", on a reply the grammar read instead. */
 export function describeFailure(vendor: string, error: unknown): string {
   const cause = RetryError.isInstance(error) ? error.lastError : error;
-  if (APICallError.isInstance(cause) && cause.statusCode) return `${vendor} returned ${cause.statusCode}`;
-  if (cause instanceof Error && cause.name === 'TimeoutError') return `${vendor} took too long`;
-  return `${vendor} couldn't be reached`;
+  const why =
+    APICallError.isInstance(cause) && cause.statusCode
+      ? `${vendor} returned ${cause.statusCode}`
+      : cause instanceof Error && cause.name === 'TimeoutError'
+        ? `${vendor} took too long`
+        : `${vendor} couldn't be reached`;
+  return `Read locally: the model didn't answer (${why}).`;
 }

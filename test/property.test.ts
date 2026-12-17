@@ -9,7 +9,7 @@ import { WEEKDAYS } from '../src/server/operations';
 import { undoTarget } from '../src/server/repo';
 import { conversation } from './conversation';
 import { facts } from './facts';
-import { scripted, type Call } from './table';
+import { scripted, type Call, type Script } from './table';
 
 // Random conversations on the seed: about twenty operations from the registry, biased to the
 // same few people, posts and dates, each previewed and then applied, cancelled or left. After
@@ -21,7 +21,9 @@ import { scripted, type Call } from './table';
 //   5. every date's demand is what a reference model of the rule and override edits says;
 //   6. leave stays until the person's own leave changes; an ask or a no moves nobody, a yes books
 //      exactly the post agreed to, and a fill books nobody past demand, outside their usual days or
-//      onto a post they said no to.
+//      onto a post they said no to;
+//   7. a model that fails, calls a tool that doesn't exist, sends input the tool rejects, answers
+//      in text or calls twice writes nothing, and a message the grammar could read still goes to it.
 // Fixed seed and run count, so `npm run check` is reproducible. A failure prints the seed and the
 // shrunk sequence; PROPERTY_SEED, PROPERTY_RUNS and PROPERTY_STEPS rerun or widen it.
 
@@ -52,7 +54,13 @@ const counts = fc
   }));
 
 type Then = 'apply' | 'cancel' | 'leave';
-type Step = { calls: Call[]; then: Then } | { say: 'Undo' | 'cancel that' } | { press: 'Apply' };
+/** What a fallible model does with a message: a script it answers with, or a failure. */
+type Fault = Script | 'fails';
+type Step =
+  | { calls: Call[]; then: Then }
+  | { say: 'Undo' | 'cancel that' }
+  | { press: 'Apply' }
+  | { message: string; fault: Fault };
 
 const call: fc.Arbitrary<Call> = fc.oneof(
   fc.constantFrom<Call>(
@@ -134,6 +142,27 @@ const askRound = fc.record({ staff: person, p: post, yes: fc.boolean() }).map(({
   [yes ? 'agreed' : 'declined', { staff }],
 ]);
 
+/** Messages the grammar reads whole, sent to a model that gets them wrong. */
+const readable = fc.constantFrom(
+  'Fill Saturday',
+  'Fill this week',
+  'Maria is out sick Saturday',
+  'Ben agreed',
+  "Who's working Saturday?",
+);
+const fault: fc.Arbitrary<Fault> = fc.oneof(
+  fc.constantFrom<Fault>(
+    'fails',
+    { call: ['drop_schedule', {}] },
+    { call: ['fill', { start: 'Saturday' }] },
+    { call: ['callout', { staff: 'Nobody Here', start: '2026-12-19', kind: 'sick' }] },
+    { call: ['set_coverage', { rules: [{ days: ['caturday'], shift: 'day', role: 'CNA', total: -1 }] }] },
+    { call: ['agreed', { staff: 'Ben Hall', offer: 99999 }] },
+    { text: 'Done: Maria is off Saturday and Ben has her shift.' },
+  ),
+  fc.tuple(call, call).map(([a, b]): Fault => ({ calls: [a, b] })),
+);
+
 const then: fc.Arbitrary<Then> = fc.oneof(
   { weight: 4, arbitrary: fc.constant('apply' as const) },
   { weight: 1, arbitrary: fc.constantFrom('cancel' as const, 'leave' as const) },
@@ -141,6 +170,7 @@ const then: fc.Arbitrary<Then> = fc.oneof(
 const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 6, arbitrary: fc.record({ calls: call.map((c) => [c]), then }) },
   { weight: 2, arbitrary: fc.record({ calls: askRound, then: fc.constant('apply' as const) }) },
+  { weight: 2, arbitrary: fc.record({ message: readable, fault }) },
   {
     weight: 3,
     arbitrary: fc.constantFrom<Step>({ say: 'Undo' }, { say: 'cancel that' }, { press: 'Apply' }),
@@ -284,7 +314,7 @@ const bookings = (world: World) =>
 
 interface Real {
   c: Awaited<ReturnType<typeof conversation>>;
-  next: Call | null;
+  next: Fault | null;
   sent: number;
   /** The call behind the newest preview, for an Apply pressed later. */
   shown: { id: number; call: Call } | null;
@@ -298,14 +328,17 @@ class Turn implements fc.AsyncCommand<Model, Real> {
       ? this.step.say
       : 'press' in this.step
         ? 'Apply on the newest preview'
-        : `${JSON.stringify(this.step.calls)} ${this.step.then}`;
+        : 'fault' in this.step
+          ? `"${this.step.message}" read as ${JSON.stringify(this.step.fault)}`
+          : `${JSON.stringify(this.step.calls)} ${this.step.then}`;
 
   async run(m: Model, r: Real) {
     if ('say' in this.step) await this.say(m, r.c, this.step.say);
     else if ('press' in this.step) {
       const waiting = r.c.pending();
       if (waiting && r.shown?.id === waiting.id) this.press(m, r, r.shown.call, 'apply');
-    } else for (const call of this.step.calls) await this.turn(m, r, call, this.step.then);
+    } else if ('fault' in this.step) await this.misread(r, this.step.message, this.step.fault);
+    else for (const call of this.step.calls) await this.turn(m, r, call, this.step.then);
     holds(m, r.c.world());
   }
 
@@ -321,9 +354,21 @@ class Turn implements fc.AsyncCommand<Model, Real> {
     } else assert.equal(facts(c.store), before, `"${message}" wrote: ${reply.text}`);
   }
 
+  /** A message the model gets wrong: nothing is written, and only a failure hands it to the grammar. */
+  async misread(r: Real, message: string, fault: Fault) {
+    const before = facts(r.c.store);
+    r.next = fault;
+    const reply = await r.c.say(message);
+    assert.equal(facts(r.c.store), before, `a misread wrote: ${reply.text}`);
+    if (fault === 'fails') {
+      assert.equal(reply.handledBy, 'fallback');
+      assert.match(reply.details.fallback ?? '', /^Read locally: the model didn't answer/);
+    } else assert.equal(reply.handledBy, 'model', `"${message}" didn't reach the model`);
+  }
+
   async turn(m: Model, r: Real, call: Call, then: Then) {
     const before = facts(r.c.store);
-    r.next = call;
+    r.next = { call };
     const reply = await r.c.say(`step ${++r.sent}`);
     assert.equal(facts(r.c.store), before, `a preview or answer wrote: ${reply.text}`);
     if (!reply.details.proposal || r.c.pending()?.id !== reply.id) return;
@@ -431,7 +476,12 @@ function holds(m: Model, after: World) {
 
 async function setup() {
   const real: Real = { c: undefined as never, next: null, sent: 0, shown: null };
-  real.c = await conversation(scripted(() => ({ call: real.next ?? ['ask', { question: 'Which?' }] })));
+  real.c = await conversation(
+    scripted(() => {
+      if (real.next === 'fails') throw new Error('The model is down');
+      return real.next ?? { call: ['ask', { question: 'Which?' }] };
+    }),
+  );
   const world = real.c.world();
   const model: Model = {
     demand: {

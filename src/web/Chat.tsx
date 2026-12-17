@@ -45,7 +45,8 @@ interface Props {
   onDraft: (text: string) => void;
   /** Puts a suggested command in the composer for the manager to check and send. */
   onSuggest: (text: string) => void;
-  onSend: (text: string) => void;
+  /** `drafted` marks an example the app wrote, sent as is. */
+  onSend: (text: string, drafted?: boolean) => void;
   /** Applies the change a preview reply shows. */
   onApply: (messageId: number) => void;
   /** Sets a preview aside without writing anything. */
@@ -140,7 +141,7 @@ export function Chat({
             </p>
             <div className="eyebrow">Try one</div>
             {STARTERS.map(({ icon: Icon, text }) => (
-              <button key={text} type="button" onClick={() => onSend(text)}>
+              <button key={text} type="button" onClick={() => onSend(text, true)}>
                 <Icon size={16} />
                 {text}
                 <ArrowUpRight size={15} />

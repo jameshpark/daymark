@@ -18,7 +18,7 @@ import { headChange, listMessages, loadWorld, messageDetails, recentRequests, un
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
 import { reply, runTurn, type Outcome } from '../turn';
-import { read, type Interpretation, type Reading } from './local';
+import { read, type Intent, type Interpretation } from './local';
 import { createTranslator, describeFailure, translate, type Translator } from './model';
 
 const UNDO =
@@ -55,11 +55,11 @@ function contextFor(week: string, now: Date): Context {
 const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>
   reply(interpretation.text, false, choices(interpretation.choices ?? []));
 
-/** A complete local reading: a command the grammar read in full, or a question it can answer. */
-function decide(interpretation: Interpretation, reading: Reading, ctx: Context) {
+/** A reading run against the schedule: a reply as it is, a call executed. What the grammar read as a question never changes anything. */
+function decide(interpretation: Interpretation, intent: Intent, ctx: Context) {
   return (world: World): Outcome => {
     if (interpretation.kind === 'reply') return answer(interpretation);
-    if (reading.intent !== 'command' && !OPERATIONS[interpretation.name].readOnly) {
+    if (intent !== 'command' && !OPERATIONS[interpretation.name].readOnly) {
       return reply("That reads like a question, so I haven't changed anything.", false);
     }
     return execute(interpretation.name, interpretation.input, world, ctx);
@@ -126,9 +126,9 @@ function preview(
 }
 
 /** What was read, planned against the schedule as the turn commits. Reads answer; a change comes back as a preview. */
-function propose(interpretation: Interpretation, reading: Reading, ctx: Context, head: number) {
+function propose(interpretation: Interpretation, ctx: Context, head: number, intent: Intent = 'command') {
   return (world: World): Outcome => {
-    const outcome = decide(interpretation, reading, ctx)(world);
+    const outcome = decide(interpretation, intent, ctx)(world);
     if (outcome.kind !== 'write' || interpretation.kind !== 'call') return outcome;
     return preview(interpretation, outcome, ctx.week, head);
   };
@@ -163,16 +163,25 @@ function nothingToCancel(store: Store): Outcome {
   );
 }
 
+/** The grammar's reading of a message: its answer or question back, or its call planned into a preview. */
+function readLocally(message: string, ctx: Context, head: number) {
+  return (world: World): Outcome => {
+    const reading = read(message, ctx, world.staff);
+    if (!('intent' in reading)) return answer(reading);
+    return propose(reading.local, ctx, head, reading.intent)(world);
+  };
+}
+
 /**
  * One chat message in, one committed turn out, and never a change to the
  * schedule: a change comes back as a preview, and only Apply writes it. Undo is
- * the one message that writes, and "cancel" sets a waiting preview aside. The
- * local grammar reads every message first, with no model call; what it reads in
- * full it plans or answers, and what it reads but can't settle ("Monday or
- * Tuesday", "at least 3") gets its question back. Otherwise the model reads it
- * into the same typed operations. A model failure falls back to the local
- * interpreter and says so on the reply. The model call happens before the turn
- * opens, so a slow answer meets the head check like any other stale tab.
+ * the one message that writes, and "cancel" sets a waiting preview aside. With
+ * a model, it reads every typed message, with the team and the week on screen,
+ * into one typed operation. The grammar reads what the app wrote itself (a
+ * choice, a button's draft) and everything when there's no model, and it stands
+ * in for one turn when the model fails, saying so on the reply. The model call
+ * happens before the turn opens, so a slow answer meets the head check like any
+ * other stale tab.
  */
 export async function respond(
   store: Store,
@@ -200,33 +209,33 @@ export async function respond(
   const call = choice?.call;
   if (call && isOperation(call.operation)) {
     const local: Interpretation = { kind: 'call', name: call.operation, input: call.input };
-    return runTurn(store, turn, propose(local, { intent: 'command', local, read: true }, ctx, request.head));
+    return runTurn(store, turn, propose(local, ctx, request.head));
   }
   const meant = choice?.message ?? message;
-  const reading = read(meant, ctx, loadWorld(store).staff);
-  if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
-  if (reading.read || !translator) {
-    return runTurn(store, turn, propose(reading.local, reading, ctx, request.head));
-  }
+  if (!translator || choice || request.drafted)
+    return runTurn(store, turn, readLocally(meant, ctx, request.head));
 
+  const messages = listMessages(store);
   let interpretation: Interpretation;
   try {
     interpretation = await translate(translator, {
-      message: meant,
+      message,
       history: recentRequests(store, HISTORY),
       ctx,
-      inquiry: reading.intent === 'question',
+      world: loadWorld(store),
+      pending: pendingProposal(messages)?.proposal ?? null,
+      lastReply: messages.findLast((m) => m.role === 'assistant')?.text ?? null,
     });
   } catch (error) {
-    const fallback = `Answered by the local interpreter: ${describeFailure(translator.vendor, error)}`;
     console.warn(`${translator.label}: ${error instanceof Error ? error.message : String(error)}`);
+    const fallback = describeFailure(translator.vendor, error);
     return runTurn(
       store,
       { ...turn, handledBy: 'fallback', fallback },
-      propose(reading.local, reading, ctx, request.head),
+      readLocally(message, ctx, request.head),
     );
   }
-  return runTurn(store, { ...turn, handledBy: 'model' }, propose(interpretation, reading, ctx, request.head));
+  return runTurn(store, { ...turn, handledBy: 'model' }, propose(interpretation, ctx, request.head));
 }
 
 /**

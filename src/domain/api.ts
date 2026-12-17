@@ -132,7 +132,7 @@ export const detailsSchema = z.object({
   pressed: z.enum(['apply', 'cancel']).optional(),
   /** On an undo: weeks it left empty, as they were before their first fill, so nobody there was ever told. */
   unannounced: z.array(isoDateSchema).optional(),
-  /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
+  /** Why the grammar read a typed message in model mode: "Read locally: the model didn't answer (OpenAI returned 400)." */
   fallback: z.string().optional(),
   /**
    * A change planned and shown but not written. Every change starts as one: only
@@ -200,6 +200,8 @@ export const chatRequestSchema = z.object({
   head: z.number().int().min(0),
   /** Monday of the week on screen, where bare weekdays resolve. */
   week: isoDateSchema,
+  /** The message is one the app wrote (a button's draft or an example), sent unchanged: the grammar reads it, with no model call. */
+  drafted: z.boolean().optional(),
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 

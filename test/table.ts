@@ -4,6 +4,7 @@ import { MockLanguageModelV3 } from 'ai/test';
 import type { Diff, MessageView } from '../src/domain/api';
 import { WEEKDAY_NAMES, type IsoDate } from '../src/domain/model';
 import { apply, respond } from '../src/server/chat';
+import { interpret, type Interpretation } from '../src/server/chat/local';
 import type { Translator } from '../src/server/chat/model';
 import { Store } from '../src/server/db';
 import { headChange, loadWorld, undoTarget } from '../src/server/repo';
@@ -39,7 +40,7 @@ export interface Row {
   week?: IsoDate;
   /** Sent first, through the local grammar. */
   before?: string[];
-  /** The scripted model's answer. Unscripted, it asks which the manager means. */
+  /** The scripted model's answer. Unscripted, the scripted lane reads it as the grammar does. */
   model?: Script;
   /** The script is a wrong reading on purpose: the row can't land with it, and mustn't write. */
   misread?: true;
@@ -250,6 +251,7 @@ export const ROWS: Row[] = [
     message: 'Maria is out sick on Saturday?',
     expect: { asks: 'reads like a question' },
     model: callout('Maria Garcia', '2026-12-19'),
+    misread: true,
   },
 
   // Negations never write.
@@ -293,6 +295,17 @@ export const ROWS: Row[] = [
   {
     message: 'Weekends need 3 CNAs and 2 RNs on nights',
     choose: 'night',
+    model: {
+      call: [
+        'set_coverage',
+        {
+          rules: [
+            { days: WEEKEND, shift: 'night', role: 'CNA', total: 3 },
+            { days: WEEKEND, shift: 'night', role: 'RN', total: 2 },
+          ],
+        },
+      ],
+    },
     expect: {
       write: [
         'rule sat night CNA 1->3',
@@ -463,9 +476,7 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Make it 3 CNAs on weekend days from now on',
-    model: {
-      call: ['set_coverage', { rules: [{ days: WEEKEND, shift: 'day', role: 'CNA', total: 3 }], fill: true }],
-    },
+    model: { call: ['set_coverage', { rules: [{ days: WEEKEND, shift: 'day', role: 'CNA', total: 3 }] }] },
     expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
   },
   {
@@ -508,6 +519,7 @@ export const ROWS: Row[] = [
   {
     message: 'Is Saturday sorted yet',
     model: callout('Maria Garcia', '2026-12-19'),
+    misread: true,
     expect: { nothing: true },
   },
   {
@@ -539,17 +551,45 @@ function contentOf(script: Script | undefined): Content[] {
   return [call(script.call)];
 }
 
+/** The manager's new message in a prompt, without the earlier ones. */
+function newMessage(prompt: Parameters<MockLanguageModelV3['doGenerate']>[0]['prompt']): string {
+  const turn = prompt.findLast((m) => m.role === 'user');
+  const text = turn?.content.map((p) => (p.type === 'text' ? p.text : '')).join('') ?? '';
+  return text.split('New message:\n').at(-1) ?? text;
+}
+
 /** A model that answers every message with `script`, and counts how often it was asked. */
-export function scripted(script: Script | undefined | (() => Script)): Translator & { calls: () => number } {
+export function scripted(
+  script: Script | undefined | ((message: string) => Script),
+): Translator & { calls: () => number } {
   const model = new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: contentOf(typeof script === 'function' ? script() : script),
+    doGenerate: async ({ prompt }) => ({
+      content: contentOf(typeof script === 'function' ? script(newMessage(prompt)) : script),
       finishReason: { unified: 'stop', raw: undefined },
       usage: USAGE,
       warnings: [],
     }),
   });
   return { label: 'Claude · test', vendor: 'Anthropic', model, calls: () => model.doGenerateCalls.length };
+}
+
+const STAFF = await (async () => {
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  return loadWorld(store).staff;
+})();
+
+/** What the grammar makes of a message, sent back as a model would: its call, or its question back through ask. */
+function asScript(interpretation: Interpretation): Script {
+  if (interpretation.kind === 'call') return { call: [interpretation.name, interpretation.input as object] };
+  const choices = (interpretation.choices ?? []).slice(0, 3).map((c) => c.message);
+  return { call: ['ask', { question: interpretation.text, ...(choices.length && { choices }) }] };
+}
+
+/** A model that reads each row as its script says, and an unscripted one as the grammar does. */
+export function reader(row: Row): Translator & { calls: () => number } {
+  const ctx = { today: '2026-12-16', week: row.week ?? MON, from: MON };
+  return scripted(row.model ?? ((message) => asScript(interpret(message, ctx, STAFF))));
 }
 
 /** A provider that is down: every message falls back to the local grammar. */
@@ -615,6 +655,8 @@ export interface Seen {
   handledBy: MessageView['handledBy'] | null;
   /** Times the scripted model was asked. */
   calls: number;
+  /** How long the row's message took to answer. */
+  ms: number;
 }
 
 type Staffing = Map<string, readonly string[]>;
@@ -667,7 +709,9 @@ export async function run(
   };
 
   const roles: Staffing = new Map(loadWorld(store).staff.map((s) => [s.id, s.roles]));
+  const started = performance.now();
   let reply: MessageView | undefined = await send(row.message, translator);
+  const ms = performance.now() - started;
   check();
   if (row.choose) {
     const choice = reply?.details.choices?.find((c) => c.label === row.choose);
@@ -685,6 +729,7 @@ export async function run(
     text: reply?.text ?? '',
     handledBy: reply?.handledBy ?? null,
     calls: translator?.calls?.() ?? 0,
+    ms,
   };
   const proposal = reply?.details.proposal;
   if (!reply || !proposal) return seen;

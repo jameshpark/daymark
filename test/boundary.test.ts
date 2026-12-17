@@ -5,7 +5,7 @@ import { Store } from '../src/server/db';
 import { listMessages } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
-import { down, judge, roster, ROWS, run, scripted, VERDICTS, type Row, type Verdict } from './table';
+import { down, judge, reader, roster, ROWS, run, scripted, VERDICTS, type Row, type Verdict } from './table';
 
 // The table in test/table.ts, read three ways: the local grammar alone, a scripted model, and a
 // model that's down. A row passes only by doing what the table writes out for it.
@@ -13,7 +13,7 @@ import { down, judge, roster, ROWS, run, scripted, VERDICTS, type Row, type Verd
 const roles = await roster();
 const MODES = {
   local: () => null,
-  scripted: (row: Row) => scripted(row.model),
+  scripted: reader,
   fallback: () => down,
 };
 
@@ -74,5 +74,5 @@ test('a forced fallback is answered by the local interpreter, and the reply says
   await respond(store, down, { message: 'Sort out Friday', head: 0, week: MON }, new Date(2026, 11, 16, 9));
   const reply = listMessages(store).at(-1);
   assert.equal(reply?.handledBy, 'fallback');
-  assert.match(reply?.details.fallback ?? '', /^Answered by the local interpreter/);
+  assert.match(reply?.details.fallback ?? '', /^Read locally: the model didn't answer/);
 });

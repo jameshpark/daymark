@@ -31,6 +31,8 @@ export function App() {
   /** A change landed while a narrow screen was on the chat, so the Week tab shows a dot. */
   const [unseen, setUnseen] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
+  /** What the app last put in the composer: sent unchanged, it's the app's own command, and the grammar reads it. */
+  const offered = useRef<string | null>(null);
   const requested = useRef(0);
 
   async function load(week: IsoDate | null) {
@@ -110,8 +112,12 @@ export function App() {
     setPending(null);
   }
 
-  const send = (message: string) =>
-    turn(message, (view) => api.chat({ message, head: view.head, week: view.week }), message);
+  const send = (message: string, drafted = message === offered.current?.trim()) =>
+    turn(
+      message,
+      (view) => api.chat({ message, head: view.head, week: view.week, ...(drafted && { drafted }) }),
+      message,
+    );
 
   const apply = (proposal: number) =>
     turn('Apply', (view) => api.apply({ proposal, head: view.head, week: view.week }), '', true);
@@ -128,7 +134,10 @@ export function App() {
     flushSync(() => {
       setFocus(null);
       setChatOpen(true);
-      if (text !== undefined) setDraft(text);
+      if (text !== undefined) {
+        setDraft(text);
+        offered.current = text;
+      }
     });
     composer.current?.focus();
   }
@@ -188,7 +197,7 @@ export function App() {
           composer={composer}
           onDraft={setDraft}
           onSuggest={toComposer}
-          onSend={(text) => void send(text)}
+          onSend={(text, drafted) => void send(text, drafted)}
           onApply={(id) => void apply(id)}
           onCancel={(id) => void cancel(id)}
           shown={chatOpen}

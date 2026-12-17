@@ -220,7 +220,7 @@ test('a preview shows the gap it would leave and the ways to close it, before Ap
   assert.deepEqual(applied?.details.gaps, preview?.details.gaps);
 });
 
-test('negations and Undo stay with the grammar; what a model reads is recorded per reply', async () => {
+test("with a model, a negation is the model's to read and Undo never is; each reply records who read it", async () => {
   const { store } = await demo();
   const model = scripted({ call: ['ask', { question: 'Which day?' }] });
   const routes: [string, string | null, number][] = [];
@@ -235,7 +235,7 @@ test('negations and Undo stay with the grammar; what a model reads is recorded p
     routes.push([message, sent.messages.at(-1)?.handledBy ?? null, model.calls() - calls]);
   }
   assert.deepEqual(routes, [
-    ["Don't fill Friday", 'local', 0],
+    ["Don't fill Friday", 'model', 1],
     ['Undo', 'local', 0],
     ['What if Maria is out Saturday?', 'model', 1],
     ['Who is on the floor tomorrow?', 'model', 1],

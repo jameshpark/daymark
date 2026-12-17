@@ -20,12 +20,12 @@ import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
 
 /**
- * The interpreter that runs with no API key, and the first reader of every
- * message: productions over the lexer's terms that read a command whole or not
- * at all. Every date, shift, role, skill, count and name in the message has to
- * land in the command, and terms named clause by clause ("Monday day and
- * Tuesday night") ask rather than combine. A reading that leaves a term over is
- * no reading: the model gets the message, or with no model it asks.
+ * The interpreter that runs with no API key, reads the commands the app writes
+ * itself, and stands in when the model fails: productions over the lexer's
+ * terms that read a command whole or not at all. Every date, shift, role, skill,
+ * count and name in the message has to land in the command, and terms named
+ * clause by clause ("Monday day and Tuesday night") ask rather than combine. A
+ * reading that leaves a term over is no reading: it asks.
  */
 
 export type Interpretation =
@@ -37,8 +37,6 @@ export interface Reading {
   intent: Intent;
   /** What the local interpreter makes of the message. */
   local: Interpretation;
-  /** The grammar read the message, so its call or its question back stands. Otherwise the model may read it. */
-  read: boolean;
 }
 
 export const HINT =
@@ -1037,24 +1035,24 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
 
   const asking = (q: string): Reading => {
     const local = question(q, scope, ctx);
-    return { intent: 'question', local: local ?? answer(READ_HINT), read: !!local };
+    return { intent: 'question', local: local ?? answer(READ_HINT) };
   };
   // "Did Caleb say no?" and "Nina said no?" ask about an answer; they never record one.
   const asksBack = !polite && (/\?\s*$/.test(message) || /^(?:did|has|have|does|do|is|was) /.test(shape));
   const reached = asksBack ? undefined : matchIn(OUTREACH, polite ?? shape, scope, ctx);
-  if (reached) return { intent: 'command', local: reached, read: true };
+  if (reached) return { intent: 'command', local: reached };
   if (HYPOTHETICAL.test(shape)) return asking(shape);
   const correction = looksLikeQuestion ? undefined : matchIn(CORRECTIONS, polite ?? shape, scope, ctx);
-  if (correction) return { intent: 'command', local: correction, read: true };
+  if (correction) return { intent: 'command', local: correction };
   if (NEGATION.test(shape.replace(IDIOMS, ' '))) {
     if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) return asking(shape);
-    return { intent: 'negated', local: answer("OK, I won't change anything."), read: true };
+    return { intent: 'negated', local: answer("OK, I won't change anything.") };
   }
   const politeCommand = polite ? commandIn(polite, scope, ctx) : null;
-  if (politeCommand) return { intent: 'command', local: politeCommand, read: true };
+  if (politeCommand) return { intent: 'command', local: politeCommand };
   if (looksLikeQuestion) return asking(polite ?? shape);
   const command = commandIn(shape, scope, ctx);
-  return { intent: 'command', local: command ?? leftover(scope), read: !!command };
+  return { intent: 'command', local: command ?? leftover(scope) };
 }
 
 /** A question's answer, a question back about it, or null when the grammar can't read it. */
