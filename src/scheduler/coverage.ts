@@ -18,6 +18,8 @@ export interface Coverage {
   role: Role;
   rule: CoverageRule;
   assigned: Assignment[];
+  /** Ids of the assigned people who fill the certified posts. */
+  skilled: number[];
   openSkilled: number;
   openGeneral: number;
   /** People booked beyond the rule, for example after a total was lowered. */
@@ -38,17 +40,33 @@ function ruleFor(rules: readonly CoverageRule[], date: IsoDate, shift: Shift, ro
   );
 }
 
-export function coverageOn(world: Pick<World, 'rules' | 'assignments'>, date: IsoDate): Coverage[] {
+type Schedule = Pick<World, 'staff' | 'rules' | 'assignments'>;
+
+/**
+ * The one allocation everything reads: the certified posts go to booked people
+ * who hold the certification (those already tagged for it first, so tiles stay
+ * put), then everyone else fills the general posts. What a post is tagged with
+ * when it was booked never decides coverage; what people hold does.
+ */
+export function coverageOn(world: Schedule, date: IsoDate): Coverage[] {
   const weekday = weekdayOf(date);
   const onDate = world.assignments.filter((a) => a.date === date);
+  const skills = new Map(world.staff.map((s) => [s.id, s.skills]));
   const out: Coverage[] = [];
   for (const shift of SHIFTS) {
     for (const role of ROLES) {
       const rule = ruleFor(world.rules, date, shift, role);
       const assigned = onDate.filter((a) => a.shift === shift && a.role === role);
       if (rule.total === 0 && assigned.length === 0) continue;
-      const tagged = rule.skill ? assigned.filter((a) => a.skill === rule.skill).length : 0;
-      const general = assigned.length - Math.min(tagged, rule.skilled);
+      const { skill } = rule;
+      const skilled = skill
+        ? assigned
+            .filter((a) => skills.get(a.staffId)?.includes(skill))
+            .sort((a, b) => Number(b.skill === skill) - Number(a.skill === skill) || a.id - b.id)
+            .slice(0, rule.skilled)
+            .map((a) => a.id)
+        : [];
+      const general = assigned.length - skilled.length;
       const generalCap = rule.total - rule.skilled;
       out.push({
         date,
@@ -56,7 +74,8 @@ export function coverageOn(world: Pick<World, 'rules' | 'assignments'>, date: Is
         role,
         rule: { ...rule, weekday },
         assigned,
-        openSkilled: Math.max(0, rule.skilled - tagged),
+        skilled,
+        openSkilled: rule.skilled - skilled.length,
         openGeneral: Math.max(0, generalCap - general),
         over: Math.max(0, general - generalCap),
       });
@@ -66,7 +85,7 @@ export function coverageOn(world: Pick<World, 'rules' | 'assignments'>, date: Is
 }
 
 /** Every unfilled position on `dates`, one entry per missing person. */
-export function openPosts(world: Pick<World, 'rules' | 'assignments'>, dates: readonly IsoDate[]): Post[] {
+export function openPosts(world: Schedule, dates: readonly IsoDate[]): Post[] {
   return dates.flatMap((date) =>
     coverageOn(world, date).flatMap((c) => [
       ...Array.from({ length: c.openSkilled }, () => ({

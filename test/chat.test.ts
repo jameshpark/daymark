@@ -4,6 +4,7 @@ import { weekDates } from '../src/domain/dates';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
+import { inspectView } from '../src/server/views';
 import { headChange, loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
@@ -197,4 +198,46 @@ test('asking to fill a rule that already matches still fills its openings', asyn
     openPosts(world(), weekend).filter((p) => p.role === 'CNA'),
     [],
   );
+});
+
+test('a certified minimum counts who holds the certification, not how their post was tagged', async () => {
+  const { send, world } = await demo();
+  const tue = '2026-12-15';
+  const cell = () => coverageOn(world(), tue).find((c) => c.shift === 'evening' && c.role === 'CNA');
+
+  // Priya and Leo both hold memory care; only Leo's post was tagged for it.
+  const raised = await send('Tuesdays need 2 CNAs on evening shift, 2 with memory care');
+  assert.ok(raised.messages.at(-1)?.change);
+  assert.deepEqual(
+    { open: cell()?.openSkilled, general: cell()?.openGeneral, over: cell()?.over },
+    { open: 0, general: 0, over: 0 },
+  );
+  const fill = await send('Fill Tuesday evening');
+  assert.equal(fill.messages.at(-1)?.change, null);
+  await send('Undo');
+
+  // With no certified posts, nobody's tag keeps an uncertified cover out.
+  await send('Tuesdays need 2 CNAs on evening shift, 0 with memory care');
+  const leo = world().assignments.find((a) => a.staffId === 'leo-scott' && a.date === tue);
+  assert.ok(leo);
+  const inspect = inspectView(world(), { date: tue, shift: 'evening', role: 'CNA', skill: null });
+  assert.ok(inspect.options.some((o) => o.name === 'Noah Davis'));
+  const handoff = await send("Give Leo's Tuesday to Noah");
+  assert.deepEqual(
+    handoff.messages.at(-1)?.change?.diff.added.map((a) => [a.staffId, a.skill]),
+    [['noah-davis', null]],
+  );
+  await send('Undo');
+  await send('Undo');
+
+  // A higher total opens one general post, and a fill takes it.
+  await send('Tuesdays need 3 CNAs on evening shift, 2 with memory care');
+  assert.deepEqual({ open: cell()?.openSkilled, general: cell()?.openGeneral }, { open: 0, general: 1 });
+  const filled = await send('Fill Tuesday evening');
+  assert.deepEqual(
+    filled.messages.at(-1)?.change?.diff.added.map((a) => [a.date, a.shift, a.role, a.skill]),
+    [[tue, 'evening', 'CNA', null]],
+  );
+  await send('Undo');
+  assert.equal(cell()?.openGeneral, 1);
 });

@@ -273,7 +273,10 @@ function working(world: World, date: IsoDate, only: Shift | undefined, closed: b
   const text = SHIFTS.filter((shift) => !only || shift === only).flatMap((shift) => {
     const here = coverage.filter((c) => c.shift === shift);
     const people = here.flatMap((c) =>
-      c.assigned.map((a) => `${nameOf(world, a.staffId)} (${postLabel(a)})`),
+      c.assigned.map((a) => {
+        const skill = closed ? a.skill : c.skilled.includes(a.id) ? c.rule.skill : null;
+        return `${nameOf(world, a.staffId)} (${postLabel({ role: a.role, skill })})`;
+      }),
     );
     const open = here
       .filter((c) => !closed && c.openSkilled + c.openGeneral > 0)

@@ -132,6 +132,8 @@ export interface StaffView extends Staff {
 /** One role on one dated shift: who holds it and how it stands against the rule. */
 export interface CellView extends Post {
   assigned: Assignment[];
+  /** Ids of the people filling the certified posts. In a closed week, tiles show the tags as worked. */
+  skilled: number[];
   openSkilled: number;
   openGeneral: number;
   over: number;

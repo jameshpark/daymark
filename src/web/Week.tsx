@@ -241,7 +241,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
                   return (
                     <div key={date} className={dayClass('cell', date)}>
                       {cells
-                        .flatMap((c) => positions(c, filter === 'open'))
+                        .flatMap((c) => positions(c, filter === 'open', schedule.closed))
                         .map((p) => (
                           <Position
                             key={p.key}
@@ -319,7 +319,7 @@ interface Slot {
 }
 
 /** People first, then each open position, so a cell keeps the same footprint as it fills. */
-function positions(cell: CellView, openOnly: boolean): Slot[] {
+function positions(cell: CellView, openOnly: boolean, closed: boolean): Slot[] {
   const post = { date: cell.date, shift: cell.shift, role: cell.role };
   const open = (skill: CellView['skill'], count: number, tag: string) =>
     Array.from({ length: count }, (_, i) => ({
@@ -327,9 +327,10 @@ function positions(cell: CellView, openOnly: boolean): Slot[] {
       post: { ...post, skill },
       holder: null,
     }));
+  const skillOf = (a: Assignment) => (closed ? a.skill : cell.skilled.includes(a.id) ? cell.skill : null);
   const people = [...cell.assigned]
-    .sort((a, b) => Number(b.skill !== null) - Number(a.skill !== null))
-    .map((a) => ({ key: String(a.id), post: { ...post, skill: a.skill }, holder: a }));
+    .sort((a, b) => Number(skillOf(b) !== null) - Number(skillOf(a) !== null))
+    .map((a) => ({ key: String(a.id), post: { ...post, skill: skillOf(a) }, holder: a }));
   return [
     ...(openOnly ? [] : people),
     ...open(cell.skill, cell.openSkilled, 'skilled'),

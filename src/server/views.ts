@@ -35,6 +35,7 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
       role: c.role,
       skill: c.rule.skill,
       assigned: c.assigned,
+      skilled: c.skilled,
       // A closed week shows what was worked; a rule changed since doesn't reopen it.
       openSkilled: closed ? 0 : c.openSkilled,
       openGeneral: closed ? 0 : c.openGeneral,
@@ -63,7 +64,11 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
 
 /** Who else could take a post right now, best first, and the rule that stops everyone else in the role. */
 export function inspectView(world: World, post: Post): InspectView {
-  const holders = new Set(world.assignments.filter((a) => samePost(a, post)).map((a) => a.staffId));
+  const holders = new Set(
+    world.assignments
+      .filter((a) => a.date === post.date && a.shift === post.shift && a.role === post.role)
+      .map((a) => a.staffId),
+  );
   const others = world.staff.filter((s) => !holders.has(s.id));
   const { eligible, blocked } = rank(new Bookings(world), others, post);
   const open = openPosts(world, [post.date]).some((p) => samePost(p, post));

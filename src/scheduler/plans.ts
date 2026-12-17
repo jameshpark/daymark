@@ -73,6 +73,9 @@ function without(world: World, removed: readonly Assignment[]): World {
   return { ...world, assignments: world.assignments.filter((a) => !removed.includes(a)) };
 }
 
+/** Someone's post when their leaving opens nothing: they were over the rule, so it needs no certification. */
+const spare = (a: Assignment): Post => ({ ...postOf(a), skill: null });
+
 /** The posts that open when `removed` come off. Someone booked over the rule opens none. */
 export function opened(world: World, removed: readonly Assignment[]): Post[] {
   const dates = [...new Set(removed.map((a) => a.date))];
@@ -158,14 +161,19 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
       `${firstName(idle)} isn't working ${formatDay(date)}, so there's nothing to trade. To hand ${firstName(working)}'s shift over, say "Give ${firstName(working)}'s ${formatDay(date)} to ${firstName(idle)}".`,
     );
   }
-  if (aShift.shift === bShift.shift && aShift.role === bShift.role && aShift.skill === bShift.skill) {
+  if (aShift.shift === bShift.shift && aShift.role === bShift.role) {
     return refuse(`${firstName(a)} and ${firstName(b)} already work the same post that day.`);
   }
 
+  // Each takes the post the other's leaving opens, judged with both of them off.
+  const opens = opened(world, [aShift, bShift]);
+  const postIn = (held: Assignment) =>
+    opens.find((p) => p.shift === held.shift && p.role === held.role) ?? spare(held);
+  const [toA, toB] = [postIn(bShift), postIn(aShift)];
   const bookings = new Bookings(without(world, [aShift, bShift]));
   for (const [person, post] of [
-    [a, bShift],
-    [b, aShift],
+    [a, toA],
+    [b, toB],
   ] as const) {
     const blocker = findBlocker(bookings, person, post);
     if (blocker) return refuse(`Can't swap: ${describeBlocker(person, post, blocker)}.`);
@@ -174,8 +182,8 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
     {
       remove: [aShift, bShift],
       add: [
-        { ...postOf(bShift), staffId: a.id, reason: `Swapped with ${firstName(b)} by request` },
-        { ...postOf(aShift), staffId: b.id, reason: `Swapped with ${firstName(a)} by request` },
+        { ...toA, staffId: a.id, reason: `Swapped with ${firstName(b)} by request` },
+        { ...toB, staffId: b.id, reason: `Swapped with ${firstName(a)} by request` },
       ],
     },
     `Swapped ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
@@ -188,7 +196,7 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
  * first rule that stops them. The handoff plan and the cover question both use it.
  */
 export function handoff(world: World, from: Assignment, to: Staff): { post: Post; blocker: Blocker | null } {
-  const post = opened(world, [from])[0] ?? postOf(from);
+  const post = opened(world, [from])[0] ?? spare(from);
   if (to.id === from.staffId) return { post, blocker: { kind: 'same_day', shift: from.shift } };
   return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post) };
 }
@@ -229,7 +237,7 @@ export function planReplace(
       `${firstName(replacement)} took ${firstName(staff)}'s ${when}`,
     );
   }
-  const post = freed ?? postOf(current);
+  const post = freed ?? spare(current);
   const bookings = new Bookings(without(world, [current]));
   const eligible = rank(bookings, world.staff, post).eligible.filter((c) => c.staff.id !== staff.id);
   const taker = eligible[0]?.staff;
@@ -314,7 +322,7 @@ export function planAssign(world: World, staff: Staff, target: Target, backfill:
   }
   const bookings = new Bookings(without(world, [current]));
   bookings.book(placed);
-  const freed = opening ?? postOf(current);
+  const freed = opening ?? spare(current);
   const eligible = rank(bookings, world.staff, freed).eligible;
   if (backfill) {
     const blocker = findBlocker(bookings, backfill, freed);
