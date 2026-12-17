@@ -381,3 +381,32 @@ test('configuration picks the provider, and only OpenAI-compatible servers get C
   assert.equal(provider(createTranslator(openai)), 'openai.responses');
   assert.equal(provider(createTranslator(compatible)), 'openai.chat');
 });
+
+test('a model call that contradicts the words is refused: no fill for "don\'t fill", no leave for a question', async () => {
+  const { translator } = scripted(
+    [call('fill', { start: '2026-12-17' })],
+    [call('fill', { start: '2026-12-14', end: '2026-12-20' })],
+    [call('callout', { staff: 'Maria Garcia', start: '2026-12-26', kind: 'sick' })],
+    [call('callout', { staff: 'Maria Garcia', start: '2026-12-19', kind: 'sick' })],
+    [call('callout', { staff: 'Kevin Tran', start: '2026-12-18', kind: 'sick', shift: 'night' })],
+  );
+  const { store, send } = await demo(translator);
+  const head = headChange(store);
+  for (const [message, answer] of [
+    ["Don't fill Thursday", "OK, I won't change anything."],
+    ['Can you please not fill the open shifts yet?', "OK, I won't change anything."],
+    ['Is Maria out next Saturday?', "That reads like a question, so I haven't changed anything."],
+    ['Maria is out sick on Saturday?', "That reads like a question, so I haven't changed anything."],
+  ] as const) {
+    const sent = await send(message);
+    assert.equal(sent.reply, answer, message);
+    assert.equal(sent.last?.details.proposal, undefined, message);
+  }
+  assert.equal(headChange(store), head);
+  // A correction that names what it isn't still reads as the change it is.
+  const corrected = await send('sorry, I meant Friday night, not Thursday');
+  assert.deepEqual(
+    corrected.last?.details.proposal?.diff.absencesAdded.map((a) => [a.staffId, a.start, a.shift]),
+    [['kevin-tran', '2026-12-18', 'night']],
+  );
+});

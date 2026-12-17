@@ -929,14 +929,16 @@ export const OPERATIONS = {
       kind: absenceKindSchema
         .optional()
         .describe('Only when the manager names the kind they take back, like "cancel her PTO"'),
+      shift: shiftSchema.optional().describe('Only when the manager names the one shift they are back for'),
     }),
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end);
       editable(ctx, dates);
       const end = dates.at(-1) ?? input.start;
+      const staff = person(world, input.staff);
       return fromPlan(
         world,
-        planEndLeave(world, person(world, input.staff), input.start, end, input.kind ?? null),
+        planEndLeave(world, staff, input.start, end, input.kind ?? null, input.shift ?? null),
       );
     },
   }),

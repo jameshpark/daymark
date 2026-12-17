@@ -436,8 +436,8 @@ test('a day before today is a read-only record: edits, outreach and openings get
   for (const message of [
     'Remove Lily from Monday',
     'Put Hannah Schmidt on Mon Dec 14 day',
-    'Maria is out Monday',
-    "Hannah can't work Monday",
+    'Maria is out Mon Dec 14',
+    "Hannah can't work Mon Dec 14",
     'Ask Rose to work Monday day',
     'Fill Monday',
   ]) {
@@ -598,11 +598,14 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
     'Lily Chen already works Saturday and Sunday day and evening shifts, so nothing changed.',
   );
   const bare = await c.say('Hannah can work Saturday');
-  assert.equal(bare.text, 'Every Saturday from now on, or just Sat Dec 19?');
+  assert.equal(
+    bare.text,
+    'Every Saturday from now on? I only keep the days someone usually works, not a single day like Sat Dec 19. To book Hannah Schmidt that day, say "Put Hannah Schmidt on Sat Dec 19".',
+  );
   const weekly = await c.say('Every Saturday');
   assert.equal(weekly.text, 'Hannah Schmidt can work Saturday day shifts from Wed Dec 16');
   // "Available" reads the same way as "can work".
-  assert.equal((await c.say('Hannah is free Sunday')).text, 'Every Sunday from now on, or just Sun Dec 20?');
+  assert.match((await c.say('Hannah is free Sunday')).text, /^Every Sunday from now on\? /);
   assert.match(
     (await c.say('Hannah is available weekends')).text,
     /^Hannah Schmidt can work Saturday and Sunday/,
@@ -1040,4 +1043,68 @@ test('a need past the roster for one date says it stays open that day, not every
   const c = await conversation();
   const one = (await c.say('Saturday Dec 19 needs 12 RNs on day shift')).text;
   assert.match(one, /so at least 7 would stay open that day\. Set it anyway\?$/);
+});
+
+test('a bare weekday in a call-out is the next one from today, and asks when the week on screen has another', async () => {
+  const c = await conversation();
+  // On this week, Monday has passed: a call-out for Monday is the coming one.
+  const monday = await c.say('Kevin called out sick Monday');
+  assert.deepEqual(previewed(monday).slice(0, 1), ['away kevin-tran 2026-12-21 2026-12-21 sick']);
+  c.cancel();
+  c.show('2026-12-21');
+  const which = await c.say('Rose called out sick Saturday');
+  assert.equal(which.text, 'Which Saturday: Sat Dec 19 (the next one) or Sat Dec 26 (on screen)?');
+  assert.equal(c.pending(), null);
+  const sat = await c.press(which, 'Sat Dec 19');
+  assert.deepEqual(previewed(sat).slice(0, 2), [
+    'away rose-baker 2026-12-19 2026-12-19 sick',
+    '-rose-baker 2026-12-19 day CNA',
+  ]);
+  c.cancel();
+  // Leave planned ahead keeps the week on screen.
+  const pto = await c.say('Maria is on PTO Saturday');
+  assert.deepEqual(previewed(pto).slice(0, 1), ['away maria-garcia 2026-12-26 2026-12-26 pto']);
+});
+
+test('a clarification answers only what it asked: the shift and the kind of change stay as said', async () => {
+  const c = await conversation();
+  const hannah = await c.say('Hannah can work Saturday night');
+  assert.deepEqual(
+    hannah.details.choices?.map((x) => [x.label, x.message]),
+    [['Every Saturday night', 'Hannah Schmidt can work Saturday nights from now on']],
+  );
+  for (const answer of [
+    () => c.press(hannah, 'Every Saturday night'),
+    async () => {
+      await c.say('Hannah can work Saturday night');
+      return c.say('Every Saturday night');
+    },
+  ]) {
+    const weekly = await answer();
+    assert.deepEqual(
+      weekly.details.proposal?.diff.availability[0]?.after.filter((u) => u.weekday === 6),
+      [{ weekday: 6, shift: 'night' }],
+    );
+    c.cancel();
+  }
+
+  const maria = await c.say('Maria is out sick Saturday day, ask Ben to cover');
+  const logged = await c.say('Log Maria Garcia out');
+  assert.deepEqual(previewed(logged), [
+    'away maria-garcia 2026-12-19 2026-12-19 sick day',
+    '-maria-garcia 2026-12-19 day CNA memory_care',
+  ]);
+  c.cancel();
+  assert.ok(maria.details.choices?.[0]?.call);
+
+  await c.say('Lily is out sick Thursday day');
+  c.apply();
+  await c.say('Lily is out sick Thursday evening');
+  c.apply();
+  const day = await c.say("Lily isn't out Thursday day after all");
+  assert.equal(day.text, 'Lily Chen is no longer out Thu Dec 17 day');
+  assert.deepEqual(previewed(day), ['back lily-chen 2026-12-17 2026-12-17 sick day']);
+  c.cancel();
+  const both = await c.say("Lily isn't out Thursday after all");
+  assert.equal(both.text, 'Lily Chen is no longer out Thu Dec 17 day and Thu Dec 17 evening');
 });

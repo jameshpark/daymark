@@ -45,6 +45,16 @@ const READ_HINT =
   'I can answer who\'s working, who can cover and what\'s open, like "Who\'s working Friday evening?" or "Can Lily cover for Maria Saturday?"';
 
 const call = (name: OperationName, input: unknown): Interpretation => ({ kind: 'call', name, input });
+
+/**
+ * A question back's button that answers only what was asked: the call keeps
+ * everything else the message said, and `message` says all of it in words.
+ */
+function keeping(label: string, message: string, reading: Interpretation): Choice {
+  return reading.kind === 'call'
+    ? { label, message, call: { operation: reading.name, input: reading.input } }
+    : { label, message };
+}
 type Reply = Extract<Interpretation, { kind: 'reply' }>;
 const answer = (text: string, choices?: Choice[]): Reply => ({
   kind: 'reply',
@@ -258,20 +268,51 @@ function callout(p: Parts): Interpretation | null {
   const requested = /(?:^| )(?:requested|asked for|asks for|is asking for|wants|would like)(?: |$)/.test(
     p.scope.shape,
   );
-  const covers = cover ? `, ${cover} covers` : '';
-  const say = (days: string) => `${staff} ${ABSENCE_SENTENCE[kind]} ${days}${covers}`;
   if (w.roles.length) return null;
   // One named shift scopes the leave to it, so the person stays bookable for the rest of the day.
   const [shift, ...moreShifts] = w.shifts;
   if (moreShifts.length) return null;
+  const covers = cover ? `, ${cover} covers` : '';
+  const say = (days: string) =>
+    `${staff} ${ABSENCE_SENTENCE[kind]} ${days}${shift ? ` ${shift}` : ''}${covers}`;
+  const fields = { kind, ...given({ shift, cover, requested }) };
   if (!w.named) {
-    const options = [p.ctx.today, addDays(p.ctx.today, 1)].map(formatDay);
+    // The question is only which day: the button keeps everything else that was said.
     throw new Ask(
       `Which day is ${staff} out? Today is ${formatDay(p.ctx.today)}.`,
-      options.map((o) => ({ label: o, message: say(o) })),
+      [p.ctx.today, addDays(p.ctx.today, 1)].map((d) =>
+        keeping(formatDay(d), say(formatDay(d)), call('callout', { staff, start: d, end: d, ...fields })),
+      ),
     );
   }
-  return call('callout', { staff, ...oneRun(w.dates, say), kind, ...given({ shift, cover, requested }) });
+  const dates = calledOutOn(p, w.dates, !requested && (kind === 'sick' || kind === 'unavailable'), (d) =>
+    keeping(formatDates(d), say(formatDates(d)), call('callout', { staff, ...oneRun(d, say), ...fields })),
+  );
+  return call('callout', { staff, ...oneRun(dates, say), ...fields });
+}
+
+/**
+ * A call-out is about the days coming up, so a bare weekday in one is the next
+ * one from today, whatever week is on screen. When the week on screen has a
+ * different one still ahead, it asks which. Leave planned ahead and rule edits
+ * keep the week on screen.
+ */
+function calledOutOn(
+  p: Parts,
+  onScreen: IsoDate[],
+  callingOut: boolean,
+  choice: (dates: IsoDate[]) => Choice,
+): IsoDate[] {
+  const items = p.take('when');
+  const days = items.flatMap((i) => (i.kind === 'd' ? [i] : []));
+  if (!callingOut || !days.length || !days.every((d) => d.how === 'weekday')) return onScreen;
+  const thisWeek = datesIn(items, { ...p.ctx, week: p.ctx.from }).dates;
+  const ahead = thisWeek.every((d) => d < p.ctx.today) ? thisWeek.map((d) => addDays(d, 7)) : thisWeek;
+  if (ahead.join() === onScreen.join() || (onScreen[0] ?? '') < p.ctx.today) return ahead;
+  throw new Ask(
+    `Which ${ahead.length === 1 ? WEEKDAY_NAMES[weekdayOf(ahead[0] ?? p.ctx.today) - 1] : 'days'}: ${formatDates(ahead)} (the next one) or ${formatDates(onScreen)} (on screen)?`,
+    [choice(ahead), choice(onScreen)],
+  );
 }
 command(
   `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? (?<when>${WHEN}))?(?:${COVER})?$`,
@@ -798,11 +839,12 @@ function attempt(build: () => Interpretation | null): Interpretation | null {
 const CORRECTIONS: [RegExp, Build][] = [];
 function endLeave(p: Parts): Interpretation | null {
   const [staff, w] = [p.name('who'), when(p, 'when')];
-  if (w.shifts.length || w.roles.length) return null;
+  const [shift, ...moreShifts] = w.shifts;
+  if (moreShifts.length || w.roles.length) return null;
   if (!w.named) throw new Ask(`Which day isn't ${staff} out after all?`);
-  const run = oneRun(w.dates, (days) => `${staff} isn't out ${days} after all`);
+  const run = oneRun(w.dates, (days) => `${staff} isn't out ${days}${shift ? ` ${shift}` : ''} after all`);
   const kind = namedKind(p.scope);
-  return call('end_leave', { staff, ...run, ...given({ kind }) });
+  return call('end_leave', { staff, ...run, ...given({ kind, shift }) });
 }
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [
@@ -872,13 +914,19 @@ OUTREACH.push([
   (p) => {
     if (p.matched('needs') !== p.matched('off')) return null;
     const [who, to, w] = [p.name('who'), p.name('to'), when(p, 'when')];
+    const [shift, ...moreShifts] = w.shifts;
+    if (moreShifts.length || w.roles.length || !w.named) return null;
+    const kind = absenceKind(p.scope);
+    const days = `${formatDates(w.dates)}${shift ? ` ${shift}` : ''}`;
+    const run = oneRun(w.dates, (d) => `${who} ${ABSENCE_SENTENCE[kind]} ${d}${shift ? ` ${shift}` : ''}`);
     throw new Ask(
       `${who}'s shift isn't open to ask ${to} about until it's logged as leave. Log it first? The preview shows who could cover, and you can ask ${to} about anything it leaves open.`,
       [
-        {
-          label: `Log ${who} out`,
-          message: `${who} ${ABSENCE_SENTENCE[absenceKind(p.scope)]} ${formatDates(w.dates)}`,
-        },
+        keeping(
+          `Log ${who} out`,
+          `${who} ${ABSENCE_SENTENCE[kind]} ${days}`,
+          call('callout', { staff: who, ...run, kind, ...given({ shift }) }),
+        ),
       ],
     );
   },
@@ -921,18 +969,32 @@ function availability(p: Parts, available: boolean, marked: boolean): Interpreta
   if (items.some((i) => i.kind === 'r')) return null;
   const weekdays = usualDays(p, marked);
   const bare = items.find((i) => i.kind === 'd' && i.how === 'weekday' && i.weekdays.length === 1);
+  const shifts = [...new Set(items.flatMap((i) => (i.kind === 's' ? [i.shift] : [])))];
   if (!weekdays) {
     // "Hannah isn't available Thursday": that one day, recorded like any other time out.
     if (!available) return callout(p);
     if (!bare || bare.kind !== 'd') return null;
+    // Availability is the days someone usually works; a single extra day isn't kept anywhere.
     const day = WEEKDAY_NAMES[(bare.weekdays[0] ?? 1) - 1] ?? '';
     const date = datesIn([bare], p.ctx).dates[0] ?? p.ctx.today;
-    throw new Ask(`Every ${day} from now on, or just ${formatDay(date)}?`, [
-      { label: `Every ${day}`, message: `${staff} can work ${day}s from now on` },
-      { label: formatDay(date), message: `Put ${staff} on ${formatDay(date)}` },
-    ]);
+    const usual = `${day}${shifts.length ? ` ${listOf(shifts, 'and')}` : ''}`;
+    const draft = `${staff} can work ${shifts.length ? `${day} ${listOf(shifts.map((x) => `${x}s`))}` : `${day}s`} from now on`;
+    throw new Ask(
+      `Every ${usual} from now on? I only keep the days someone usually works, not a single day like ${formatDay(date)}. To book ${staff} that day, say "Put ${staff} on ${formatDay(date)}${shifts.length === 1 ? ` ${shifts[0]}` : ''}".`,
+      [
+        keeping(
+          `Every ${usual}`,
+          draft,
+          call('set_availability', {
+            staff,
+            weekdays: [WEEKDAYS[(bare.weekdays[0] ?? 1) - 1]],
+            ...(shifts.length ? { shifts } : {}),
+            available,
+          }),
+        ),
+      ],
+    );
   }
-  const shifts = [...new Set(items.flatMap((i) => (i.kind === 's' ? [i.shift] : [])))];
   return call('set_availability', {
     staff,
     weekdays: weekdays.map((d) => WEEKDAYS[d - 1]),
@@ -1019,6 +1081,25 @@ const IDIOMS = new RegExp(
 const NEGATION = /(?:^| )(?:not|never|don't|dont|nevermind|stop|cancel|hold|forget|no need|[a-z]+n't)(?: |$)/;
 
 /** Reads a message once: whether it may write, and what the local grammar makes of it. */
+/** Words that hold a change back: "don't fill Thursday", "can you not fill those yet". */
+const STOP = /(?:^| )(?:don't|dont|do not|never|stop|hold off|no need to|not (?:[a-z']+ ){0,4}yet)(?: |$)/;
+
+/**
+ * What a message lets any reader do with it, the model included: a question
+ * or a stop instruction never comes to a change. It's read from the words, so
+ * a date the grammar can't settle ("next Saturday") hides neither, and "Friday
+ * night, not Thursday" stays the correction it is.
+ */
+export function allows(message: string, ctx: Context, staff: readonly Staff[]): Intent {
+  const text = message.toLowerCase().replace(/[‘’]/g, "'").trim();
+  const words = text.replace(/[?.!\s]+$/, '');
+  if (STOP.test(words.replace(IDIOMS, ' '))) return 'negated';
+  const reading = read(message, ctx, staff);
+  if ('intent' in reading) return reading.intent === 'question' ? 'question' : 'command';
+  const polite = POLITE.exec(words);
+  return !polite && (/\?\s*$/.test(text) || QUESTION_START.test(words)) ? 'question' : 'command';
+}
+
 export function read(message: string, ctx: Context, staff: readonly Staff[]): Reading | Reply {
   let scope: Scope;
   try {

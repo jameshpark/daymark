@@ -123,7 +123,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     .filter((o) => o.status !== 'agreed' && o.post.date >= ctx.today)
     .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
   return [
-    `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen. Days before today are past: a record of what was worked that nothing changes.`,
+    `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen, except in a call-out (someone sick or can't come in), where it's the next one from today; if that isn't the one on screen and the one on screen is still ahead, ask which. Days before today are past: a record of what was worked that nothing changes.`,
     `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
     `Away this week: ${away.join('; ') || 'nobody'}`,
     `Open asks: ${asks.join('; ') || 'none'}`,

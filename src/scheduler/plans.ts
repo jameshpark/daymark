@@ -297,9 +297,22 @@ export function planEndLeave(
   start: IsoDate,
   end: IsoDate,
   kind: AbsenceKind | null = null,
+  shift: Shift | null = null,
 ): Plan {
-  const when = span(start, end);
-  const logged = world.absences.filter((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
+  const when = `${span(start, end)}${shift ? ` ${shift}` : ''}`;
+  const overlapping = world.absences.filter(
+    (a) => a.staffId === staff.id && a.start <= end && start <= a.end,
+  );
+  // A named shift takes back leave logged for that shift; a whole day off isn't split.
+  const logged = shift ? overlapping.filter((a) => a.shift === shift) : overlapping;
+  const allDay = shift && !logged.length && overlapping.find((a) => a.shift === null);
+  if (allDay) {
+    const draft = `${staff.name} isn't out ${span(start, end)} after all`;
+    return refuse(
+      `${staff.name} is logged ${ABSENCE_PHRASE[allDay.kind]} all day ${span(allDay.start, allDay.end)}, not only the ${shift}, so nothing changed. To take back the whole day, say "${draft}".`,
+      [{ label: `Not out ${span(start, end)}`, message: draft }],
+    );
+  }
   if (!logged.length) return refuse(`${staff.name} isn't logged out ${when}.`);
   // "Cancel her PTO" takes back PTO; leave recorded as something else is a different fact, so it stays.
   const other = kind && logged.find((a) => a.kind !== kind);
@@ -314,7 +327,14 @@ export function planEndLeave(
     ...(a.start < start ? [{ ...a, end: addDays(start, -1) }] : []),
     ...(a.end > end ? [{ ...a, start: addDays(end, 1) }] : []),
   ]);
-  const freed = logged.map((a) => span(a.start < start ? start : a.start, a.end > end ? end : a.end));
+  const freed = [
+    ...new Set(
+      logged.map(
+        (a) =>
+          `${span(a.start < start ? start : a.start, a.end > end ? end : a.end)}${a.shift && !shift ? ` ${a.shift}` : ''}${shift ? ` ${shift}` : ''}`,
+      ),
+    ),
+  ];
   const notes = [
     `Nobody else's shift changes. ${firstName(staff)} can be booked ${listOf(freed)} again; say "Put ${staff.name} on …" to do it.`,
   ];

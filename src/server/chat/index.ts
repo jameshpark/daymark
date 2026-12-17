@@ -18,7 +18,7 @@ import { headChange, listMessages, loadWorld, messageDetails, recentRequests, un
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
 import { reply, runTurn, type Outcome } from '../turn';
-import { read, type Intent, type Interpretation } from './local';
+import { allows, read, type Intent, type Interpretation } from './local';
 import { createTranslator, describeFailure, translate, type Translator } from './model';
 
 const UNDO =
@@ -60,7 +60,12 @@ function decide(interpretation: Interpretation, intent: Intent, ctx: Context) {
   return (world: World): Outcome => {
     if (interpretation.kind === 'reply') return answer(interpretation);
     if (intent !== 'command' && !OPERATIONS[interpretation.name].readOnly) {
-      return reply("That reads like a question, so I haven't changed anything.", false);
+      return reply(
+        intent === 'negated'
+          ? "OK, I won't change anything."
+          : "That reads like a question, so I haven't changed anything.",
+        false,
+      );
     }
     return execute(interpretation.name, interpretation.input, world, ctx);
   };
@@ -249,14 +254,8 @@ export async function respond(
   return runTurn(
     store,
     { ...turn, handledBy: 'model' },
-    propose(interpretation, ctx, request.head, asks(meant, ctx, world)),
+    propose(interpretation, ctx, request.head, allows(meant, ctx, world.staff)),
   );
-}
-
-/** A message the grammar reads as a question is only answered, whoever reads it: a change from it is refused. */
-function asks(message: string, ctx: Context, world: World): Intent {
-  const reading = read(message, ctx, world.staff);
-  return 'intent' in reading && reading.intent === 'question' ? 'question' : 'command';
 }
 
 /**
