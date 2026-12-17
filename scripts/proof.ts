@@ -204,7 +204,7 @@ async function applyIt(page: Page, preview: MessageView | undefined) {
       v.undo?.id === v.head &&
       JSON.stringify(wrote(reply)) === JSON.stringify(rows(preview?.details.proposal?.diff)) &&
       (await page.locator('.decision .apply').count()) === 0 &&
-      (await page.locator('.ghost.proposed').count()) === 0,
+      (await page.locator('.grid .proposed').count()) === 0,
     said(reply),
   );
   return reply;
@@ -279,7 +279,7 @@ try {
   const card = page.locator('.card.preview');
   check(
     'the preview shows proposed tiles, the gap it would leave and its fixes, and holds the messages',
-    (await page.locator('.ghost.proposed').count()) === 2 &&
+    (await page.locator('.grid .proposed').count()) === 2 &&
       (await card.innerText()).includes('Would stay open') &&
       (await card.locator('.fixes li').count()) === 4 &&
       (await card.locator('.fixes button').count()) === 0 &&
@@ -372,15 +372,17 @@ try {
   await shot('04-ask');
   reply = await turn(page, 'Caleb said no');
   check(
-    'his no books nothing',
-    (await week()).head === head && /nothing is booked/.test(reply?.text ?? ''),
+    'his no books nothing and points to who else could',
+    (await week()).head === head &&
+      /Nothing is booked/.test(reply?.text ?? '') &&
+      reply?.details.suggestion?.message === `Ask Ben Hall to cover for Maria Garcia ${formatDay(sat)} day`,
     said(reply),
   );
   reply = await turn(page, 'Ask Ben to cover for Maria Saturday');
   const yes = reply?.details.suggestion?.message ?? '';
   check(
     'asking Ben offers his yes as a draft',
-    yes === `Maria Garcia is out ${formatDay(sat)}, Ben Hall covers` &&
+    yes === `Ben Hall agreed to work ${formatDay(sat)} day CNA` &&
       (await page.getByRole('button', { name: 'Ben agreed' }).count()) === 1,
     yes,
   );
@@ -394,7 +396,7 @@ try {
     (await week()).head === head &&
       !reply?.change &&
       (await page.locator('.decision .apply').count()) === 0 &&
-      (await page.locator('.ghost.proposed').count()) === 0 &&
+      (await page.locator('.grid .proposed').count()) === 0 &&
       (await page.locator('.decision.done').last().innerText()).startsWith('Cancelled'),
     said(reply),
   );
@@ -412,24 +414,21 @@ try {
 
   head = (await week()).head;
   preview = await propose(page, yes, 'Ben’s yes');
-  const cover = [
-    `away maria-garcia ${sat} ${sat}`,
-    `-maria-garcia ${sat} day CNA`,
-    `+ben-hall ${sat} day CNA`,
-  ];
+  // Ben was asked to cover Maria's shift, so his yes hands it over; nobody logged her out.
+  const cover = [`-maria-garcia ${sat} day CNA`, `+ben-hall ${sat} day CNA`];
   check(
     'Ben’s yes is planned at the current schedule and shows on the week before anything moves',
     preview?.details.proposal?.head === head &&
       JSON.stringify(rows(preview.details.proposal.diff)) === JSON.stringify([...cover].sort()) &&
       shiftOf(await week(), 'Maria Garcia', sat) === 'day' &&
-      (await page.locator('.ghost.proposed').count()) > 0 &&
+      (await page.locator('.grid .proposed').count()) > 0 &&
       (await page.locator('.position.leaving').count()) === 1,
     said(preview),
   );
   await agree('Ben previewed');
   await shot('04b-cover-preview');
   reply = await applyIt(page, preview);
-  check('Ben covers and Maria is off Saturday', exactly(reply, cover), said(reply));
+  check('Ben takes Maria’s Saturday', exactly(reply, cover), said(reply));
   check('the removed shift shows struck through', (await page.locator('.ghost:not(.proposed)').count()) > 0);
   await agree('Ben applied');
   const told = await page.locator('.card').last().locator('.tell li').allInnerTexts();
@@ -457,14 +456,15 @@ try {
   v = await week();
   check(
     'undo puts Maria back on Saturday and names it',
-    shiftOf(v, 'Maria Garcia', sat) === 'day' &&
-      (reply?.text ?? '').startsWith('Undid: Maria Garcia out sick'),
+    shiftOf(v, 'Maria Garcia', sat) === 'day' && (reply?.text ?? '').startsWith('Undid: Ben took Maria'),
     said(reply),
   );
-  const undone = page.getByRole('button', { name: 'Undone' });
+  const benCards = page.locator('.card', { hasText: 'Ben H.: new shift' });
   check(
     'the undone change can no longer copy its messages',
-    (await undone.count()) === 1 && (await undone.isDisabled()),
+    (await benCards.getByRole('button', { name: 'Copy messages' }).count()) === 0 &&
+      (await benCards.getByRole('button', { name: 'Out of date' }).count()) > 0,
+    (await benCards.locator('.tell button').allInnerTexts()).join(' | '),
   );
   await agree('undid the cover');
   await shot('05-undo');
@@ -496,8 +496,11 @@ try {
   const ruleLine = await page.locator('.card .line.rule > div').last().innerText();
   check(
     'the rule line reads as staffing counts',
-    ruleLine.startsWith('Sat day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care') ||
-      ruleLine.startsWith('Sun day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care'),
+    ['Sat', 'Sun'].some((d) =>
+      ruleLine.startsWith(
+        `${d} day from ${formatDay(addDays(first.week, 2))}: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care`,
+      ),
+    ),
     ruleLine,
   );
   await agree('rule');
