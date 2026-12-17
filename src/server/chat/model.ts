@@ -63,6 +63,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" ar
 - Pass people's names exactly as the manager wrote them. You can't see the team or the schedule; the server looks them up.
 - Use only the dates, shifts, roles and people the message names. Leave out optional fields it doesn't mention. The manager sees the change you pick and applies it themselves.
 - To take back a change, use ask with the choice "Undo".
+- When someone answered an ask ("Ben agreed", "Caleb said no"), use agreed or declined with only what the message names; the server knows what they were asked.
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Questions about the schedule go to a read tool. Never answer them yourself.
 - Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.

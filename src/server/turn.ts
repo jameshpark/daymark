@@ -1,9 +1,12 @@
 import type { ChatResponse, Details, HandledBy } from '../domain/api';
 import { formatWeek, weekStartOf } from '../domain/dates';
-import type { Edit, IsoDate, World } from '../domain/model';
+import type { Edit, IsoDate, OfferDraft, OfferStatus, World } from '../domain/model';
 import type { Store } from './db';
 import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
 import * as repo from './repo';
+
+/** An ask the manager made, or the answer to one, recorded with the turn that learned it. */
+export type OfferWrite = { ask: OfferDraft } | { id: number; status: OfferStatus };
 
 /** What a message comes to once it's been understood and planned against the current schedule. */
 export type Outcome =
@@ -14,6 +17,7 @@ export type Outcome =
       details?: Details;
       /** The message whose proposal the manager set aside; it's marked cancelled in the same transaction. */
       dismisses?: number;
+      offers?: OfferWrite[];
     }
   | {
       kind: 'write';
@@ -28,6 +32,8 @@ export type Outcome =
       details?: Details;
       /** The message whose proposal this write applies; it's marked applied in the same transaction. */
       applies?: number;
+      /** Written with the edit, so a yes is recorded only once its booking is. */
+      offers?: OfferWrite[];
     }
   /** `from` is the first editable date; undo leaves closed weeks as worked. */
   | { kind: 'undo'; from: IsoDate };
@@ -76,6 +82,7 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
       say(STALE_REPLY);
     } else {
       const outcome = decide(repo.loadWorld(store));
+      if (outcome.kind !== 'undo') saveOffers(store, outcome.offers ?? []);
       if (outcome.kind === 'reply') {
         ok = outcome.ok;
         say(outcome.text, null, outcome.details);
@@ -98,6 +105,13 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
     }
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
   });
+}
+
+function saveOffers(store: Store, writes: readonly OfferWrite[]): void {
+  for (const w of writes) {
+    if ('ask' in w) repo.insertOffer(store, w.ask);
+    else repo.saveOfferStatus(store, w.id, w.status);
+  }
 }
 
 type Proposal = NonNullable<Details['proposal']>;

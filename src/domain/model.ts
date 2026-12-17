@@ -114,12 +114,33 @@ export interface Assignment extends AssignmentDraft {
   id: number;
 }
 
+export const OFFER_STATUSES = ['asked', 'agreed', 'declined'] as const;
+export const offerStatusSchema = z.enum(OFFER_STATUSES);
+export type OfferStatus = z.infer<typeof offerStatusSchema>;
+
+/**
+ * The manager asked someone to work one dated post, and what they said. `holder`
+ * is whose shift it is when someone is leaving it, and `kind` why they're out
+ * when they're out at all; with no holder the post was simply open. A yes books
+ * exactly this post, and a no keeps them off it.
+ */
+export interface Offer {
+  id: number;
+  staffId: string;
+  post: Post;
+  holderId: string | null;
+  kind: AbsenceKind | null;
+  status: OfferStatus;
+}
+export type OfferDraft = Omit<Offer, 'id' | 'status'>;
+
 /** Every row the scheduler reasons over. Small enough to load whole for each turn. */
 export interface World {
   staff: readonly Staff[];
   rules: readonly CoverageRule[];
   absences: readonly Absence[];
   assignments: readonly Assignment[];
+  offers: readonly Offer[];
 }
 
 export function postLabel(post: Pick<Post, 'role' | 'skill'>): string {

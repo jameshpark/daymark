@@ -355,7 +355,15 @@ command(
   },
 );
 
-/** "Nina agreed to work Sunday day as RN": the manager's word that someone said yes to an open post. */
+/**
+ * "Ben agreed" books what Ben was asked about, exactly as asked. "Nina agreed to
+ * work Sunday day as RN" names the post: the one she was asked about, or an open
+ * one she said yes to.
+ */
+command(
+  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes)(?: to (?:it|that|do it|cover|cover it))?$`,
+  (p) => call('agreed', { staff: p.name('who') }),
+);
 command(
   `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes)(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?$`,
   (p) => {
@@ -363,18 +371,12 @@ command(
     const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
       t.kind === 'r' ? [t.role] : [],
     );
-    if (moreRoles.length || w.roles.length) return null;
-    const say = (day: string, shift?: Shift) =>
+    if (moreRoles.length || w.roles.length || w.shifts.length > 1) return null;
+    const [shift] = w.shifts;
+    const say = (day: string) =>
       `${staff} agreed to work ${day}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
-    const date = oneDate(w, `Which day did ${staff} agree to work?`, (d) => say(d, w.shifts[0]));
-    const [shift, ...more] = w.shifts;
-    if (!shift || more.length) {
-      throw new Ask(
-        `Which shift did ${staff} agree to: day, evening or night?`,
-        SHIFTS.map((s) => ({ label: s, message: say(formatDay(date), s) })),
-      );
-    }
-    return call('agreed', { staff, date, shift, ...(role ? { role } : {}) });
+    const date = oneDate(w, `Which day did ${staff} agree to work?`, say);
+    return call('agreed', { staff, date, ...(shift ? { shift } : {}), ...(role ? { role } : {}) });
   },
 );
 
@@ -741,6 +743,15 @@ for (const pattern of [
  * Caleb can cover Maria's Saturday". A no from them changes nothing either.
  */
 const OUTREACH: [RegExp, Build][] = [];
+/** The kind of leave, only when the message says it: "Maria's PTO", "Maria is out sick". */
+function namedKind(scope: Scope): AbsenceKind | null {
+  const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+  if (words.has('personal')) return 'personal';
+  if (words.has('sick') || words.has('ill')) return 'sick';
+  return words.has('pto') || words.has('vacation') ? 'pto' : null;
+}
+/** How an ask names someone's leave so it reads back as the same kind. */
+const LEAVE: Record<AbsenceKind, string> = { sick: 'sick leave', pto: 'PTO', personal: 'personal leave' };
 function askStaff(p: Parts): Interpretation | null {
   const [to, w] = [p.name('to'), when(p, 'when')];
   const absent = p.name('who') ?? p.name('whose') ?? p.name('who2') ?? p.name('who3');
@@ -753,12 +764,14 @@ function askStaff(p: Parts): Interpretation | null {
       ? `cover for ${absent} ${d}`
       : `work ${d}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
   const date = oneDate(w, `Which day should I ask ${to} about?`, (d) => `Ask ${to} to ${what(d)}`);
+  const kind = absent ? namedKind(p.scope) : null;
   return call('ask_staff', {
     staff: to,
     date,
     ...(shift ? { shift } : {}),
     ...(role ? { role } : {}),
     ...(absent ? { absent } : {}),
+    ...(kind ? { kind } : {}),
   });
 }
 const REACH =
@@ -768,7 +781,7 @@ const WILLING =
   '(?: (?:can|could|would|will|is able to|is free to|is willing to|wants to|would like to|to|about))?';
 OUTREACH.push([
   new RegExp(
-    `^${REACH} (?<to>${N})${IF_THEY}${WILLING}(?: ${DOING})?(?: (?:for (?<who>${N})|(?<whose>${N}) 's(?: shift)?|(?<who3>@n\\d+)))? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?(?: for (?<who2>${N}))?$`,
+    `^${REACH} (?<to>${N})${IF_THEY}${WILLING}(?: ${DOING})?(?: (?:for (?<who>${N})|(?<whose>${N}) 's(?: (?:shift|pto|vacation|sick leave|personal leave|leave))?|(?<who3>@n\\d+)))? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?(?: for (?<who2>${N}))?$`,
   ),
   askStaff,
 ]);
@@ -784,21 +797,48 @@ OUTREACH.push([
       `Asking ${to} books nothing, so which first: log ${who} out and fill it now, or ask ${to} before anything changes?`,
       [
         { label: `Log ${who} out, find cover`, message: `${who} ${ABSENT[absenceKind(p.scope)]} ${days}` },
-        { label: `Ask ${to} first`, message: `Ask ${to} to cover for ${who} ${days}` },
+        {
+          label: `Ask ${to} first`,
+          message: `Ask ${to} to cover ${who}'s ${LEAVE[absenceKind(p.scope)]} ${days}`,
+        },
       ],
     );
   },
 ]);
+/**
+ * "Ben said no" closes the ask. "Kevin can't work Saturday" is the same no when
+ * Kevin was asked, and a call-out when he's booked; the operation tells which.
+ */
+function declined(p: Parts, out: boolean): Interpretation | null {
+  const [staff, w] = [p.name('who'), when(p, 'when')];
+  const [role, ...moreRoles] = [
+    ...new Set([...p.take('role').flatMap((t) => (t.kind === 'r' ? [t.role] : [])), ...w.roles]),
+  ];
+  const [shift, ...moreShifts] = w.shifts;
+  if (moreRoles.length || moreShifts.length) return null;
+  const date = w.named
+    ? oneDate(w, `Which day did ${staff} say no to?`, (d) => `${staff} said no to ${d}`)
+    : null;
+  return call('declined', {
+    staff,
+    ...(date ? { date } : {}),
+    ...(shift ? { shift } : {}),
+    ...(role ? { role } : {}),
+    ...(out && date ? { out: absenceKind(p.scope) } : {}),
+  });
+}
+const NO_TAIL = `(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`;
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|(?:can't|cannot|can not|won't|will not) (?:do|take|cover|work|pick up)(?: (?:it|that|the shift))?)(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`,
+    `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|is not interested|isn't interested)${NO_TAIL}`,
   ),
-  (p) => {
-    const who = p.name('who');
-    when(p, 'when');
-    p.take('role');
-    return { kind: 'reply', text: `OK, nothing is booked for ${who}, and the schedule is unchanged.` };
-  },
+  (p) => declined(p, false),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:can't|cannot|can not|won't|will not) (?:do|take|cover|work|pick up)(?: (?:it|that|the shift))?${NO_TAIL}`,
+  ),
+  (p) => declined(p, true),
 ]);
 
 function matchIn(

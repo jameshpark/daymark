@@ -540,12 +540,12 @@ test('asking someone drafts a message and books nothing; a request off is an app
     message: 'Nina Shah agreed to work Sun Dec 20 day RN',
   });
   const caleb = await say("See if Caleb can cover Maria's Saturday");
-  assert.equal(caleb?.details.suggestion?.message, 'Maria Garcia is out Sat Dec 19, Caleb Reed covers');
+  assert.equal(caleb?.details.suggestion?.message, 'Caleb Reed agreed to work Sat Dec 19 day CNA');
   // The message to the person asked never says why the shift is open.
   assert.doesNotMatch(caleb?.details.outreach?.text ?? '', /Maria|sick/);
-  assert.equal(
-    (await say('Caleb said no'))?.text,
-    'OK, nothing is booked for Caleb Reed, and the schedule is unchanged.',
+  assert.match(
+    (await say('Caleb said no'))?.text ?? '',
+    /^OK, Caleb said no to Sat Dec 19 day CNA · memory care for Maria\. Nothing is booked\. Who could instead: Ben Hall \([^)]*\) could\.$/,
   );
   for (const reply of [lily, nina, caleb]) assert.equal(reply?.details.proposal, undefined);
 
@@ -558,7 +558,8 @@ test('asking someone drafts a message and books nothing; a request off is an app
   assert.deepEqual(have?.details.choices, [
     { label: 'Make it the rule', message: 'Saturdays need 3 CNAs on day shift' },
   ]);
-  assert.deepEqual(world(), before);
+  // Asks and answers are recorded; the schedule itself is untouched.
+  assert.deepEqual({ ...world(), offers: [] }, { ...before, offers: [] });
   assert.equal(headChange(store), 0);
 });
 
@@ -610,7 +611,7 @@ test('a manager decision: a refused cover, an ask, a no, a yes after another cha
 
   const askBen = await say('Ask Ben to cover for Maria Saturday');
   const yes = askBen.details.suggestion?.message ?? '';
-  assert.equal(yes, 'Maria Garcia is out Sat Dec 19, Ben Hall covers');
+  assert.equal(yes, 'Ben Hall agreed to work Sat Dec 19 day CNA');
 
   // Something unrelated lands before Ben answers: his yes is planned against the schedule as it is then.
   const swap = await say('Swap Jordan and Priya on Tuesday');
@@ -644,7 +645,7 @@ test('a manager decision: a refused cover, an ask, a no, a yes after another cha
 
   assert.match((await say('Undo')).text, /^Undid: Filled/);
   await agree('undid the fill');
-  assert.match((await say('Undo')).text, /^Undid: Maria Garcia out sick/);
+  assert.match((await say('Undo')).text, /^Undid: Ben took Maria's Sat Dec 19 day/);
   assert.ok(holder(sat, 'day', 'CNA').includes('maria-garcia'));
   assert.deepEqual(
     world().absences.filter((a) => a.staffId === 'maria-garcia'),

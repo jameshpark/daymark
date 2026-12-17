@@ -11,6 +11,7 @@ import {
 } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
+  ABSENCE_SENTENCE,
   ROLE_LABEL,
   SHIFT_INFO,
   SHIFTS,
@@ -19,9 +20,12 @@ import {
   isoDateSchema,
   postLabel,
   roleSchema,
+  samePost,
   shiftSchema,
   skillSchema,
+  type AbsenceKind,
   type Assignment,
+  type Offer,
   type Post,
   type IsoDate,
   type Role,
@@ -141,7 +145,7 @@ const reply = (text: string, ok = true): Reply => ({ kind: 'reply', ok, text });
  * When it leaves a post nobody can take, the reply lists the ways to close it,
  * fewest people first: who could be asked, and one same-day move.
  */
-function fromPlan(world: World, plan: Plan): Outcome {
+function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> {
   if (!plan.ok) return { ...reply(plan.reason, false), details: choices(plan.choices ?? []) };
   const notes = [...plan.notes];
   const [gap] = plan.gaps;
@@ -211,13 +215,18 @@ function heldBy(world: World, absent: Staff, q: Asked): Assignment {
 
 /**
  * "Ask Ben to cover for Maria Saturday": a message for the manager to send, and
- * the command to draft once they say yes. Asking books nothing. Someone who
- * couldn't take the post even by agreeing gets a no, with who could instead.
+ * a record that Ben was asked about that exact post. Asking books nothing; "Ben
+ * agreed" later books that post and no other. Someone who couldn't take the post
+ * even by agreeing gets a no, with who could instead.
  */
-function outreach(world: World, candidate: Staff, q: Asked, absent: Staff | null): Outcome {
+function outreach(
+  world: World,
+  candidate: Staff,
+  q: Asked & { kind?: AbsenceKind | undefined },
+  absent: Staff | null,
+): Outcome {
   const first = firstName(candidate);
   let post: Post;
-  let yes: string;
   if (absent) {
     const held = heldBy(world, absent, q);
     const { post: left, blocker } = handoff(world, held, candidate);
@@ -226,7 +235,6 @@ function outreach(world: World, candidate: Staff, q: Asked, absent: Staff | null
       return { ...others, text: `No: ${describeBlocker(candidate, left, blocker)}. ${others.text}` };
     }
     post = left;
-    yes = `${absent.name} is out ${formatDay(q.date)}, ${candidate.name} covers`;
   } else {
     const fits = (p: Post) => (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
     const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts);
@@ -244,20 +252,159 @@ function outreach(world: World, candidate: Staff, q: Asked, absent: Staff | null
       return { ...others, text: `No: ${refused} ${others.text}`.trim() };
     }
     post = taken;
-    yes = `${candidate.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
   }
+  const ask = { staffId: candidate.id, post, holderId: absent?.id ?? null, kind: (absent && q.kind) ?? null };
+  const again = world.offers.some(
+    (o) =>
+      o.status === 'asked' &&
+      o.staffId === ask.staffId &&
+      samePost(o.post, post) &&
+      o.holderId === ask.holderId &&
+      o.kind === ask.kind,
+  );
   const hours = SHIFT_INFO[post.shift].hours.replace(/ – /, '-');
   return {
     kind: 'reply',
     ok: true,
-    text: `Here's a message asking ${candidate.name} about ${describePost(post)}. Nothing is booked: if ${first} says yes, draft it from here and apply it.`,
+    text: `Here's a message asking ${candidate.name} about ${describePost(post)}${absent ? ` for ${firstName(absent)}` : ''}. Nothing is booked: if ${first} says yes, tell me and I'll draft exactly that.`,
     details: {
       outreach: {
         to: candidate.name,
         text: `Hi ${first}, could you work ${formatShift(post.date, post.shift)} (${hours}) as ${ROLE_LABEL[post.role]}? Let me know either way.`,
       },
-      suggestion: { label: `${first} agreed`, message: yes },
+      suggestion: { label: `${first} agreed`, message: agreedTo(candidate, post) },
     },
+    ...(!again && { offers: [{ ask }] }),
+  };
+}
+
+const agreedTo = (staff: Staff, post: Post) =>
+  `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+
+type Answered = { date?: IsoDate | undefined; shift?: Shift | undefined; role?: Role | undefined };
+
+/**
+ * The asks still waiting on someone's answer that fit what the manager named.
+ * An ask for a day that's past, or for a post they already hold, reads as
+ * history and never books anything.
+ */
+function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context): Offer[] {
+  const holds = (o: Offer) =>
+    world.assignments.some(
+      (a) =>
+        a.staffId === staff.id &&
+        a.date === o.post.date &&
+        a.shift === o.post.shift &&
+        a.role === o.post.role,
+    );
+  return world.offers.filter(
+    (o) =>
+      o.staffId === staff.id &&
+      o.status === 'asked' &&
+      o.post.date >= ctx.today &&
+      !holds(o) &&
+      (!q.date || o.post.date === q.date) &&
+      (!q.shift || o.post.shift === q.shift) &&
+      (!q.role || o.post.role === q.role),
+  );
+}
+
+function whichAsk(staff: Staff, asks: readonly Offer[], verb: string, message: (o: Offer) => string): Reply {
+  return {
+    kind: 'reply',
+    ok: false,
+    text: `No change made. ${firstName(staff)} was asked about ${listOf(asks.map((o) => describePost(o.post)))}. Which did they ${verb}?`,
+    details: choices(asks.map((o) => ({ label: describePost(o.post), message: message(o) }))),
+  };
+}
+
+const holderOf = (world: World, o: Offer) => world.staff.find((s) => s.id === o.holderId) ?? null;
+
+/** The assignment an ask was about, when its holder is still on it. */
+function stillHeld(world: World, o: Offer): Assignment | undefined {
+  return world.assignments.find(
+    (a) =>
+      a.staffId === o.holderId &&
+      a.date === o.post.date &&
+      a.shift === o.post.shift &&
+      a.role === o.post.role,
+  );
+}
+
+/**
+ * "Ben agreed": books the post Ben was asked about, as asked. Covering someone
+ * who's out logs their absence as the kind it was (PTO stays PTO); covering a
+ * shift someone hands over records no absence. If the post has changed since,
+ * nothing is booked and it says so, so a yes never lands on different hours.
+ */
+function agree(world: World, staff: Staff, offer: Offer): Outcome {
+  const { post } = offer;
+  const holder = holderOf(world, offer);
+  const held = holder && stillHeld(world, offer);
+  const plan =
+    holder && held
+      ? offer.kind
+        ? planCallout(world, holder, post.date, post.date, offer.kind, staff)
+        : planReplace(world, holder, post.date, staff, post.shift)
+      : planAgreed(world, staff, { date: post.date, shift: post.shift, role: post.role });
+  const booked = plan.ok ? plan.edit.add.find((a) => a.staffId === staff.id) : undefined;
+  if (
+    plan.ok &&
+    booked &&
+    booked.date === post.date &&
+    booked.shift === post.shift &&
+    booked.role === post.role
+  ) {
+    return { ...fromPlan(world, plan), offers: [{ id: offer.id, status: 'agreed' }] };
+  }
+  const asked = `${describePost(post)}${holder ? ` for ${firstName(holder)}` : ''}`;
+  const why = plan.ok ? "that post isn't open anymore." : plan.reason;
+  return {
+    kind: 'reply',
+    ok: false,
+    text: `Nothing changed. ${firstName(staff)} was asked about ${asked}, and it's changed since: ${why} Ask ${firstName(staff)} again about what's open now?`,
+    details: choices([
+      {
+        label: `Ask ${firstName(staff)} again`,
+        message: `Ask ${staff.name} to work ${formatDay(post.date)}`,
+      },
+    ]),
+  };
+}
+
+/**
+ * "Ben said no": the ask is closed as a no, Ben is kept off that post from now
+ * on, and the reply says who could take it instead.
+ */
+function decline(world: World, staff: Staff, offer: Offer): Outcome {
+  const after: World = {
+    ...world,
+    offers: world.offers.map((o) => (o.id === offer.id ? { ...o, status: 'declined' as const } : o)),
+  };
+  const held = stillHeld(after, offer);
+  const holder = holderOf(after, offer);
+  const open = openPosts(after, [offer.post.date]).find(
+    (p) => p.shift === offer.post.shift && p.role === offer.post.role,
+  );
+  const lead = `OK, ${firstName(staff)} said no to ${describePost(offer.post)}${holder ? ` for ${firstName(holder)}` : ''}. Nothing is booked.`;
+  const of = held ?? open;
+  const offers = [{ id: offer.id, status: 'declined' as const }];
+  if (!of) return { ...reply(`${lead} That post is covered now, so nobody else needs asking.`), offers };
+  const t = whoCanTake(after, of);
+  const next = whoCould(t, 'Who could instead:');
+  const [best] = t.ranking.eligible;
+  const ask = best && {
+    label: `Ask ${firstName(best.staff)}`,
+    message:
+      held && holder
+        ? `Ask ${best.staff.name} to cover for ${holder.name} ${formatShift(of.date, of.shift)}`
+        : `Ask ${best.staff.name} to work ${formatShift(of.date, of.shift)} ${ROLE_LABEL[of.role]}`,
+  };
+  return {
+    ...next,
+    text: `${lead} ${next.text}`,
+    details: { ...next.details, ...(ask && { suggestion: ask }) },
+    offers,
   };
 }
 
@@ -583,14 +730,95 @@ export const OPERATIONS = {
 
   agreed: operation({
     description:
-      'Book someone the manager says agreed to work an open shift, even outside their usual availability or past ' +
-      'their contracted hours. Only when the manager says the person agreed or said yes.',
+      'Book someone who said yes. With no date it books what they were asked about, exactly as asked. With a ' +
+      'date and shift it books that open shift, even outside their usual availability or past their contracted hours. ' +
+      'Only when the manager says the person agreed or said yes.',
     readOnly: false,
-    input: z.strictObject({ staff: name, date, shift: shiftSchema, role: roleSchema.optional() }),
+    input: z.strictObject({
+      staff: name,
+      date: date.optional(),
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+    }),
     run: (world, input, ctx) => {
+      const staff = person(world, input.staff);
+      const asks = waitingAsks(world, staff, input, ctx);
+      const [offer, ...more] = asks;
+      if (more.length) return whichAsk(staff, asks, 'agree to', (o) => agreedTo(staff, o.post));
+      if (offer) return agree(world, staff, offer);
+      if (!input.date) {
+        throw new Refusal(
+          `${staff.name} has no ask waiting. Say what they agreed to, like "${firstName(staff)} agreed to work Saturday day".`,
+        );
+      }
       editable(ctx, [input.date]);
+      if (!input.shift) {
+        const day = formatDay(input.date);
+        const role = input.role ? ` ${ROLE_LABEL[input.role]}` : '';
+        return {
+          ...reply(
+            `No change made. Which shift did ${firstName(staff)} agree to ${day}: day, evening or night?`,
+            false,
+          ),
+          details: choices(
+            SHIFTS.map((s) => ({ label: s, message: `${staff.name} agreed to work ${day} ${s}${role}` })),
+          ),
+        };
+      }
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
-      return fromPlan(world, planAgreed(world, person(world, input.staff), target));
+      return fromPlan(world, planAgreed(world, staff, target));
+    },
+  }),
+
+  declined: operation({
+    description:
+      'Someone said no to a shift they were asked about: record it so they are not suggested for it again, and ' +
+      "say who could instead. With out set, the manager said they can't work that day: if they are booked then, " +
+      'it is a call-out of that kind.',
+    readOnly: false,
+    input: z.strictObject({
+      staff: name,
+      date: date.optional(),
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+      out: absenceKindSchema.optional(),
+    }),
+    run: (world, input, ctx) => {
+      const staff = person(world, input.staff);
+      const asks = waitingAsks(world, staff, input, ctx);
+      const booked =
+        input.out && input.date
+          ? world.assignments.find(
+              (a) =>
+                a.staffId === staff.id && a.date === input.date && (!input.shift || a.shift === input.shift),
+            )
+          : undefined;
+      const no = (o: Offer) => `${staff.name} said no to ${formatShift(o.post.date, o.post.shift)}`;
+      if (booked && input.out) {
+        const out = `${staff.name} ${ABSENCE_SENTENCE[input.out]} ${formatDay(booked.date)}`;
+        if (asks.length) {
+          return {
+            kind: 'reply',
+            ok: false,
+            text: `No change made. ${firstName(staff)} works ${describePost(booked)} and was also asked about ${listOf(asks.map((o) => describePost(o.post)))}. Is ${firstName(staff)} out, or saying no to the ask?`,
+            details: choices([
+              { label: `Out ${formatDay(booked.date)}`, message: out },
+              ...asks.map((o) => ({ label: `No to ${describePost(o.post)}`, message: no(o) })),
+            ]),
+          };
+        }
+        editable(ctx, [booked.date]);
+        return fromPlan(world, planCallout(world, staff, booked.date, booked.date, input.out));
+      }
+      const [offer, ...more] = asks;
+      if (more.length) return whichAsk(staff, asks, 'say no to', no);
+      if (offer) return decline(world, staff, offer);
+      const when = input.date
+        ? ` for ${input.shift ? formatShift(input.date, input.shift) : formatDay(input.date)}`
+        : '';
+      return reply(
+        `${staff.name} has no ask waiting${when}${input.out && input.date ? ` and isn't booked ${formatDay(input.date)}` : ''}, so nothing is booked and the schedule is unchanged.`,
+      );
     },
   }),
 
@@ -617,6 +845,9 @@ export const OPERATIONS = {
       shift: shiftSchema.optional(),
       role: roleSchema.optional(),
       absent: name.optional().describe('Whose shift they would cover, when the manager names someone'),
+      kind: absenceKindSchema
+        .optional()
+        .describe('Only when the manager says why the absent person is out: sick, pto or personal'),
     }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);

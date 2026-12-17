@@ -12,6 +12,7 @@ import {
   absenceKindSchema,
   employmentSchema,
   isoDateSchema,
+  offerStatusSchema,
   roleSchema,
   shiftSchema,
   skillSchema,
@@ -22,6 +23,9 @@ import {
   type AssignmentDraft,
   type CoverageRule,
   type IsoDate,
+  type Offer,
+  type OfferDraft,
+  type OfferStatus,
   type Staff,
   type World,
 } from '../domain/model';
@@ -65,6 +69,18 @@ const assignmentRow = z.object({
   reason: z.string(),
 });
 
+const offerRow = z.object({
+  id: z.number().int(),
+  staff_id: z.string(),
+  date: isoDateSchema,
+  shift: shiftSchema,
+  role: roleSchema,
+  skill: skillSchema.nullable(),
+  holder_id: z.string().nullable(),
+  kind: absenceKindSchema.nullable(),
+  status: offerStatusSchema,
+});
+
 function listStaff(store: Store): Staff[] {
   const roles = store.all(
     'SELECT staff_id, role FROM staff_role ORDER BY is_primary DESC, role',
@@ -100,7 +116,29 @@ export function loadWorld(store: Store): World {
     assignments: store
       .all('SELECT * FROM assignment ORDER BY date, id', null, assignmentRow)
       .map(({ staff_id, ...a }) => ({ ...a, staffId: staff_id })),
+    offers: store.all('SELECT * FROM offer ORDER BY id', null, offerRow).map((o) => ({
+      id: o.id,
+      staffId: o.staff_id,
+      post: { date: o.date, shift: o.shift, role: o.role, skill: o.skill },
+      holderId: o.holder_id,
+      kind: o.kind,
+      status: o.status,
+    })),
   };
+}
+
+/** Records that the manager asked someone about a post. */
+export function insertOffer(store: Store, o: OfferDraft): Offer {
+  const { post } = o;
+  const id = store.run(
+    "INSERT INTO offer (at, staff_id, date, shift, role, skill, holder_id, kind, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asked')",
+    [new Date().toISOString(), o.staffId, post.date, post.shift, post.role, post.skill, o.holderId, o.kind],
+  );
+  return { ...o, id, status: 'asked' };
+}
+
+export function saveOfferStatus(store: Store, id: number, status: OfferStatus): void {
+  store.run('UPDATE offer SET status = ? WHERE id = ?', [status, id]);
 }
 
 /** The demo's today, when the database was seeded as a demo. */

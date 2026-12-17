@@ -75,7 +75,8 @@ test('no message writes by itself: each one answers, asks or previews', async ()
     await say(message);
     assert.equal(headChange(store), 0, message);
   }
-  assert.deepEqual(world(), before);
+  // Asks are recorded as asks; nothing on the schedule moves.
+  assert.deepEqual({ ...world(), offers: [] }, { ...before, offers: [] });
 });
 
 test('asking, a request and an observation are told apart', async () => {
@@ -91,7 +92,7 @@ test('asking, a request and an observation are told apart', async () => {
   const both = await say('Sam is out sick on Friday, ask Lily to cover');
   assert.deepEqual(
     both.details.choices?.map((c) => c.message),
-    ['Sam Torres called out sick Fri Dec 18', 'Ask Lily Chen to cover for Sam Torres Fri Dec 18'],
+    ['Sam Torres called out sick Fri Dec 18', "Ask Lily Chen to cover Sam Torres's sick leave Fri Dec 18"],
   );
 });
 
@@ -167,9 +168,15 @@ test('every drafted command reads back as the change it names', async () => {
   // The ways to close a gap, and what asking and a refused cover draft.
   const fill = await say('Fill all open shifts');
   for (const f of fill.details.fixes ?? []) reads(f.message, f.kind === 'ask' ? 'agreed' : 'assign');
-  reads((await say('Ask Ben to cover for Maria Saturday')).details.suggestion?.message ?? '', 'callout', {
-    cover: 'Ben Hall',
+  reads((await say('Ask Ben to cover for Maria Saturday')).details.suggestion?.message ?? '', 'agreed', {
+    staff: 'Ben Hall',
   });
+  for (const c of (await say('Sam is out sick on Friday, ask Lily to cover')).details.choices ?? [])
+    reads(
+      c.message,
+      c.message.startsWith('Ask') ? 'ask_staff' : 'callout',
+      c.message.startsWith('Ask') ? { kind: 'sick', absent: 'Sam Torres' } : {},
+    );
   for (const c of (await say('Maria is out Saturday, Lily will cover')).details.choices ?? [])
     reads(c.message, 'callout');
   assert.deepEqual(wrong, []);

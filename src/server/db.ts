@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import initSqlJs, { type BindParams, type Database, type SqlJsStatic } from 'sql.js';
 import type { z } from 'zod';
-import { ABSENCE_KINDS, EMPLOYMENT, ROLES, SHIFTS, SKILLS } from '../domain/model';
+import { ABSENCE_KINDS, EMPLOYMENT, OFFER_STATUSES, ROLES, SHIFTS, SKILLS } from '../domain/model';
 
 const among = (values: readonly string[]) => `(${values.map((v) => `'${v}'`).join(', ')})`;
 
@@ -97,6 +97,23 @@ CREATE TABLE message (
   details    TEXT NOT NULL
 );
 
+-- Who the manager asked to work a dated post and what they answered. holder_id is
+-- whose shift it was and kind why they're out, when someone was leaving it.
+CREATE TABLE offer (
+  id        INTEGER PRIMARY KEY,
+  at        TEXT NOT NULL,
+  staff_id  TEXT NOT NULL REFERENCES staff (id),
+  date      TEXT NOT NULL,
+  shift     TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
+  role      TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
+  skill     TEXT CHECK (skill IN ${among(SKILLS)}),
+  holder_id TEXT REFERENCES staff (id),
+  kind      TEXT CHECK (kind IN ${among(ABSENCE_KINDS)}),
+  status    TEXT NOT NULL CHECK (status IN ${among(OFFER_STATUSES)}),
+  CHECK (kind IS NULL OR holder_id IS NOT NULL),
+  CHECK (holder_id IS NULL OR holder_id <> staff_id)
+);
+
 -- The demo's today, written when the demo is seeded, so the story reads the same on any day.
 CREATE TABLE clock (
   id    INTEGER PRIMARY KEY CHECK (id = 1),
@@ -105,7 +122,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 3;
+const VERSION = 4;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

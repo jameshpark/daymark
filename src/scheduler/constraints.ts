@@ -20,14 +20,16 @@ import {
 } from '../domain/model';
 
 /**
- * A rule a person would break by taking a post. Role, certification, leave, one
- * shift a day and rest are hard: nothing bends them. Usual availability and
+ * A rule a person would break by taking a post. Role, certification, a no
+ * they've already given for that post, leave, one shift a day and rest are
+ * hard: nothing bends them. Usual availability and
  * contracted hours are askable: the person can agree to stretch them, and only
  * the manager's word that they did books past them.
  */
 export type Blocker =
   | { kind: 'role' }
   | { kind: 'skill'; skill: Skill }
+  | { kind: 'declined' }
   | { kind: 'absent'; absence: AbsenceKind }
   | { kind: 'unavailable' }
   | { kind: 'same_day'; shift: Shift }
@@ -44,8 +46,10 @@ export function isAskable(blocker: Blocker): blocker is Askable {
 export class Bookings {
   private readonly shifts = new Map<string, AssignmentDraft[]>();
   private readonly away = new Map<string, Absence[]>();
+  private readonly noes = new Set<string>();
 
-  constructor(world: Pick<World, 'absences' | 'assignments'>) {
+  constructor(world: Pick<World, 'absences' | 'assignments'> & Partial<Pick<World, 'offers'>>) {
+    for (const o of world.offers ?? []) if (o.status === 'declined') this.noes.add(noKey(o.staffId, o.post));
     for (const a of world.absences) this.away.set(a.staffId, [...(this.away.get(a.staffId) ?? []), a]);
     for (const a of world.assignments) this.book(a);
   }
@@ -56,6 +60,11 @@ export class Bookings {
 
   on(staffId: string, date: IsoDate): AssignmentDraft | undefined {
     return this.of(staffId).find((s) => s.date === date);
+  }
+
+  /** They were asked about this dated shift and role and said no. */
+  declined(staffId: string, post: Post): boolean {
+    return this.noes.has(noKey(staffId, post));
   }
 
   absenceOn(staffId: string, date: IsoDate): Absence | undefined {
@@ -80,6 +89,8 @@ export class Bookings {
   }
 }
 
+const noKey = (staffId: string, p: Post) => `${staffId} ${p.date} ${p.shift} ${p.role}`;
+
 function span(date: IsoDate, shift: Shift): [number, number] {
   const start = dayNumber(date) * 24 + SHIFT_INFO[shift].start;
   return [start, start + SHIFT_HOURS];
@@ -99,6 +110,7 @@ function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Bloc
     return;
   }
   if (post.skill && !staff.skills.includes(post.skill)) yield { kind: 'skill', skill: post.skill };
+  if (bookings.declined(staff.id, post)) yield { kind: 'declined' };
 
   const absence = bookings.absenceOn(staff.id, post.date);
   if (absence) yield { kind: 'absent', absence: absence.kind };
@@ -153,6 +165,8 @@ export function describeBlocker(staff: Staff, post: Post, blocker: Blocker): str
       return `${name} doesn't work as ${ROLE_LABEL[post.role]}`;
     case 'skill':
       return `${name} isn't certified for ${SKILL_LABEL[blocker.skill]}`;
+    case 'declined':
+      return `${name} already said no to ${formatShift(post.date, post.shift)}`;
     case 'absent':
       return `${name} is ${ABSENCE_PHRASE[blocker.absence]} ${formatDay(post.date)}`;
     case 'unavailable':
@@ -172,6 +186,8 @@ function tallyKey(b: Blocker): string | null {
       return null;
     case 'skill':
       return `not certified for ${SKILL_LABEL[b.skill]}`;
+    case 'declined':
+      return 'already said no';
     case 'absent':
       return ABSENCE_PHRASE[b.absence];
     case 'unavailable':

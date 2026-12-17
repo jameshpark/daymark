@@ -100,6 +100,7 @@ export function afterEdit(world: World, edit: Edit): World {
       ...world.assignments.filter((a) => !removed.has(a.id)),
       ...edit.add.map((a, i) => ({ ...a, id: -1 - i })),
     ],
+    offers: world.offers,
   };
 }
 

@@ -38,5 +38,5 @@ export function booking(
 }
 
 export function world(parts: Partial<World>): World {
-  return { staff: [], rules: [], absences: [], assignments: [], ...parts };
+  return { staff: [], rules: [], absences: [], assignments: [], offers: [], ...parts };
 }
