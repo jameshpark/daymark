@@ -286,6 +286,7 @@ try {
   };
 
   check('first load: 60 of 63 filled, 3 open', (await ring()) === '60 of 63 filled' && open(first) === 3);
+  check('first load: Monday and Tuesday read as past', (await page.locator('.date.past').count()) === 2);
   await agree('first load');
   await shot('01-first-load');
 

@@ -96,7 +96,14 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
   const nameOf = (staffId: string) => shortName(staff.get(staffId) ?? { name: staffId });
 
   const dayClass = (base: string, date: IsoDate) =>
-    [base, date === schedule.today && 'today', date === selected && 'selected'].filter(Boolean).join(' ');
+    [
+      base,
+      date === schedule.today && 'today',
+      date < schedule.today && 'past',
+      date === selected && 'selected',
+    ]
+      .filter(Boolean)
+      .join(' ');
 
   const visible = (c: CellView) =>
     filter === 'all' || filter === c.role || (filter === 'open' && c.openSkilled + c.openGeneral > 0);

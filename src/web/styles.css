@@ -501,6 +501,11 @@ form > .undo:hover:not(:disabled) {
 .today {
   background: #f0f8f3;
 }
+/* Days before today are the record of what was worked: still there, quieter than the days left to plan. */
+.cell.past > *,
+.date.past > * {
+  opacity: 0.6;
+}
 .date.today {
   color: var(--pine);
   box-shadow: inset 0 2px 0 var(--pine);
