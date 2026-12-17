@@ -30,6 +30,8 @@ export function App() {
   const [focus, setFocus] = useState<Focus | 'team' | null>(null);
   /** Narrow screens show the week or the chat, not both. */
   const [chatOpen, setChatOpen] = useState(false);
+  /** A change landed while a narrow screen was on the chat, so the Week tab shows a dot. */
+  const [unseen, setUnseen] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const requested = useRef(0);
 
@@ -83,6 +85,7 @@ export function App() {
     const change = response.messages.findLast((m) => m.change)?.change ?? null;
     setMessages((all) => [...all, ...response.messages]);
     setLastChange(change);
+    if (change) setUnseen(true);
     await load((change && weekOf(change, schedule.week)) ?? schedule.week);
     setPending(null);
   }
@@ -110,10 +113,22 @@ export function App() {
           <button type="button" className="team-button" onClick={() => setFocus('team')}>
             <Users size={17} /> Team <b>{schedule.staff.length}</b>
           </button>
-          <button type="button" className="mobile" onClick={() => setChatOpen(!chatOpen)}>
-            {chatOpen ? <CalendarDays size={16} /> : <MessageCircle size={16} />}
-            {chatOpen ? 'Week' : 'Chat'}
-          </button>
+          <div className="mobile" role="group" aria-label="View">
+            <button
+              type="button"
+              aria-pressed={!chatOpen}
+              onClick={() => {
+                setChatOpen(false);
+                setUnseen(false);
+              }}
+            >
+              <CalendarDays size={16} /> Week
+              {unseen && chatOpen && <i title="The schedule changed" />}
+            </button>
+            <button type="button" aria-pressed={chatOpen} onClick={() => setChatOpen(true)}>
+              <MessageCircle size={16} /> Chat
+            </button>
+          </div>
         </nav>
       </header>
       <main className={chatOpen ? 'chat-open' : ''}>

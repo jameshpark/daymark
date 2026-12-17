@@ -1368,12 +1368,35 @@ article section h3::before {
   }
   .mobile {
     display: flex;
-    border-color: var(--pine);
-    color: white;
-    background: var(--pine);
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: #e9eeea;
   }
-  .mobile:hover {
-    background: var(--pine-deep);
+  nav .mobile button {
+    position: relative;
+    gap: 6px;
+    padding: 6px 11px;
+    border: 0;
+    border-radius: 9px;
+    color: var(--soft);
+    background: none;
+  }
+  nav .mobile button[aria-pressed='true'] {
+    color: var(--pine-deep);
+    background: white;
+    box-shadow: 0 1px 3px #14322826;
+  }
+  .mobile i {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid #e9eeea;
+    border-radius: 50%;
+    background: #d9622f;
+    animation: fade 0.3s;
   }
   main:not(.chat-open) aside,
   .chat-open .calendar {
@@ -1416,6 +1439,9 @@ article section h3::before {
     gap: 5px;
     padding: 6px 9px;
     font-size: 13px;
+  }
+  nav .mobile button {
+    padding: 5px 9px;
   }
   .heading {
     display: block;
@@ -1618,6 +1644,11 @@ article section h3::before {
     height: 4px;
     border-radius: 2px;
     background: #d3dbd5;
+  }
+}
+@media (max-width: 379px) {
+  .mobile svg {
+    display: none;
   }
 }
 
