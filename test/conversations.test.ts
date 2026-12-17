@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
+import { outOfDate } from '../src/domain/tell';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
+import { listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
@@ -320,4 +322,26 @@ test('a preview that leaves a post with no backup offers one trade that gives it
   assert.equal(thin(), 0);
   assert.deepEqual(openPosts(c.world(), weekDates(MON)), []);
   assert.deepEqual(c.holders('2026-12-19', 'night', 'RN'), ['owen-brooks']);
+});
+
+test("a who-to-tell draft goes out of date once a later change rewrites the same person's day, or undoes it", async () => {
+  const c = await conversation();
+  const changes = () => listMessages(c.store).flatMap((m) => (m.change ? [m.change] : []));
+  await c.say('Maria called out sick Saturday');
+  const callout = c.apply().change;
+  assert.ok(callout);
+  const [cover] = callout.diff.added;
+  assert.equal(cover?.staffId, 'caleb-reed');
+
+  await c.say('Swap Jordan and Priya on Tuesday');
+  c.apply();
+  assert.deepEqual([...outOfDate(changes())], [], 'a change to other people leaves it standing');
+
+  await c.say("Give Caleb's Saturday to Ben");
+  const handoff = c.apply().change;
+  assert.deepEqual([...outOfDate(changes())], [callout.id]);
+
+  assert.equal(c.undo(), handoff?.summary);
+  await c.say('Undo');
+  assert.deepEqual([...outOfDate(changes())].sort(), [callout.id, handoff?.id].sort());
 });

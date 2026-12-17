@@ -60,8 +60,8 @@ interface Props {
   ways?: ReactNode;
   /** Monday of the week on screen, so the card can say when it reaches other weeks. */
   week?: string;
-  /** A later Undo took this change back, so its messages are no longer true. */
-  undone?: boolean;
+  /** A later change rewrote the same people's days, or took this one back, so its messages are no longer true. */
+  outOfDate?: boolean;
 }
 
 /**
@@ -78,7 +78,7 @@ export function ChangeCard({
   notes = [],
   ways,
   week,
-  undone,
+  outOfDate,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const telling = diff ? whoToTell(diff, staff, today) : null;
@@ -165,7 +165,7 @@ export function ChangeCard({
         <Tell
           lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
           text={messagesText(telling.notices, staff)}
-          blocked={preview ? 'Copy once applied' : undone ? 'Undone' : null}
+          blocked={preview ? 'Copy once applied' : outOfDate ? 'Out of date' : null}
         />
       )}
     </div>

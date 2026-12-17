@@ -1,4 +1,4 @@
-import type { Diff } from './api';
+import type { ChangeView, Diff } from './api';
 import { addDays, formatDates, formatDay, formatWeek, weekStartOf } from './dates';
 import { ROLE_LABEL, firstName, type Assignment, type IsoDate, type Shift, type Staff } from './model';
 import { plural, shortName } from './text';
@@ -101,4 +101,24 @@ export function messagesText(
   return notices
     .map((n) => `To ${staff.find((s) => s.id === n.staffId)?.name ?? n.staffId}:\n${n.message}`)
     .join('\n\n');
+}
+
+/** Each person and day whose shift a change wrote. */
+const touched = (diff: Diff) =>
+  new Set([...diff.added, ...diff.removed].map((a) => `${a.staffId} ${a.date}`));
+
+/**
+ * The changes, oldest first, whose who-to-tell drafts no longer hold: a later
+ * change wrote the same person's shift on the same day, or took the change back.
+ * Their lines stay readable; there's nothing left to copy.
+ */
+export function outOfDate(changes: readonly ChangeView[]): Set<number> {
+  const stale = new Set<number>();
+  changes.forEach((change, i) => {
+    const mine = touched(change.diff);
+    const later = changes.slice(i + 1);
+    if (later.some((l) => l.reverts === change.id || [...touched(l.diff)].some((k) => mine.has(k))))
+      stale.add(change.id);
+  });
+  return stale;
 }

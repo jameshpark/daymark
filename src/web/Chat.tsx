@@ -21,6 +21,7 @@ import {
   type ScheduleView,
 } from '../domain/api';
 import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
+import { outOfDate } from '../domain/tell';
 import { plural } from '../domain/text';
 import { ChangeCard, Tell, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
@@ -93,7 +94,7 @@ export function Chat({
   };
   // A change retires the drafts and fixes offered before it: they answered a schedule that's gone.
   const latestChange = messages.findLastIndex((m) => m.change);
-  const undone = new Set(messages.flatMap((m) => (m.change?.reverts ? [m.change.reverts] : [])));
+  const stale = outOfDate(messages.flatMap((m) => (m.change ? [m.change] : [])));
   const live = pendingProposal(messages)?.id;
   const handler = (m: MessageView, i: number) => {
     const asked = messages[i - 1];
@@ -159,7 +160,7 @@ export function Chat({
               newest={m === messages.at(-1)}
               retired={i < latestChange}
               live={m.id === live}
-              undone={!!m.change && undone.has(m.change.id)}
+              outOfDate={!!m.change && stale.has(m.change.id)}
               handler={handler(m, i)}
               schedule={schedule}
               gapState={gapState}
@@ -266,7 +267,7 @@ interface ReplyProps {
   /** The preview still waiting for the manager. */
   live: boolean;
   /** A later Undo took back this reply's change. */
-  undone: boolean;
+  outOfDate: boolean;
   /** Which reader answered: the local interpreter, a model, or the fallback and why. */
   handler: string | null;
   schedule: ScheduleView;
@@ -279,7 +280,7 @@ interface ReplyProps {
 }
 
 function Reply(props: ReplyProps) {
-  const { message, newest, retired, live, undone, handler, schedule, gapState, onSuggest } = props;
+  const { message, newest, retired, live, outOfDate: stale, handler, schedule, gapState, onSuggest } = props;
   const { text, change, details } = message;
   const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach } = details;
   const [gap] = gaps;
@@ -325,7 +326,7 @@ function Reply(props: ReplyProps) {
           today={schedule.today}
           gapState={gapState}
           week={change ? schedule.week : undefined}
-          undone={undone}
+          outOfDate={stale}
         />
       )}
       {drafts.length > 0 && (
