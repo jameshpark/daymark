@@ -729,7 +729,8 @@ function endLeave(p: Parts): Interpretation | null {
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [
   `^(?<who>${N}) (?:isn't|is not|wasn't|was not|won't be|will not be|'s not) (?:out|off|sick|away)(?: sick| on (?:pto|vacation|leave))?${AFTER_ALL}(?: (?:on|for))? (?<when>${WHEN})${AFTER_ALL}$`,
-  `^(?:cancel|clear|remove|drop|delete|take back|undo) (?<who>${N}) 's (?:leave|pto|time off|sick day|sick leave|absence|day off|days off|vacation|call ?out|call-out|personal day)(?: (?:on|for|from))? (?<when>${WHEN})$`,
+  `^(?<who>${N}) (?:is|'s) (?:available|free|back|in) (?:on |for )?(?<when>${WHEN}) after all$`,
+  `^(?:cancel|clear|remove|drop|delete|take back|undo) (?<who>${N})(?: 's)? (?:leave|pto|time off|sick day|sick leave|absence|day off|days off|vacation|call ?out|call-out|personal day)(?: (?:on|for|from))? (?<when>${WHEN})$`,
 ]) {
   CORRECTIONS.push([new RegExp(pattern), endLeave]);
 }

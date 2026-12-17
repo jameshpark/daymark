@@ -443,6 +443,26 @@ test('a refused cover still offers to log the absence, and leave logged by mista
   assert.equal(none.reply, "Maria Garcia isn't logged out Thu Dec 24.");
 });
 
+test('leave comes off however the manager puts it', async () => {
+  const { send, world } = await demo();
+  const out = () =>
+    world()
+      .absences.filter((a) => a.staffId === 'maria-garcia')
+      .map((a) => [a.start, a.end]);
+  await send('Maria is on PTO Saturday');
+  for (const message of [
+    'Cancel Maria PTO Saturday',
+    "Cancel Maria's PTO Saturday",
+    'Maria is available Saturday after all',
+    "Maria isn't off Saturday anymore",
+  ]) {
+    await send(message);
+    assert.deepEqual(out(), [], message);
+    await send('Undo');
+    assert.deepEqual(out(), [['2026-12-19', '2026-12-19']], message);
+  }
+});
+
 test('a fill that names no past day starts today, and a rule says which weeks it changes', async () => {
   const { send } = await demo();
   const rule = await send('Weekdays need 3 CNAs on day shift');
