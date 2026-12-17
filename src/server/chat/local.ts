@@ -625,7 +625,7 @@ function oneOff(scope: Scope, dates: IsoDate[]): Ask {
 
 type Answer = (g: Groups, scope: Scope, ctx: Context) => Interpretation;
 const QW =
-  '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
+  '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|with|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
 const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?)?`;
 const QUESTIONS: [RegExp, Answer][] = [
   [
@@ -770,6 +770,23 @@ OUTREACH.push([
     `^${REACH} (?<to>${N})${IF_THEY}${WILLING}(?: ${DOING})?(?: (?:for (?<who>${N})|(?<whose>${N}) 's(?: shift)?|(?<who3>@n\\d+)))? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?(?: for (?<who2>${N}))?$`,
   ),
   askStaff,
+]);
+// "Sam is out Friday, ask Lily to cover": two steps, so it asks which comes first.
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:${OUT})(?: (?:on|for|from))? (?<when>${WHEN})(?: (?:and|so|then))* (?:ask|check with|see if) (?<to>${N})(?: (?:to|can|if (?:she|he|they) can))? ${DOING}(?: (?:for (?:her|him|them)|it|her shift|his shift|their shift))?$`,
+  ),
+  (p) => {
+    const [who, to, w] = [p.name('who'), p.name('to'), when(p, 'when')];
+    const days = formatDates(w.dates);
+    throw new Ask(
+      `Asking ${to} books nothing, so which first: log ${who} out and fill it now, or ask ${to} before anything changes?`,
+      [
+        { label: `Log ${who} out, find cover`, message: `${who} ${ABSENT[absenceKind(p.scope)]} ${days}` },
+        { label: `Ask ${to} first`, message: `Ask ${to} to cover for ${who} ${days}` },
+      ],
+    );
+  },
 ]);
 OUTREACH.push([
   new RegExp(

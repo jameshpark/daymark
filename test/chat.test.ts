@@ -209,7 +209,7 @@ test('a cover answer plans the whole move, backfill included, and its draft does
   const yes = await send('Can Owen cover Sunday day?');
   assert.equal(
     yes.reply,
-    "Yes, Owen Brooks could take the open Sun Dec 20 day RN, and Nina Shah would cover Owen's Sun Dec 20 night RN.",
+    "Not directly: Owen Brooks works Sun Dec 20 night RN. Moving Owen to the open Sun Dec 20 day RN works if Nina Shah covers the night. That changes Owen's shift and adds Nina's, so ask both first.",
   );
   for (const who of ['Nina', 'Elena', 'James Wu']) await send(`${who} called out sick Sunday`);
   const no = await send('Can Owen cover Sunday day?');

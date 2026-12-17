@@ -320,19 +320,19 @@ function coverOpen(
     }
     const [placed, backfill] = plan.edit.add;
     if (!placed) continue;
-    const covers = backfill
-      ? `, and ${nameOf(world, backfill.staffId)} would cover ${firstName(candidate)}'s ${describePost(backfill)}`
-      : '';
+    const [left] = plan.edit.remove;
+    // Taking it means leaving a shift already booked: a move two people have to agree to, as the fixes say.
+    const answer =
+      left && backfill
+        ? `Not directly: ${candidate.name} works ${describePost(left)}. Moving ${firstName(candidate)} to the open ${describePost(placed)} works if ${nameOf(world, backfill.staffId)} covers the ${left.shift}. That changes ${firstName(candidate)}'s shift and adds ${firstName(world.staff.find((x) => x.id === backfill.staffId) ?? candidate)}'s, so ask both first.`
+        : `Yes, ${candidate.name} could take the open ${describePost(placed)}.`;
     return {
       kind: 'reply',
       ok: true,
-      text: [
-        `Yes, ${candidate.name} could take the open ${describePost(placed)}${covers}.`,
-        ...plan.notes,
-      ].join(' '),
+      text: [answer, ...plan.notes].join(' '),
       details: {
         suggestion: {
-          label: 'Draft it',
+          label: left && backfill ? 'Draft the move' : 'Draft it',
           message: `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[placed.role]}`,
         },
       },
