@@ -266,12 +266,11 @@ const wordsIn = (scope: Scope) => new Set(scope.items.flatMap((i) => (i.kind ===
 
 /** The kind of leave the message says, and unavailable when it gives no reason: sick is never assumed. */
 function absenceKind(scope: Scope): AbsenceKind {
-  const words = wordsIn(scope);
-  if (words.has('personal')) return 'personal';
-  if (words.has('sick') || words.has('ill')) return 'sick';
+  const named = namedKind(scope);
+  if (named === 'personal' || named === 'sick') return named;
   // "Called off" is a call-out, not time off.
   if (/(?:^| )(?:called|calls|call) (?:out|in|off)(?: |$)/.test(scope.shape)) return 'unavailable';
-  return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'unavailable';
+  return named ?? (['leave', 'off', 'away'].some((w) => wordsIn(scope).has(w)) ? 'pto' : 'unavailable');
 }
 
 function callout(p: Parts): Interpretation | null {
