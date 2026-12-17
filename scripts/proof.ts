@@ -740,6 +740,13 @@ try {
     fillTell.length === 1 && /^\d+ people have new shifts next week$/.test(fillTell[0] ?? ''),
     fillTell.join(' | '),
   );
+  const fillCard = page.locator('.card').last();
+  const more = await fillCard.locator('.more').innerText();
+  check(
+    'routine picks show three at a time, with a count of all of them',
+    (await fillCard.locator('.picks .line').count()) === 3 && more === `Show all ${added.length} picks`,
+    more,
+  );
   await shot('09-next-week');
 
   const otherTab = await openPage(1440, 900);
