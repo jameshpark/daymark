@@ -149,7 +149,12 @@ const browser = await chromium.launch().catch((error: unknown) => {
 });
 
 async function openPage(width: number, height: number): Promise<Page> {
-  const page = await browser.newPage({ viewport: { width, height } });
+  // Copy messages writes to the clipboard, and the proof reads it back.
+  const context = await browser.newContext({
+    viewport: { width, height },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  const page = await context.newPage();
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(base);
@@ -193,39 +198,55 @@ try {
 
   let reply = await turn(page, () => page.getByRole('button', { name: 'Fill all open shifts' }).click());
   let v = await week();
+  const fixes = page.locator('.fixes li');
   check(
-    'fill writes exactly the two posts it can and offers a fix',
+    'fill writes exactly the two posts it can and lists who to ask before the move',
     open(v) === 1 &&
-      /One fix: /.test(reply?.text ?? '') &&
-      exactly(reply, [`+anika-patel ${fri} evening LPN`, `+hannah-schmidt ${thu} day CNA`]),
+      /Ways to close it, fewest people first:$/.test(reply?.text ?? '') &&
+      exactly(reply, [`+anika-patel ${fri} evening LPN`, `+hannah-schmidt ${thu} day CNA`]) &&
+      (await fixes.count()) === 4 &&
+      (await fixes.first().innerText()).startsWith('Ask Nina Shah') &&
+      (await fixes.last().innerText()).startsWith('Move Owen'),
     said(reply),
   );
   await shot('02-fill');
 
-  await page.getByRole('button', { name: 'Use this fix' }).last().click();
+  await page.locator('.fixes button').first().click();
   const command = await page.getByLabel('Message the schedule assistant').inputValue();
   check(
-    'the fix drafts a command without sending it',
-    command.startsWith('Move ') && (await week()).head === v.head,
+    'the first option drafts what Nina agreed to, without sending it',
+    command === `Nina Shah agreed to work ${formatDay(sun)} day RN` && (await week()).head === v.head,
+    command,
   );
   reply = await turn(page, command);
   v = await week();
   check(
-    'sending the fix makes the move and the backfill, nothing else',
-    open(v) === 0 &&
-      (await ring()) === '63 of 63 filled' &&
-      exactly(reply, [
-        `+owen-brooks ${sun} day RN`,
-        `-owen-brooks ${sun} night RN`,
-        `+nina-shah ${sun} night RN`,
-      ]),
+    'sending it books Nina past their usual days, nothing else',
+    open(v) === 0 && (await ring()) === '63 of 63 filled' && exactly(reply, [`+nina-shah ${sun} day RN`]),
     said(reply),
   );
+  check('the options are no longer offered', (await page.locator('.fixes').count()) === 0);
+  const summary = await page.locator('.coverage b + span').innerText();
   check(
-    'the used fix is no longer offered',
-    (await page.getByRole('button', { name: 'Use this fix' }).count()) === 0,
+    'the week reads fully staffed with one post nobody else could take',
+    summary.includes('Fully staffed') &&
+      summary.includes('1 with no backup') &&
+      (await page.locator('.position.thin').count()) === 1,
+    summary,
   );
-  await shot('03-fix');
+  const tell = await page.locator('.card .tell li').last().innerText();
+  check('the card says who to tell', tell === `Nina S.: new shift ${formatDay(sun)} day 7a-3p`, tell);
+  await shot('03-agreed');
+  await page.locator('.position.thin').click();
+  await page.waitForSelector('.drawer[open] details');
+  const note = await page.locator('.drawer .note').first().innerText();
+  check(
+    'the inspector says nobody else could take it without asking',
+    note === 'Nobody else could take this without asking.',
+    note,
+  );
+  await shot('03b-no-backup');
+  await page.keyboard.press('Escape');
 
   let head = v.head;
   reply = await turn(page, 'Can Lily cover for Maria on Saturday?');
@@ -248,6 +269,25 @@ try {
     said(reply),
   );
   check('the removed shift shows struck through', (await page.locator('.ghost').count()) > 0);
+  const told = await page.locator('.card').last().locator('.tell li').allInnerTexts();
+  check(
+    'the call-out tells Maria they are covered and Caleb their new shift, and nobody why',
+    JSON.stringify(told.sort()) ===
+      JSON.stringify([
+        `Caleb R.: new shift ${formatDay(sat)} day 7a-3p`,
+        `Maria G.: off ${formatDay(sat)}, covered`,
+      ]),
+    told.join(' | '),
+  );
+  await page.locator('.card').last().getByRole('button', { name: 'Copy messages' }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  check(
+    'Copy messages puts both drafts on the clipboard',
+    copied.includes('To Maria Garcia:\nHi Maria') &&
+      copied.includes('To Caleb Reed:\nHi Caleb') &&
+      !/sick/i.test(copied),
+    copied,
+  );
   await shot('04-callout');
 
   reply = await turn(page, 'Swap Jordan and Priya on Tuesday');
@@ -404,7 +444,7 @@ try {
     'gaps from a week off screen read as history, with no fix to use',
     earlier.length > 0 &&
       earlier.every((t) => t.startsWith('Left open')) &&
-      (await page.getByRole('button', { name: 'Use this fix' }).count()) === 0,
+      (await page.locator('.fixes').count()) === 0,
     earlier.join(' | '),
   );
   await page.getByLabel('Message the schedule assistant').focus();
@@ -434,6 +474,12 @@ try {
     'the empty draft week fills completely from one message, adding only',
     open(next) === 0 && added.length > 0 && added.every((row) => row.startsWith('+')),
     said(reply),
+  );
+  const fillTell = await page.locator('.card').last().locator('.tell li').allInnerTexts();
+  check(
+    'a fill of the empty week tells everyone in one line',
+    fillTell.length === 1 && /^\d+ people have new shifts next week$/.test(fillTell[0] ?? ''),
+    fillTell.join(' | '),
   );
   await shot('09-next-week');
 
