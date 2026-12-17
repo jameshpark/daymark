@@ -641,6 +641,8 @@ test('undoing a fill tells exactly the people it takes off, and the screen stays
     [...new Set(diff.removed.map((a) => a.staffId))].sort(),
   );
   assert.match(telling.summary ?? '', /^\d+ people are off shifts next week$/);
+  // Nothing on the card guesses whether the week had gone out.
+  assert.deepEqual(Object.keys(telling).sort(), ['notices', 'summary']);
   assert.equal(weekToShow(undone.change, MON), MON);
   // The card says the dates aren't on screen, once.
   assert.equal(datesLine(diff, MON), 'Dates: Dec 21 – 27, not on screen');

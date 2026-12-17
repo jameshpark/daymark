@@ -168,13 +168,18 @@ test("a past day's demand comes from its rules, not from who was booked, and not
   const after = monday(scheduleView(store, MON, TODAY));
   const sum = (cells: typeof before, f: (c: (typeof before)[number]) => number) =>
     cells.reduce((n, c) => n + f(c), 0);
+  // Monday's rules: day 1 RN, 2 CNAs, 1 med tech; evening 1 LPN, 2 CNAs; night 1 RN, 1 CNA.
+  assert.equal(
+    sum(before, (c) => c.required),
+    9,
+  );
   assert.equal(
     sum(after, (c) => c.required),
-    sum(before, (c) => c.required),
+    9,
   );
   assert.equal(
     sum(after, (c) => c.assigned.length),
-    sum(before, (c) => c.assigned.length) - 1,
+    8,
   );
   assert.equal(
     sum(after, (c) => c.openSkilled + c.openGeneral),
