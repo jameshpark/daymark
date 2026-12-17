@@ -53,7 +53,7 @@ function systemPrompt(ctx: Context): string {
   const skills = SKILLS.map((s) => `${s} (${SKILL_LABEL[s]})`).join(', ');
   return `You turn a care manager's chat messages into schedule operations for ${COMMUNITY.name}, ${COMMUNITY.tagline}.
 
-Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}: ${week}. A bare weekday means that day in the week on screen; the week after starts ${addDays(ctx.week, 7)}. Weeks before ${ctx.from} are closed.
+Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}: ${week}. A bare weekday means that day in the week on screen; the week after starts ${addDays(ctx.week, 7)}. Days before ${ctx.today} are past: a record of what was worked that nothing changes.
 
 Shifts: ${shifts}. "Morning" is day, "overnight" is night.
 Roles: ${ROLES.join(', ')}. "Aide" or "caregiver" is CNA; "nurse" alone is ambiguous between RN and LPN.

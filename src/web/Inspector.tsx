@@ -24,9 +24,10 @@ interface Props {
 export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
+  const past = post.date < schedule.today;
 
   useEffect(() => {
-    if (schedule.closed) return;
+    if (past) return;
     let current = true;
     api.inspect(holder ? { assignment: holder.id } : post).then(
       (v) => current && setView(v),
@@ -35,7 +36,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
     return () => {
       current = false;
     };
-  }, [post, holder, schedule.closed]);
+  }, [post, holder, past]);
 
   return (
     <Drawer
@@ -52,8 +53,8 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
           <b>Why {firstName(person)}:</b> {holder.reason}
         </p>
       )}
-      {schedule.closed ? (
-        <p className="note">This week is closed. It shows what was worked.</p>
+      {past ? (
+        <p className="note">This day is past. It shows what was worked.</p>
       ) : view === 'failed' ? (
         <p className="note">Couldn’t check the team. Close and try again.</p>
       ) : !view ? (

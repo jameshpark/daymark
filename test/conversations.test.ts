@@ -14,8 +14,8 @@ import { MON } from './fixtures';
 test('"cancel" sets aside the waiting preview even after a question in between', async () => {
   const c = await conversation();
   const before = c.world();
-  const swap = await c.say('Swap Jordan and Priya on Tuesday');
-  assert.equal(swap.text, 'Swaps Jordan and Priya on Tue Dec 15');
+  const swap = await c.say('Swap Ava and Priya on Friday');
+  assert.equal(swap.text, 'Swaps Ava and Priya on Fri Dec 18');
   assert.equal(c.pending()?.id, swap.id);
 
   const read = await c.say("Who's working Friday evening?");
@@ -23,7 +23,7 @@ test('"cancel" sets aside the waiting preview even after a question in between',
   assert.equal(c.pending()?.id, swap.id);
 
   const cancelled = await c.say('cancel');
-  assert.equal(cancelled.text, 'Cancelled: Swapped Jordan and Priya on Tue Dec 15. Nothing changed.');
+  assert.equal(cancelled.text, 'Cancelled: Swapped Ava and Priya on Fri Dec 18. Nothing changed.');
   assert.equal(cancelled.details.cancels, swap.id);
   assert.equal(c.pending(), null);
   assert.equal(c.head(), 0);
@@ -32,7 +32,7 @@ test('"cancel" sets aside the waiting preview even after a question in between',
 
 test('"never mind" with nothing waiting says so and leaves the applied change for Undo', async () => {
   const c = await conversation();
-  await c.say('Swap Jordan and Priya on Tuesday');
+  await c.say('Swap Ava and Priya on Friday');
   c.apply();
   const after = c.world();
   assert.equal(c.head(), 1);
@@ -41,11 +41,11 @@ test('"never mind" with nothing waiting says so and leaves the applied change fo
   const reply = await c.say('never mind');
   assert.equal(
     reply.text,
-    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Swapped Jordan and Priya on Tue Dec 15".',
+    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Swapped Ava and Priya on Fri Dec 18".',
   );
   assert.equal(reply.change, null);
   assert.equal(c.head(), 1);
-  assert.equal(c.undo(), 'Swapped Jordan and Priya on Tue Dec 15');
+  assert.equal(c.undo(), 'Swapped Ava and Priya on Fri Dec 18');
   assert.deepEqual(c.world(), after);
 
   assert.equal((await c.say('cancel that')).change, null);
@@ -388,7 +388,7 @@ test("a who-to-tell draft goes out of date once a later change rewrites the same
   const [cover] = callout.diff.added;
   assert.equal(cover?.staffId, 'caleb-reed');
 
-  await c.say('Swap Jordan and Priya on Tuesday');
+  await c.say('Swap Ava and Priya on Friday');
   c.apply();
   assert.deepEqual([...outOfDate(changes())], [], 'a change to other people leaves it standing');
 
@@ -436,40 +436,57 @@ test('a day out after a night shift says the night stays booked, however the day
   }
 });
 
-test('a day already past is a record: taking someone off picks nobody for it, and the manager names who worked', async () => {
+test('a day before today is a read-only record: edits, outreach and openings get one plain refusal', async () => {
   const c = await conversation();
-  const off = await c.say('Remove Lily from Monday');
-  assert.equal(off.text, 'Takes Lily off Mon Dec 14 day');
-  assert.deepEqual(off.details.proposal?.diff.added, []);
-  assert.deepEqual(off.details.notes, [
-    'Mon Dec 14 has passed, so nobody is picked to cover it. To record who worked, name them: "Put Hannah Schmidt on Mon Dec 14 day".',
-  ]);
-  c.apply();
-  assert.deepEqual(c.holders('2026-12-14', 'day', 'CNA'), ['maria-garcia']);
-  // The day short a CNA is what was worked, not something to fill.
-  assert.match((await c.say('What is open?')).text, /^3 open shifts Dec 14 – 20:/);
-  assert.equal((await c.say('Put Hannah Schmidt on Mon Dec 14 day')).text, 'Hannah on Mon Dec 14 day CNA');
-  c.apply();
-  assert.deepEqual(c.holders('2026-12-14', 'day', 'CNA').sort(), ['hannah-schmidt', 'maria-garcia']);
-
-  // Leave that starts in the past covers only the days still ahead.
-  const out = await c.say('Maria called out sick Monday through Wednesday');
-  assert.equal(out.text, 'Maria Garcia out sick Mon Dec 14 – Wed Dec 16');
-  assert.deepEqual(
-    out.details.proposal?.diff.added.map((a) => [a.staffId, a.date, a.shift]),
-    [['ava-wilson', '2026-12-16', 'day']],
+  const refused = 'Mon Dec 14 is past, so it stays as worked. I can change today and later.';
+  for (const message of [
+    'Remove Lily from Monday',
+    'Put Hannah Schmidt on Mon Dec 14 day',
+    'Maria is out Monday',
+    "Hannah can't work Monday",
+    'Ask Rose to work Monday day',
+    'Fill Monday',
+  ]) {
+    const reply = await c.say(message);
+    assert.equal(reply.text, refused, message);
+    assert.equal(reply.details.proposal, undefined, message);
+    assert.equal(reply.details.outreach, undefined, message);
+  }
+  assert.equal(
+    (await c.say('Maria called out sick Monday through Wednesday')).text,
+    'Mon Dec 14 – Tue Dec 15 are past, so they stay as worked. I can change today and later.',
   );
-  assert.deepEqual(out.details.notes, [
-    'Mon Dec 14 has passed, so nobody is picked to cover it. To record who worked, name them: "Put Ava Wilson on Mon Dec 14 day".',
-  ]);
+  // Questions about a past day read the record: who worked, and nothing open.
+  assert.equal(
+    (await c.say("What's open Monday?")).text,
+    'Mon Dec 14 is past, so nothing on it is open: it shows what was worked.',
+  );
+  assert.match((await c.say("Who's working Monday?")).text, /^Mon Dec 14\nDay: /);
+  assert.doesNotMatch((await c.say("Who's working Monday?")).text, /open/);
+  // A week that runs into the past lists what is open today and later.
+  assert.match((await c.say('What is open this week?')).text, /Thu Dec 17|Sun Dec 20/);
+  assert.equal(c.head(), 0);
 });
 
-test('undoing a split of leave that began in a closed week takes back only the day it freed', async () => {
+test('an edit to today can be undone today, and stays once the day is past', async () => {
+  const c = await conversation();
+  await c.say('Maria is out Wednesday');
+  c.apply();
+  const tomorrow = await conversation(null, new Date(2026, 11, 17, 9), c.store);
+  const before = tomorrow.world();
+  assert.equal(
+    (await tomorrow.say('Undo')).text,
+    '"Maria Garcia unavailable Wed Dec 16" changed Wed Dec 16, which is past, so it stays.',
+  );
+  assert.deepEqual(tomorrow.world(), before);
+});
+
+test('undoing a split of leave that began in the past takes back only the day it freed', async () => {
   const c = await conversation();
   insertAbsence(c.store, {
     staffId: 'ben-hall',
     start: '2026-12-10',
-    end: '2026-12-16',
+    end: '2026-12-18',
     kind: 'pto',
     shift: null,
   });
@@ -478,15 +495,15 @@ test('undoing a split of leave that began in a closed week takes back only the d
       .world()
       .absences.filter((a) => a.staffId === 'ben-hall')
       .map((a) => [a.start, a.end, a.kind]);
-  await c.say("Ben isn't out Tuesday after all");
+  await c.say("Ben isn't out Thursday after all");
   c.apply();
   assert.deepEqual(ben(), [
-    ['2026-12-10', '2026-12-14', 'pto'],
-    ['2026-12-16', '2026-12-16', 'pto'],
+    ['2026-12-10', '2026-12-16', 'pto'],
+    ['2026-12-18', '2026-12-18', 'pto'],
   ]);
   const undo = await c.say('Undo');
-  assert.equal(undo.text, 'Undid: Ben Hall is no longer out Tue Dec 15.');
-  assert.deepEqual(ben(), [['2026-12-10', '2026-12-16', 'pto']]);
+  assert.equal(undo.text, 'Undid: Ben Hall is no longer out Thu Dec 17.');
+  assert.deepEqual(ben(), [['2026-12-10', '2026-12-18', 'pto']]);
 });
 
 // Plain questions and answers the grammar reads with no model.
@@ -631,7 +648,7 @@ test("undoing a draft week's first fill tells nobody they're off, and the screen
   assert.equal(applied.change && weekToShow(applied.change, MON), '2026-12-21');
 
   // Undo inside a week people were already told about still tells them.
-  await c.say('Swap Jordan and Priya on Tuesday');
+  await c.say('Swap Ava and Priya on Friday');
   c.apply();
   const back = await c.say('Undo');
   assert.equal(back.details.unannounced, undefined);

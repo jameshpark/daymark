@@ -26,7 +26,8 @@ async function everyActionWorks(c: Awaited<ReturnType<typeof conversation>>) {
     const view = scheduleView(c.store, week, today);
     if (view.closed) continue;
     const world = c.world();
-    for (const cell of view.cells) {
+    // A day already past shows what was worked: the inspector offers nothing on it.
+    for (const cell of view.cells.filter((x) => x.date >= today)) {
       for (const a of cell.assigned) {
         const v = inspectView(world, a);
         const from = `inspector ${a.staffId} ${a.date}`;

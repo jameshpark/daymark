@@ -64,10 +64,10 @@ test("a call-out tells the person they're covered and the cover about the shift,
 
 test('a swap tells both people their new shift', async () => {
   const send = await demo();
-  const swap = await send('Swap Jordan and Priya on Tuesday');
+  const swap = await send('Swap Ava and Priya on Friday');
   assert.deepEqual(lines(swap), [
-    'Jordan P.: Tue Dec 15 now evening 3p-11p, was day',
-    'Priya R.: Tue Dec 15 now day 7a-3p, was evening',
+    'Ava W.: Fri Dec 18 now evening 3p-11p, was day',
+    'Priya R.: Fri Dec 18 now day 7a-3p, was evening',
   ]);
 });
 

@@ -63,7 +63,7 @@ test('a closed week stays as worked after a rule change, and the undo target is 
   assert.equal(now.head, 1);
 });
 
-test('once a week closes, chat reads match the grid and undo leaves its edits alone', async () => {
+test('once a day is past, chat reads match the grid and undo leaves its edits alone', async () => {
   const store = await seeded();
   const send = async (message: string, week: string, now: Date) =>
     (await sendAndApply(store, null, { message, head: headChange(store), week }, now)).messages.at(-1)?.text;
@@ -71,18 +71,21 @@ test('once a week closes, chat reads match the grid and undo leaves its edits al
   await send('Maria called out sick Sunday', MON, NOW);
 
   const nextMonday = new Date(2026, 11, 21, 9);
-  assert.equal(await send("What's open last week?", '2026-12-21', nextMonday), 'No open shifts Dec 14 – 20.');
+  assert.equal(
+    await send("What's open last week?", '2026-12-21', nextMonday),
+    'Dec 14 – 20 are past, so nothing on them is open: they show what was worked.',
+  );
   assert.doesNotMatch((await send("Who's working Saturday?", MON, nextMonday)) ?? '', /open/);
   assert.match(
     (await send('Who could cover Saturday day?', MON, nextMonday)) ?? '',
-    /^Dec 14 – 20 is closed/,
+    /^Sat Dec 19 is past, so nothing on it is open/,
   );
 
   assert.equal(scheduleView(store, null, '2026-12-21').undo, null);
   const world = loadWorld(store);
   assert.equal(
     await send('undo', '2026-12-21', nextMonday),
-    '"Maria Garcia out sick Sun Dec 20" changed Dec 14 – 20, which is closed, so it stays.',
+    '"Maria Garcia out sick Sun Dec 20" changed Sun Dec 20, which is past, so it stays.',
   );
   assert.deepEqual(loadWorld(store), world);
 });

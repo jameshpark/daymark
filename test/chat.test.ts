@@ -115,13 +115,17 @@ async function tour(wall: Date) {
   assert.deepEqual(holder('2026-12-19', 'day', 'CNA'), ['caleb-reed', 'rose-baker']);
   assert.ok(world().absences.some((a) => a.staffId === 'maria-garcia' && a.start === '2026-12-19'));
 
-  await send('Swap Jordan and Priya on Tuesday');
-  assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'priya-rao']);
-  assert.deepEqual(holder('2026-12-15', 'evening', 'CNA'), ['jordan-park', 'leo-scott']);
+  const friday = () => [holder('2026-12-18', 'day', 'CNA'), holder('2026-12-18', 'evening', 'CNA')];
+  const posted = friday();
+  await send('Swap Ava and Priya on Friday');
+  assert.deepEqual(friday(), [
+    posted[0]?.map((id) => (id === 'ava-wilson' ? 'priya-rao' : id)).sort(),
+    posted[1]?.map((id) => (id === 'priya-rao' ? 'ava-wilson' : id)).sort(),
+  ]);
 
   const undo = await send('undo that');
-  assert.equal(undo.reply, 'Undid: Swapped Jordan and Priya on Tue Dec 15.');
-  assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'jordan-park']);
+  assert.equal(undo.reply, 'Undid: Swapped Ava and Priya on Fri Dec 18.');
+  assert.deepEqual(friday(), posted);
 
   const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
   assert.equal(
@@ -150,13 +154,13 @@ test('questions, negations and refusals change nothing', async () => {
     ],
     ["Don't fill anything yet", /^OK, I won't change anything\.$/],
     ['never mind', /^No preview is waiting, so there's nothing to cancel\.$/],
-    ['Fill last week', /^Dec 7 – 13 is closed; I can change this week and later\.$/],
+    ['Fill last week', /^Dec 7 – 13 are past, so they stay as worked\. I can change today and later\.$/],
     [
       '12 RNs every night',
       /^No change made\. 12 RNs is more than the 6 people on the team who work as RN, so at least 6 would stay open every time\. Set it anyway\?$/,
     ],
     ['Zelda called out Saturday', /^I don't know anyone named Zelda\./],
-    ['Swap Jordan and Lily on Tuesday', /^Lily isn't working Tue Dec 15/],
+    ['Swap Ava and Lily on Friday', /^Lily isn't working Fri Dec 18/],
     ['x'.repeat(501), /^That's over 500 characters/],
   ];
   for (const [message, expected] of replies) {
@@ -191,11 +195,11 @@ test('"cancel that" never undoes: with no preview waiting it points at Undo and 
   assert.deepEqual(world(), after);
 });
 
-test('"have Hannah cover for Jordan" is a request, and "this weekend" is Saturday and Sunday', async () => {
+test('"have Hannah cover for Sam" is a request, and "this weekend" is Saturday and Sunday', async () => {
   const { send, holder } = await demo();
-  const cover = await send('Have Hannah cover for Jordan Tuesday');
+  const cover = await send('Have Hannah cover for Sam Friday');
   assert.equal(cover.ok, true, cover.reply);
-  assert.equal(holder('2026-12-15', 'day', 'CNA').includes('jordan-park'), false);
+  assert.equal(holder('2026-12-18', 'day', 'CNA').includes('sam-torres'), false);
   const fill = await send('Fill this weekend');
   assert.match(fill.reply, /^Can't fill the 1 open shift, Sat Dec 19 – Sun Dec 20, so nothing changed\./);
 });
@@ -492,10 +496,7 @@ test('a fill starts today, a day already past is never filled, and a rule says w
   );
   // A day already past is a record: it isn't filled, even when named.
   const monday = await send('Fill Monday');
-  assert.equal(
-    monday.reply,
-    'Mon Dec 14 has passed, so it stays as worked. To record who worked, name them: "Put Ben on Mon Dec 14 day".',
-  );
+  assert.equal(monday.reply, 'Mon Dec 14 is past, so it stays as worked. I can change today and later.');
   assert.equal(monday.messages.at(-1)?.change, null);
   // A fill that finds nobody says so, with the ways to close the gap.
   const sunday = await send('Fill Sunday');
@@ -535,8 +536,8 @@ test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothin
   const late = apply(store, { proposal: first?.id ?? 0, head: headChange(store), week: MON }, NOW);
   assert.match(late.messages.at(-1)?.text ?? '', /^That change was cancelled\./);
 
-  const second = (await ask('Swap Jordan and Priya on Tuesday')).messages.at(-1);
-  assert.equal(second?.text, 'Swaps Jordan and Priya on Tue Dec 15');
+  const second = (await ask('Swap Ava and Priya on Friday')).messages.at(-1);
+  assert.equal(second?.text, 'Swaps Ava and Priya on Fri Dec 18');
   cancel(store, { proposal: second?.id ?? 0 });
   assert.deepEqual(world(), before);
   assert.equal(headChange(store), 0);
@@ -629,7 +630,7 @@ test('a manager decision: a refused cover, a held post, a handoff after another 
 
   const yes = "Give Maria's Saturday to Ben";
   // Something unrelated lands first: the handoff is planned against the schedule as it is then.
-  const swap = await say('Swap Jordan and Priya on Tuesday');
+  const swap = await say('Swap Ava and Priya on Friday');
   assert.ok(decide(swap)?.change);
   const plan = await say(yes);
   assert.equal(plan.details.proposal?.head, headChange(store));

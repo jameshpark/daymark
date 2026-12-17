@@ -11,9 +11,13 @@ import { MON } from './fixtures';
  * `respond`, and the Apply and Cancel buttons on whatever preview is waiting.
  * Each step returns the reply, so a test can hold the state after every one.
  */
-export async function conversation(translator: Translator | null = null, now = new Date(2026, 11, 16, 9)) {
-  const { store } = await Store.open(null);
-  seed(store, MON);
+export async function conversation(
+  translator: Translator | null = null,
+  now = new Date(2026, 11, 16, 9),
+  opened?: Store,
+) {
+  const store = opened ?? (await Store.open(null)).store;
+  if (!opened) seed(store, MON);
   let week = MON;
   const last = (messages: MessageView[]) => {
     const reply = messages.at(-1);

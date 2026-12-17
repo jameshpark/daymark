@@ -34,8 +34,8 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   const days = weekDates(week);
   const closed = week < from;
   const target = undoTarget(store);
-  // An edit in a week that has since closed can't be undone; undo refuses it too.
-  const undo = target && (earliestDate(target.diff) ?? from) >= from ? target : null;
+  // An edit that reached a day now past can't be undone; undo refuses it too.
+  const undo = target && (earliestDate(target.diff) ?? today) >= today ? target : null;
 
   const cells: CellView[] = days.flatMap((date) => {
     // A day already past shows what was worked: nothing on it is open to fill.

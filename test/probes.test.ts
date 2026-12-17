@@ -124,10 +124,10 @@ test('every answer about cover comes from the inspector’s search', async () =>
     (await say('Can Lily cover for Maria Saturday as RN?')).text,
     /works Sat Dec 19 day as CNA, not RN/,
   );
-  const leo = world().assignments.find((a) => a.staffId === 'leo-scott' && a.date === '2026-12-15');
+  const leo = world().assignments.find((a) => a.staffId === 'leo-scott' && a.date === '2026-12-17');
   assert.ok(leo);
   const noah = inspectView(world(), leo).options.some((o) => o.name === 'Noah Davis');
-  assert.equal((await say('Can Noah cover for Leo Tuesday?')).text.startsWith('Yes'), noah);
+  assert.equal((await say('Can Noah cover for Leo Thursday?')).text.startsWith('Yes'), noah);
 });
 
 test('every drafted command reads back as the change it names', async () => {

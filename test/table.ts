@@ -104,24 +104,24 @@ export const ROWS: Row[] = [
     expect: { write: ['away maria-garcia 2026-12-17 2026-12-17 unavailable'] },
   },
   {
-    message: 'Swap Jordan and Priya on Tuesday',
+    message: 'Swap Ava and Priya on Friday',
     expect: {
       write: [
-        '-jordan-park 2026-12-15 day CNA',
-        '+jordan-park 2026-12-15 evening CNA',
-        '-priya-rao 2026-12-15 evening CNA',
-        '+priya-rao 2026-12-15 day CNA',
+        '-ava-wilson 2026-12-18 day CNA memory_care',
+        '+ava-wilson 2026-12-18 evening CNA memory_care',
+        '-priya-rao 2026-12-18 evening CNA memory_care',
+        '+priya-rao 2026-12-18 day CNA memory_care',
       ],
     },
   },
   {
-    message: 'Could you swap Jordan P. and Priya R. on 12/15',
+    message: 'Could you swap Ava W. and Priya R. on 12/18',
     expect: {
       write: [
-        '-jordan-park 2026-12-15 day CNA',
-        '+jordan-park 2026-12-15 evening CNA',
-        '-priya-rao 2026-12-15 evening CNA',
-        '+priya-rao 2026-12-15 day CNA',
+        '-ava-wilson 2026-12-18 day CNA memory_care',
+        '+ava-wilson 2026-12-18 evening CNA memory_care',
+        '-priya-rao 2026-12-18 evening CNA memory_care',
+        '+priya-rao 2026-12-18 day CNA memory_care',
       ],
     },
   },
@@ -135,8 +135,8 @@ export const ROWS: Row[] = [
     },
   },
   {
-    message: 'Replace Leo on Tuesday with Hannah',
-    expect: { asks: "Hannah doesn't work Tuesday evenings, so Leo stays on." },
+    message: 'Replace Leo on Thursday with Hannah',
+    expect: { asks: "Hannah isn't certified for memory care, so Leo stays on." },
   },
   { message: 'Put Kevin on Thursday evening', expect: { asks: 'Thu Dec 17 evening has no open post.' } },
   {
@@ -322,8 +322,8 @@ export const ROWS: Row[] = [
   },
 
   // Closed weeks, failed backfills and plans that can't happen are refused before anything moves.
-  { message: 'Maria is out last weekend', expect: { asks: 'closed' } },
-  { message: 'Fill Wednesday', week: LAST, expect: { asks: 'closed' } },
+  { message: 'Maria is out last weekend', expect: { asks: 'Sat Dec 12 – Sun Dec 13 are past' } },
+  { message: 'Fill Wednesday', week: LAST, expect: { asks: 'Wed Dec 9 is past' } },
   { message: 'Saturday day shift needs 3 CNAs and fill them', week: LAST, expect: { asks: 'closed' } },
   {
     message: 'Move Owen to Sunday day and have Nina cover evening',
@@ -331,7 +331,7 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Fill Tuesday evening',
-    expect: { asks: 'Tue Dec 15 has passed, so it stays as worked.' },
+    expect: { asks: 'Tue Dec 15 is past, so it stays as worked.' },
   },
   {
     message: 'Put Hana on Friday evening as LPN',
@@ -378,14 +378,14 @@ export const ROWS: Row[] = [
     expect: { write: FILL_THU },
   },
   {
-    message: 'Jordan and Priya want to trade Tuesday',
-    model: { call: ['swap', { first: 'Jordan Park', second: 'Priya Rao', date: '2026-12-15' }] },
+    message: 'Ava and Priya want to trade Friday',
+    model: { call: ['swap', { first: 'Ava Wilson', second: 'Priya Rao', date: '2026-12-18' }] },
     expect: {
       write: [
-        '-jordan-park 2026-12-15 day CNA',
-        '+jordan-park 2026-12-15 evening CNA',
-        '-priya-rao 2026-12-15 evening CNA',
-        '+priya-rao 2026-12-15 day CNA',
+        '-ava-wilson 2026-12-18 day CNA memory_care',
+        '+ava-wilson 2026-12-18 evening CNA memory_care',
+        '-priya-rao 2026-12-18 evening CNA memory_care',
+        '+priya-rao 2026-12-18 day CNA memory_care',
       ],
     },
   },

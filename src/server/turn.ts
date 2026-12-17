@@ -1,5 +1,5 @@
 import type { ChatResponse, Details, HandledBy } from '../domain/api';
-import { formatWeek, weekStartOf } from '../domain/dates';
+import { formatDay, weekStartOf } from '../domain/dates';
 import type { Edit, IsoDate, World } from '../domain/model';
 import type { Store } from './db';
 import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
@@ -30,7 +30,7 @@ export type Outcome =
       applies?: number;
     }
   /** `from` is the first editable date; undo leaves closed weeks as worked. */
-  | { kind: 'undo'; from: IsoDate };
+  | { kind: 'undo'; today: IsoDate };
 
 export interface TurnInput {
   message: string;
@@ -93,7 +93,7 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
         if (outcome.applies !== undefined && change)
           markProposal(store, outcome.applies, { applied: change.id });
       } else {
-        ok = undo(store, outcome.from, say);
+        ok = undo(store, outcome.today, say);
       }
     }
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
@@ -114,7 +114,7 @@ function markProposal(
 
 function undo(
   store: Store,
-  from: IsoDate,
+  today: IsoDate,
   say: (text: string, changeId: number | null, details?: Details) => void,
 ): boolean {
   const target = repo.undoTarget(store);
@@ -123,11 +123,8 @@ function undo(
     return false;
   }
   const earliest = earliestDate(target.diff);
-  if (earliest && earliest < from) {
-    say(
-      `"${target.summary}" changed ${formatWeek(weekStartOf(earliest))}, which is closed, so it stays.`,
-      null,
-    );
+  if (earliest && earliest < today) {
+    say(`"${target.summary}" changed ${formatDay(earliest)}, which is past, so it stays.`, null);
     return false;
   }
   const diff = invertDiff(target.diff);

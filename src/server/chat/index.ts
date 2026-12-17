@@ -213,7 +213,7 @@ export async function respond(
       return id === null ? nothingToCancel(store) : dismiss(store, id);
     });
   }
-  if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
+  if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', today: ctx.today }));
 
   const choice = chosen(store, message);
   const call = choice?.call;

@@ -8,7 +8,6 @@ import {
   formatWeek,
   weekDates,
   weekdayOf,
-  weekStartOf,
 } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
@@ -132,10 +131,17 @@ function person(world: World, query: string): Staff {
   return match.staff;
 }
 
-function editable(ctx: Context, dates: readonly IsoDate[]): void {
-  const closed = dates.find((d) => d < ctx.from);
-  if (closed)
-    throw new Refusal(`${formatWeek(weekStartOf(closed))} is closed; I can change this week and later.`);
+/** Days before today are the record of what was worked: nothing changes them, and nothing on them is open to fill or ask about. */
+function editable(ctx: Context, dates: readonly IsoDate[], asked: 'change' | 'open' = 'change'): void {
+  const past = dates.filter((d) => d < ctx.today);
+  if (past.length) throw new Refusal(pastLine(past, asked));
+}
+
+function pastLine(past: readonly IsoDate[], asked: 'change' | 'open'): string {
+  const [verb, it] = past.length === 1 ? ['is', 'it'] : ['are', 'them'];
+  return asked === 'open'
+    ? `${formatDates(past)} ${verb} past, so nothing on ${it} is open: ${it === 'it' ? 'it shows' : 'they show'} what was worked.`
+    : `${formatDates(past)} ${verb} past, so ${it === 'it' ? 'it stays' : 'they stay'} as worked. I can change today and later.`;
 }
 
 function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
@@ -810,14 +816,9 @@ export const OPERATIONS = {
       const dates = datesBetween(input.start, input.end).filter(
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
-      editable(ctx, dates);
-      // A day already past is a record of what was worked; its gaps are never filled.
+      // A range that runs into the past fills only the days still ahead.
       const ahead = dates.filter((d) => d >= ctx.today);
-      if (!ahead.length) {
-        throw new Refusal(
-          `${formatDates(dates)} ${dates.length === 1 ? 'has' : 'have'} passed, so ${dates.length === 1 ? 'it stays' : 'they stay'} as worked. To record who worked, name them: "Put Ben on ${formatDay(dates[0] ?? ctx.today)} day".`,
-        );
-      }
+      editable(ctx, ahead.length ? ahead : dates);
       return fromPlan(
         world,
         planFill(world, ahead, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
@@ -861,7 +862,6 @@ export const OPERATIONS = {
           input.kind,
           cover,
           input.requested ?? false,
-          ctx.today,
           input.shift ?? null,
         ),
       );
@@ -921,10 +921,7 @@ export const OPERATIONS = {
       editable(ctx, [input.date]);
       const replacement = input.replacement ? person(world, input.replacement) : null;
       const staff = person(world, input.staff);
-      return fromPlan(
-        world,
-        planReplace(world, staff, input.date, replacement, input.shift ?? null, ctx.today),
-      );
+      return fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null));
     },
   }),
 
@@ -945,10 +942,7 @@ export const OPERATIONS = {
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
       const staff = person(world, input.staff);
-      return fromPlan(
-        world,
-        planAssign(world, staff, target, backfill, input.backfillShift ?? null, ctx.today),
-      );
+      return fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null));
     },
   }),
 
@@ -1103,7 +1097,7 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end);
       if (dates.length > 7) throw new Refusal('Ask about a week or less at a time.');
-      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.from)).join('\n\n'));
+      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.today)).join('\n\n'));
     },
   }),
 
@@ -1242,7 +1236,7 @@ export const OPERATIONS = {
         .describe('Only when the manager names a certification the cover must hold'),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'open');
       const candidate = input.candidate ? person(world, input.candidate) : null;
       const skill = input.skill ?? null;
       if (candidate && skill && !candidate.skills.includes(skill)) {
@@ -1275,13 +1269,13 @@ export const OPERATIONS = {
       const dates = (input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week)).filter(
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
+      const ahead = dates.filter((d) => d >= ctx.today);
+      if (!ahead.length) return reply(pastLine(dates, 'open'));
       const bookings = new Bookings(world);
-      // A day already past shows what was worked, as on the grid: nothing in it is open.
-      const { posts, what } = openOnly(
-        world,
-        dates.filter((d) => d >= ctx.today),
-        { shifts: input.shifts ?? null, roles: input.roles ?? null },
-      );
+      const { posts, what } = openOnly(world, ahead, {
+        shifts: input.shifts ?? null,
+        roles: input.roles ?? null,
+      });
       const needing = input.skill ? posts.filter((p) => p.skill === input.skill) : posts;
       const needs = input.skill ? ` needing ${SKILL_LABEL[input.skill]}` : '';
       if (!needing.length) return reply(`No open ${what}s${needs} ${formatDates(dates)}.`);

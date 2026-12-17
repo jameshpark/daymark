@@ -33,7 +33,7 @@ function disagreements(store: Store, today: string): string[] {
   const ctx = { today, week: MON, from: MON };
   const thin = new Set(scheduleView(store, MON, today).cells.flatMap((c) => c.noBackup));
   const found: string[] = [];
-  const inWeek = world.assignments.filter((a) => a.date >= MON && a.date <= '2026-12-20');
+  const inWeek = world.assignments.filter((a) => a.date >= today && a.date <= '2026-12-20');
   for (const held of inWeek) {
     const holder = world.staff.find((s) => s.id === held.staffId);
     assert.ok(holder);
