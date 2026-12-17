@@ -44,7 +44,12 @@ test('a no after agreeing and being booked takes them off the post, as a call-ou
     late.details.notes?.[0] ?? '',
     /Nina Shah said no to Sun Dec 20 day RN after being booked on it/,
   );
-  c.apply();
+  const applied = c.apply();
+  // The people to ask are listed after the reply, so it ends on the line that introduces them.
+  assert.match(
+    applied.text,
+    /^Nina Shah said no to Sun Dec 20 day RN after being booked on it.*fewest people first:$/,
+  );
   assert.ok(!c.shifts('nina-shah').includes(`${SUN} day RN`));
   assert.deepEqual(offersOf(c, 'nina-shah'), [`${SUN} day declined`]);
 });

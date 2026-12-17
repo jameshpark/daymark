@@ -753,7 +753,7 @@ function lateNo(world: World, staff: Staff, s: Standing, held: Assignment): Outc
   );
   if (outcome.kind !== 'write') return outcome;
   const note = `${staff.name} said no to ${describePost(s.post)} after being booked on it, so this takes them off it.`;
-  const noted = { ...outcome, text: `${outcome.text} ${note}`, notes: [note, ...outcome.notes] };
+  const noted = { ...outcome, text: `${note} ${outcome.text}`, notes: [note, ...outcome.notes] };
   return no ? withOffer(noted, no) : noted;
 }
 
