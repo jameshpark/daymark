@@ -51,7 +51,14 @@ export function Chat({
 }: Props) {
   const history = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    history.current?.scrollTo({ top: history.current.scrollHeight });
+    const box = history.current;
+    if (!box) return;
+    // Open on the newest exchange: its reply and gaps come before a long list of rows.
+    const last = [...box.querySelectorAll('.user')].at(-1);
+    const top = last
+      ? last.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 12
+      : 0;
+    box.scrollTo({ top: last ? top : box.scrollHeight });
   }, [messages, pending, shown]);
 
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
@@ -107,13 +114,7 @@ export function Chat({
               {m.text}
             </div>
           ) : (
-            <Reply
-              key={m.id}
-              message={m}
-              schedule={schedule}
-              onSuggest={onSuggest}
-              onUndo={() => onSend('Undo')}
-            />
+            <Reply key={m.id} message={m} schedule={schedule} onSuggest={onSuggest} />
           ),
         )}
         {pending && (
@@ -182,10 +183,9 @@ interface ReplyProps {
   message: MessageView;
   schedule: ScheduleView;
   onSuggest: (text: string) => void;
-  onUndo: () => void;
 }
 
-function Reply({ message: { text, change, details }, schedule, onSuggest, onUndo }: ReplyProps) {
+function Reply({ message: { text, change, details }, schedule, onSuggest }: ReplyProps) {
   const { gaps = [], suggestion, fallback } = details;
   return (
     <div>
@@ -196,14 +196,7 @@ function Reply({ message: { text, change, details }, schedule, onSuggest, onUndo
           {fallback && <small>{fallback}</small>}
         </div>
       </div>
-      {(change || gaps.length > 0) && (
-        <ChangeCard
-          change={change}
-          gaps={gaps}
-          staff={schedule.staff}
-          onUndo={change && change.id === schedule.undo?.id ? onUndo : null}
-        />
-      )}
+      {(change || gaps.length > 0) && <ChangeCard change={change} gaps={gaps} staff={schedule.staff} />}
       {suggestion && (
         <button type="button" className="suggestion" onClick={() => onSuggest(suggestion.message)}>
           <PencilLine size={14} /> {suggestion.label}

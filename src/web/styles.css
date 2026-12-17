@@ -1015,14 +1015,6 @@ h2 {
   text-align: left;
   color: var(--pine);
 }
-.card .undo {
-  width: 100%;
-  padding: 8px 0 6px;
-  border-top: 1px solid var(--line);
-}
-.card .undo:hover {
-  color: var(--pine-bright);
-}
 .suggestion {
   display: inline-flex;
   align-items: center;

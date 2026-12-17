@@ -1,4 +1,3 @@
-import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { ChangeView, Details, StaffView } from '../domain/api';
 import { formatDates } from '../domain/dates';
@@ -22,12 +21,10 @@ interface Props {
   change: ChangeView | null;
   gaps: NonNullable<Details['gaps']>;
   staff: StaffView[];
-  /** Set while this is the change Undo would reverse. */
-  onUndo: (() => void) | null;
 }
 
-/** What one turn wrote, line by line, and what it left open. */
-export function ChangeCard({ change, gaps, staff, onUndo }: Props) {
+/** What one turn left open, then what it wrote, line by line. Undo lives under the composer. */
+export function ChangeCard({ change, gaps, staff }: Props) {
   const [expanded, setExpanded] = useState(false);
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
@@ -40,6 +37,12 @@ export function ChangeCard({ change, gaps, staff, onUndo }: Props) {
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 
   const lines: Line[] = [
+    ...gaps.map((g) => ({
+      key: `o${g.date}${g.shift}${g.role}${g.skill}`,
+      tone: 'open' as const,
+      text: `Still open: ${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`,
+      why: g.reason,
+    })),
     ...(diff?.absencesAdded ?? []).map((a) => ({ key: `a${a.id}`, tone: 'add' as const, text: away(a) })),
     ...(diff?.absencesRemoved ?? []).map((a) => ({
       key: `x${a.id}`,
@@ -66,12 +69,6 @@ export function ChangeCard({ change, gaps, staff, onUndo }: Props) {
       text: `${name(a.staffId)} on ${describePost(a)}`,
       why: a.reason,
     })),
-    ...gaps.map((g) => ({
-      key: `o${g.date}${g.shift}${g.role}${g.skill}`,
-      tone: 'open' as const,
-      text: `Still open: ${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`,
-      why: g.reason,
-    })),
   ];
   const shown = expanded ? lines : lines.slice(0, COLLAPSED);
 
@@ -89,11 +86,6 @@ export function ChangeCard({ change, gaps, staff, onUndo }: Props) {
       {lines.length > COLLAPSED && (
         <button type="button" className="more" onClick={() => setExpanded(!expanded)}>
           {expanded ? 'Show less' : `Show all ${lines.length} lines`}
-        </button>
-      )}
-      {onUndo && change && (
-        <button type="button" className="undo" aria-label={`Undo: ${change.summary}`} onClick={onUndo}>
-          <Undo2 size={14} /> Undo this change
         </button>
       )}
     </div>
