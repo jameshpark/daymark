@@ -338,6 +338,7 @@ function oneOff(scope: Scope): Ask {
   }
   text = text
     .replace(/\b(only|just|once|this time|one time)\b/gi, '')
+    .replace(/\bneeds\b/gi, 'need')
     .replace(/\s+/g, ' ')
     .trim();
   const draft = text.charAt(0).toUpperCase() + text.slice(1);

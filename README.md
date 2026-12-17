@@ -12,7 +12,7 @@ The demo is Willow House, an assisted living and memory care community: 30 staff
 npm install && npm run dev
 ```
 
-Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`; `npm run reset` starts the demo over. No API key needed. Add one to chat through Claude or OpenAI (see Config).
+Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`. To start the demo over, stop `npm run dev`, run `npm run reset`, then start it again. No API key needed. Add one to chat through Claude or OpenAI (see Config).
 
 ## The 60-second tour
 
@@ -33,16 +33,19 @@ Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it
 
 ## Where the AI sits
 
-- The model translates; the server decides. Each message is one model call (retried once if the provider is busy or unreachable) that picks one typed operation (`src/server/operations.ts`) or asks a short question back. The server plans it, writes it in one transaction and replies with its own summary of the change.
-- With no key, a local interpreter maps messages to the same operations. The badge under "Schedule assistant" says which one is answering.
-- The prompt has today's date, the week on screen, the vocabulary and the last 8 chat messages, which include the server's earlier replies. No roster or schedule goes in; names go to the server as typed. Questions are only offered read operations, and the server answers them from the schedule.
+- The model translates; the server decides. Each message is one model call (retried once if the provider is busy or unreachable) that picks one typed operation (`src/server/operations.ts`) or asks a question back through the `ask` operation. Tool inputs are strict: unknown fields, an end without a start or a fill without dates are refused. The server plans the operation, writes it in one transaction and replies with its own summary. Text without a tool call never reaches you; you get "No change made" and how to phrase it.
+- With no key, a local interpreter maps messages to the same operations with a small grammar (`src/server/chat/local.ts`). If any scheduling word is left over, it asks instead of guessing, and its questions come with complete drafts to send. The badge under "Schedule assistant" says which one is answering.
+- Every message is read once into a scope (`src/server/chat/scope.ts`): its dates (a week intersected with any weekdays), shifts, roles, people and numbers, and whether it's a command at all. Before anything is written, whichever interpreter chose the operation, the edit has to fit inside that scope (`src/server/guard.ts`). If it doesn't, nothing is written and the reply says what it understood and asks.
+- The model sees a system prompt (today's date, the week on screen, the vocabulary and the rules above) and your last 4 messages, never the server's replies. No roster or schedule goes in; names go to the server as typed. Questions are only offered read operations, and the server answers them from the schedule.
 - If the provider fails, the local interpreter answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429"). A slow answer that lands after another tab changed the schedule is refused as stale.
 
 ## Scope
 
-- "Can you fill Saturday?" is a request and runs. "Can Lily cover Saturday?" is a question and changes nothing.
+- "Can you fill Saturday?" is a request and runs, because "fill Saturday" is a whole command. "Can Lily cover Saturday?" is a question and changes nothing. A "not", "don't" or "what if" anywhere means nothing is written.
+- Names work as the calendar shows them ("Maria G."), as a full name, or as a first name only one person has.
 - A bare weekday, "this week" and "next week" count from the week on screen. "Next Saturday" could be either, so it asks.
-- Coverage numbers are totals per shift: "Weekends need 3 CNAs on day shift" sets 3. "One more CNA" asks for the total.
+- Coverage numbers are totals per shift, and rules repeat every week from this week on: "Weekends need 3 CNAs on day shift" sets 3 for every Saturday and Sunday. "One more CNA" asks for the total, "Saturday Dec 19 needs 4 CNAs" asks whether you mean every Saturday, and a closed week refuses rule changes. "4 CNAs, 2 with memory care" keeps 2 certified posts, and "3 memory care CNAs" asks how many of the 3 need it.
+- A request with "except" or two changes at once asks you to send one change at a time.
 - One change per message. Undo walks back through changes in order.
 
 ## Tradeoffs
