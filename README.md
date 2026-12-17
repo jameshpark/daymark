@@ -1,8 +1,8 @@
 # Daymark
 
-A weekly staffing desk for a senior care community. Tell it what changed; it shows what it did and why.
+A weekly staffing desk for a senior care community. Tell it what changed; it shows exactly what it would do, why, and who has to hear about it, and nothing changes until you press **Apply**.
 
-![The week after "Fill all open shifts": two posts filled with reasons, one gap, and who could be asked to close it](docs/screenshot.png)
+![The first reply to "Fill all open shifts": a preview that fills two posts, shows them as proposed tiles on the week, leaves one RN open with the people who could be asked, and waits for Apply](docs/screenshot.png)
 
 The demo is Willow House, an assisted living and memory care community: 30 staff across RN, LPN, CNA and Med Tech, two certifications (memory care, med pass), full-time, part-time and PRN, each with their own availability, preferred shift and time off. Last week is closed, this week is in progress with a few gaps, and next week is an empty draft.
 
@@ -16,13 +16,13 @@ Node 20, 22 or 24. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev`
 
 ## The 60-second tour
 
-1. Click **Fill all open shifts**. Two posts fill, each with why that person won. Sunday's day RN stays open: nobody can take it without bending a rule. The reply lists three people who could be asked, each with what it would take, then the one same-day move. Each option says who has to agree and which booked shifts change.
-2. Click **Nina agreed** on the first option. It drafts "Nina Shah agreed to work Sun Dec 20 day RN" into the box; press Enter. 63 of 63, and the summary adds "1 with no backup": Nina's tile gets a small mark, and selecting it says nobody else could take it without asking.
-3. Type "Maria called out sick Saturday". Maria moves to the Away row, the shift shows struck through, and the replacement glows. The card's **Who to tell** reads "Maria G.: off Sat Dec 19, covered" and Caleb's new shift; **Copy messages** copies a text for each.
-4. Type "Swap Jordan and Priya on Tuesday".
-5. Press **Undo**. The reply names exactly what it reversed. Reload the page: the schedule, the chat and the undo target are all still there.
+1. Click **Fill all open shifts**. The reply is one line, "Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move", with **Apply** and **Cancel** right under it. The week shows the two people as dashed "Proposed" tiles; the counts don't move. The preview card says why each person won, that Sunday's day RN would stay open and why, and who could be asked. Press **Apply**.
+2. Click **Nina agreed** on the first way to close the gap. It drafts "Nina Shah agreed to work Sun Dec 20 day RN" into the box; press Enter, then **Apply**. 63 of 63, and the summary adds "1 with no backup": Nina's tile gets a small mark, and selecting it says nobody else could take it without asking.
+3. Type "Maria called out sick Saturday, Lily covers". Lily isn't certified for memory care, so nothing changes, and the reply names Caleb and Ben, who could. Type "Ask Caleb to cover for Maria Saturday": you get a message to send Caleb ("Drafts, nothing is sent"), and nothing is booked. "Caleb said no" books nothing either. "Ask Ben to cover for Maria Saturday" offers **Ben agreed**; click it, send, and the preview shows Maria struck through, Ben proposed, and **Who to tell**: "Maria G.: off Sat Dec 19, covered" and Ben's new shift. Press **Apply**; **Copy messages** copies a text for each.
+4. Type "Swap Jordan and Priya on Tuesday" and press **Cancel**: nothing changes. Send it again and **Apply** it.
+5. Press **Undo**. The reply names exactly what it reversed, and the undone card's Copy messages reads "Undone". Reload the page: the schedule, the chat and the undo target are all still there.
 
-Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it in one message, and last week refuses changes.
+Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it in one preview, and last week refuses changes.
 
 ## How it decides
 
@@ -33,17 +33,20 @@ Then try the arrows: "Fill all open shifts" on next week's empty draft staffs it
 
 ## Design decisions
 
+- **A schedule is promises to people, so nothing changes until you Apply a preview that shows exactly what changes and who has to hear about it. Undo is the only other write.** Every change you type, every button and every model reading comes back as a typed proposal the server plans: posts added and removed with reasons, rule totals before and after, absences, the gaps it would leave and the ways to close them, who to tell, and every date it touches, including weeks not on screen. The newest waiting preview also shows on the week as dashed tiles. **Apply** writes it only if the schedule is still the one it was planned on and the plan comes out the same; otherwise you see it planned again at today's cost. **Cancel** sets it aside. Enter never applies. `preview`, `apply` and `cancel` in `src/server/chat/index.ts`.
+- **Asking isn't booking.** "Ask Caleb to cover for Maria Saturday", "check with Caleb" and "see if Caleb can" draft a message to Caleb and offer his yes as a draft to send when he answers. "Sam asked for Friday off" is a request, so its preview reads as approving it. "We have 3 CNAs Saturday" describes the week, so it's answered, never turned into a rule.
 - **Ask before you move anyone.** A gap lists up to three people who'd only stretch an askable rule (PRN first, then the lowest share of contracted hours, overtime past 40h last), then the one same-day move, each with who has to agree and which booked shifts change. A booked shift is a promise, so on the seed asking Nina (one OK, nothing else changes) leads the move (two OKs, and Owen's shift changes). "Nina Shah agreed to work Sun Dec 20 day RN" stretches only those rules and undoes like any change. `whoToAsk` in `src/scheduler/rank.ts`, `fixesFor` in `src/scheduler/repair.ts`, `planAgreed` in `src/scheduler/plans.ts`.
 - **Every change card says who to tell.** A change isn't done until the people on it know. The card works it out from the diff, one line per person, and leaves out why anyone else is away. **Copy messages** puts a text for each on the clipboard; Daymark contacts nobody. `src/domain/tell.ts`, with no stored state.
-- **Flag posts with no backup.** A filled post nobody else could take without asking is the next call-off you can't cover. I measured it on the seed before building it: a filled week has none, after Nina agrees there's one (Nina's Sunday day), and next week filled has one. Few enough to mean something, so the coverage line counts them, the tile gets a quiet mark and the inspector says why. `withoutBackup` in `src/server/views.ts`.
-- **Only the grammar or your Apply writes.** A model can read wording the grammar doesn't know, but what it reads becomes a preview you apply. More below.
+- **One answer to "who can take this post".** The inspector's options, the no-backup flag, "Can Noah cover for Leo Tuesday?", handoffs and the same-day move all come from `whoCanTake` in `src/scheduler/cover.ts`, and `test/probes.test.ts` holds them to it. When nobody can take a post directly, the reply says "no direct cover" and shows who could be asked and the move.
+- **Flag posts with no backup.** A filled post nobody else could take without asking is the next call-off you can't cover. On the seed a filled week has none, after Nina agrees there's one (Nina's Sunday day), and next week filled has one. The coverage line counts them, the tile gets a quiet mark and the inspector says why. `withoutBackup` in `src/server/views.ts`.
 
 ## Where the AI sits
 
-A change is written only from a command the local grammar reads in full, or from your **Apply** on the exact change a preview showed you; what a model says never writes by itself. Both paths are `respond` and `apply` in `src/server/chat/index.ts`, and `test/boundary.test.ts` holds them to 100 hand-written messages (`test/table.ts`) with no model, a scripted model that misreads on purpose and a failing one.
+No message writes. The local grammar, a model and the fallback all produce the same typed operations (`src/server/operations.ts`), and a change comes back as a preview; only your **Apply** on it, or Undo, writes. `test/boundary.test.ts` runs 100 hand-written messages (`test/table.ts`) with no model, a scripted model that misreads on purpose and a failing one, snapshots the schedule before each, checks nothing moved on any path, applies explicitly, and keeps unauthorized writes at 0. Wrong proposals are scored apart, since you'd see them and cancel.
 
-- The grammar (`src/server/chat/local.ts`) reads every message first, with no model call. A command it reads whole runs, a question is answered from the schedule, and anything missing or left over gets a question back with complete messages to send. Undo and anything with "not", "don't" or "what if" never reach a model.
-- What a model adds is wording the grammar doesn't know, like "Maria is under the weather Saturday" or "Jordan and Priya want to trade Tuesday". It picks one typed operation (`src/server/operations.ts`) or asks back; the server plans it and shows a preview card. Apply plans the stored operation again and writes only if the schedule and the plan are unchanged; otherwise you get the new preview. Each preview applies once. The badge under "Schedule assistant" says who is answering.
+- The grammar (`src/server/chat/local.ts`) reads every message first, with no model call. Undo, Cancel and anything with "not" or "don't" stay with it. A command it reads whole is planned, a question it can answer is answered from the schedule, and anything missing or left over gets a question back with complete messages to send.
+- A message the grammar can't read in full goes to the model when there is one: wording like "Maria is under the weather Saturday", and questions like "What if Maria is out Saturday?" or "Who is on the floor tomorrow?". A question can only be answered, never turned into a change. The model picks one typed operation or asks back; the server plans it into the same preview card.
+- Every reply says which reader handled it, under its text: "Read by the local interpreter", "Read by Claude · claude-opus-5-5" and the like, or the fallback and why. The badge under "Schedule assistant" says which model is configured.
 - The model sees a system prompt (today's date, the week on screen, the vocabulary and the rules above) and your last 4 messages, never the server's replies, the roster or the schedule.
 - If the provider fails, the grammar answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429").
 - Not supported, with or without a model: more than one change per message, "except", conditions ("If Maria is out Saturday, have Caleb cover" is only answered), languages other than English, and without a model "her" or "him" for a person.
@@ -55,13 +58,17 @@ A change is written only from a command the local grammar reads in full, or from
 - A bare weekday, "this week" and "next week" count from the week on screen. "Next Saturday" could be either, so it asks.
 - Coverage numbers are totals per shift, and rules repeat every week from this week on: "Weekends need 3 CNAs on day shift" sets 3 for every Saturday and Sunday. "One more CNA" asks for the total, "Saturday Dec 19 needs 4 CNAs" asks whether you mean every Saturday, and a closed week refuses rule changes. "4 CNAs, 2 with memory care" keeps 2 certified posts, and "3 memory care CNAs" asks how many of the 3 need it.
 - "Nina agreed to work Sunday day" stretches usual availability and contracted hours, nothing else. If Nina were out sick or already on a shift that day, it refuses and says which rule.
+- "Fill all open shifts", "the rest of the week" and fills of this week mean today onward; past days in the current week are left as recorded, and a closed week shows "60 recorded" rather than a fill rate. A rule change says the date it takes effect and the weeks it changes.
+- Absence is by whole day. "Maria is out Saturday day" asks whether she's out Saturday, or only off that shift, which is a handoff that leaves her bookable for the rest of the day.
+- A call-off that names a cover who can't take it ("Maria called out sick Saturday, Lily covers") changes nothing and offers to log Maria out on her own, or with someone who can cover. Leave logged by mistake can be taken back ("Maria isn't out Saturday after all"), and whoever covered keeps the shift.
+- When a rule change removes a post someone was waiting to fill, the old card reads "Requirement removed", not "filled". A rule that needs more of a role on one day than the roster has says so, and how many will stay open.
 - One change per message. Undo is schedule undo: it walks back changes in order, and a change to a week that has since closed stays. Who to tell and Copy messages are drafts; nothing is sent, so there's nothing to unsend.
 
 ## Tradeoffs
 
 - Greedy fill plus one move, not a solver: every pick is explainable, but a gap that needs two moves stays a gap.
 - sql.js writes the whole file after each change: no native build on any Node version, fine for one desk, wrong for many writers.
-- Each turn loads every row. That's instant at 30 people and a few weeks; past a few hundred staff I'd query by week.
+- Each turn loads every row. That's fine at 30 people and a few weeks; past a few hundred staff I'd query by week.
 - One certified subset per shift and role ("2 of the 4 day CNAs need memory care"), not arbitrary skill mixes.
 - Weeks close, not days: you can still correct Monday on Wednesday.
 
@@ -82,13 +89,13 @@ A change is written only from a command the local grammar reads in full, or from
 | OpenAI or compatible | `OPENAI_API_KEY`, optional `OPENAI_MODEL`, `OPENAI_BASE_URL` (Chat Completions) | `gpt-6.3-astra` (Responses API) |
 | Local interpreter    | no key, or `CHAT_MODE=local`                                                    | none                            |
 
-Set them in your shell or a `.env` (see `.env.example`). With both keys, Claude answers unless `CHAT_MODE=openai`. The defaults were measured, not assumed: [docs/model-eval.md](docs/model-eval.md).
+Set them in your shell or a `.env` (see `.env.example`). With both keys, Claude answers unless `CHAT_MODE=openai`. How both defaults did on the paraphrase set, at a named revision: [docs/model-eval.md](docs/model-eval.md).
 
 ## Checks
 
 ```sh
 npm run check   # typecheck, lint, format and tests
-npm run proof   # the tour and every chat action in a headless browser, checked against the schedule
+npm run proof   # the tour, Apply, Cancel and a manager's decision in a headless browser, checked against the schedule
 ```
 
 `npm run proof` needs `npx playwright install chromium-headless-shell` once, and uses whatever chat mode your environment selects.
