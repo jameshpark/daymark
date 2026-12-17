@@ -1,8 +1,8 @@
 import type { ChatResponse, Details, HandledBy, Proposal } from '../domain/api';
 import { formatDay, formatShift } from '../domain/dates';
-import { settled, type Edit, type IsoDate, type World } from '../domain/model';
+import type { Edit, IsoDate, World } from '../domain/model';
 import type { Store } from './db';
-import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
+import { applyDiff, applyEdit, firstSettled, invertDiff, isEmptyEdit } from './diff';
 import * as repo from './repo';
 
 /** What a message comes to once it's been understood and planned against the current schedule. */
@@ -128,15 +128,12 @@ function undo(
     say("There's nothing to undo.", null);
     return false;
   }
-  const earliest = earliestDate(target.diff);
-  if (earliest && earliest < now.today) {
-    say(`"${target.summary}" changed ${formatDay(earliest)}, which is past, so it stays.`, null);
-    return false;
-  }
-  const worked = [...target.diff.added, ...target.diff.removed].find((a) => settled(now, a.date, a.shift));
+  const worked = firstSettled(now, target.diff);
   if (worked) {
     say(
-      `"${target.summary}" changed ${formatShift(worked.date, worked.shift)}, which has ended, so it stays.`,
+      worked.shift
+        ? `"${target.summary}" changed ${formatShift(worked.date, worked.shift)}, which has ended, so it stays.`
+        : `"${target.summary}" changed ${formatDay(worked.date)}, which is past, so it stays.`,
       null,
     );
     return false;

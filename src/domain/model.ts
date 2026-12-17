@@ -25,13 +25,17 @@ export const SHIFT_INFO: Record<Shift, { label: string; start: number; hours: st
 export const SHIFT_HOURS = 8;
 
 /**
- * Whether a shift is the record of what was worked: any before today, and one
- * today that ended by `hour`. A night runs into tomorrow, so today's never has.
+ * Whether a shift is the record of what was worked: it ended by `hour` today.
+ * A night ends at 7am the day after it starts, so last night is still underway
+ * before then and today's hasn't ended at all.
  */
 export function settled(now: { today: string; hour: number }, date: string, shift: Shift): boolean {
-  if (date !== now.today) return date < now.today;
-  return shift !== 'night' && SHIFT_INFO[shift].start + SHIFT_HOURS <= now.hour;
+  const days = (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${now.today}T00:00:00Z`)) / 86_400_000;
+  return days * 24 + SHIFT_INFO[shift].start + SHIFT_HOURS <= now.hour;
 }
+
+/** Whether every shift that starts on `date` has ended, so nothing about that day is still to come. */
+export const pastDay = (now: { today: string; hour: number }, date: string) => settled(now, date, 'night');
 export const MIN_REST_HOURS = 10;
 
 /** ISO weekday: 1 is Monday, 7 is Sunday. */

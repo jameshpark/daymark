@@ -17,6 +17,7 @@ import {
   SKILL_LABEL,
   SHIFT_HOURS,
   SHIFT_INFO,
+  pastDay,
   settled,
   SHIFTS,
   WEEKDAY_NAMES,
@@ -48,7 +49,7 @@ import {
 import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, isAskable, stretches } from '../scheduler/constraints';
-import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
+import { comparePosts, coverageOn, firstOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
   afterEdit,
@@ -73,6 +74,7 @@ import { describeCandidate, describeStretch, OVERTIME_HOURS, rank } from '../sch
 import { outsideCommand, outsideFix, shortageFor, shortageLine } from '../scheduler/capacity';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
+import { firstSettled, plannedDiff } from './diff';
 import { COMMUNITY } from './seed';
 import { reply, type Outcome, type Reply } from './turn';
 
@@ -149,8 +151,9 @@ function person(world: World, query: string): Staff {
 }
 
 /**
- * Days before today, and a shift today that has ended, are the record of what
- * was worked: nothing changes them, and nothing on them is open to fill or ask about.
+ * Shifts that have ended are the record of what was worked: nothing changes
+ * them, and nothing on them is open to fill or ask about. A day is past once its
+ * night has ended. With a shift, that shift on each date is checked too.
  */
 function editable(
   ctx: Context,
@@ -158,25 +161,23 @@ function editable(
   asked: 'change' | 'open' = 'change',
   shift?: Shift,
 ): void {
-  const past = dates.filter((d) => d < ctx.today);
+  const past = dates.filter((d) => pastDay(ctx, d));
   if (past.length) throw new Refusal(pastLine(past, asked));
-  if (shift && dates.includes(ctx.today) && ended(ctx, shift))
-    throw new Refusal(endedLine(ctx, shift, asked));
+  const ended = shift && dates.find((d) => settled(ctx, d, shift));
+  if (shift && ended) throw new Refusal(endedLine(ended, shift, asked));
 }
 
-/** Whether today's `shift` is over; a night runs into tomorrow, so it never is. */
-function ended(ctx: Context, shift: Shift): boolean {
-  return settled(ctx, ctx.today, shift);
-}
-
-/** The first shift a write would book, free or ask about that is already the record of what was worked. */
-function settledIn(ctx: Context, e: Edit): { date: IsoDate; shift: Shift } | undefined {
-  return [...e.add, ...e.remove, ...e.offers.map((o) => o.post)].find((p) => settled(ctx, p.date, p.shift));
+/** Why a write that reaches the record changes nothing: the day is past, or the shift has ended. */
+function settledLine(
+  at: { date: IsoDate; shift: Shift | null },
+  asked: 'change' | 'open' = 'change',
+): string {
+  return at.shift ? endedLine(at.date, at.shift, asked) : pastLine([at.date], asked);
 }
 
 /** "Wed Dec 16 day ended at 3pm, so it stays as worked." */
-function endedLine(ctx: Context, shift: Shift, asked: 'change' | 'open'): string {
-  const ends = `${formatShift(ctx.today, shift)} ended at ${SHIFT_INFO[shift].hours.split(' – ')[1] ?? ''}`;
+function endedLine(date: IsoDate, shift: Shift, asked: 'change' | 'open'): string {
+  const ends = `${formatShift(date, shift)} ended at ${SHIFT_INFO[shift].hours.split(' – ')[1] ?? ''}`;
   return asked === 'open'
     ? `${ends}, so nothing on it is open: it shows what was worked.`
     : `${ends}, so it stays as worked. I can change shifts still to come.`;
@@ -285,6 +286,10 @@ function withOvernight(world: World, outcome: Write, staff: Staff, start: IsoDat
   const note = `${first}'s ${formatShift(eve, 'night')} ends at 7am ${formatDay(start)} and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?`;
   return { ...outcome, text: `${outcome.text} ${note}`, notes: [...outcome.notes, note] };
 }
+
+/** The shift someone holds on a date, if any: what a change to their day would touch. */
+const heldOn = (world: World, staff: Staff, date: IsoDate) =>
+  world.assignments.find((a) => a.staffId === staff.id && a.date === date)?.shift;
 
 function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
@@ -855,11 +860,12 @@ function sameDayOnce(reasons: readonly string[]): string[] {
   return [...groups].map(([head, shifts]) => (shifts.length ? `${head} ${listOf(shifts, 'or')}` : head));
 }
 
-/** One day's people by shift, what's still open and who is out. */
-function working(world: World, date: IsoDate, only: Shift | undefined, closed: boolean): string {
+/** One day's people by shift, what's still open and who is out. A shift that has ended shows what was worked. */
+function working(world: World, date: IsoDate, only: Shift | undefined, ctx: Context): string {
   const coverage = coverageOn(world, date);
   const text = SHIFTS.filter((shift) => !only || shift === only).flatMap((shift) => {
     const here = coverage.filter((c) => c.shift === shift);
+    const closed = settled(ctx, date, shift);
     const people = here.flatMap((c) =>
       c.assigned.map((a) => {
         const skill = closed ? a.skill : c.skilled.includes(a.id) ? c.rule.skill : null;
@@ -967,8 +973,8 @@ export const OPERATIONS = {
     }),
     run: (world, input, ctx) => {
       const only = input.only?.toSorted();
-      const from = only?.[0] ?? input.from ?? ctx.today;
-      editable(ctx, [from]);
+      const start = only?.[0] ?? input.from ?? ctx.today;
+      editable(ctx, [start]);
       if (only && new Set(only.map(weekdayOf)).size < only.length) {
         throw new Refusal('A one-off takes one date per weekday. Send each week on its own.');
       }
@@ -1005,10 +1011,15 @@ export const OPERATIONS = {
           ]),
         );
       }
+      // A weekly change whose first shift has already ended starts with the next day it names.
+      const from =
+        !only && targets.some((t) => settled(ctx, firstOn(start, t.weekday), t.shift))
+          ? (targets.map((t) => firstOn(addDays(start, 1), t.weekday)).sort()[0] ?? start)
+          : start;
       // A weekly change fills from the day it starts through the end of that week, or of the week on screen if later.
       const through = [weekStartOf(from), ctx.week].sort().at(-1) ?? ctx.week;
       const fillDates = input.fill
-        ? (only ?? datesBetween(from, addDays(through, 6))).filter((d) => d >= ctx.today)
+        ? (only ?? datesBetween(from, addDays(through, 6))).filter((d) => !pastDay(ctx, d))
         : null;
       return fromPlan(
         world,
@@ -1039,7 +1050,7 @@ export const OPERATIONS = {
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
       // A range that runs into the past fills only the days still ahead.
-      const ahead = dates.filter((d) => d >= ctx.today);
+      const ahead = dates.filter((d) => !pastDay(ctx, d));
       editable(ctx, ahead.length ? ahead : dates);
       const outcome = fromPlan(
         world,
@@ -1080,22 +1091,21 @@ export const OPERATIONS = {
       const cover = input.cover ? person(world, input.cover) : null;
       const staff = person(world, input.staff);
       const end = dates.at(-1) ?? input.start;
-      // Out today after their shift there ended: that shift was worked and stays.
+      // Out after their shift there ended: that shift was worked and stays.
       const worked = world.assignments.find(
         (a) =>
           a.staffId === staff.id &&
-          a.date === ctx.today &&
           dates.includes(a.date) &&
           (!input.shift || a.shift === input.shift) &&
-          ended(ctx, a.shift),
+          settled(ctx, a.date, a.shift),
       );
       if (worked) {
-        const next = addDays(ctx.today, 1);
+        const next = addDays(worked.date, 1);
         return reply(
-          `${staff.name}'s ${endedLine(ctx, worked.shift, 'change')}`,
+          `${staff.name}'s ${endedLine(worked.date, worked.shift, 'change')}`,
           false,
           choices(
-            end > ctx.today
+            end > worked.date
               ? [
                   {
                     label: `Log ${firstName(staff)} out from ${formatDay(next)}`,
@@ -1157,10 +1167,10 @@ export const OPERATIONS = {
     input: z.strictObject({ first: name, second: name, date }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
-      return fromPlan(
-        world,
-        planSwap(world, person(world, input.first), person(world, input.second), input.date),
-      );
+      const [first, second] = [person(world, input.first), person(world, input.second)];
+      for (const staff of [first, second])
+        editable(ctx, [input.date], 'change', heldOn(world, staff, input.date));
+      return fromPlan(world, planSwap(world, first, second, input.date));
     },
   }),
 
@@ -1175,9 +1185,9 @@ export const OPERATIONS = {
       replacement: name.optional(),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date], 'change', input.shift);
       const replacement = input.replacement ? person(world, input.replacement) : null;
       const staff = person(world, input.staff);
+      editable(ctx, [input.date], 'change', input.shift ?? heldOn(world, staff, input.date));
       return withAsksOut(
         world,
         fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null)),
@@ -1346,7 +1356,7 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       const dates = [...new Set(input.dates)].sort();
       if (input.staff) return reply(shiftsOf(world, person(world, input.staff), dates, input.shift));
-      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.today)).join('\n\n'));
+      return reply(dates.map((d) => working(world, d, input.shift, ctx)).join('\n\n'));
     },
   }),
 
@@ -1651,7 +1661,7 @@ export const OPERATIONS = {
       const dates = (input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week)).filter(
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
-      const ahead = dates.filter((d) => d >= ctx.today);
+      const ahead = dates.filter((d) => !pastDay(ctx, d));
       if (!ahead.length) return reply(pastLine(dates, 'open'));
       const bookings = new Bookings(world);
       const { posts, what } = openOnly(world, ahead, {
@@ -1708,12 +1718,7 @@ export function execute(name: OperationName, input: unknown, world: World, ctx: 
     throw new Error(`${name} is read-only but returned a ${outcome.kind}`);
   }
   // Every write, however it found its shifts, leaves the ones already worked as they were.
-  const done = outcome.kind === 'write' && settledIn(ctx, outcome.edit);
-  if (done) {
-    return reply(
-      done.date < ctx.today ? pastLine([done.date], 'change') : endedLine(ctx, done.shift, 'change'),
-      false,
-    );
-  }
+  const done = outcome.kind === 'write' && firstSettled(ctx, plannedDiff(outcome.edit));
+  if (done) return reply(settledLine(done), false);
   return outcome;
 }

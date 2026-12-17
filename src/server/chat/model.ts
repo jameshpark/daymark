@@ -20,6 +20,8 @@ import {
   SHIFTS,
   SKILL_LABEL,
   SKILLS,
+  pastDay,
+  settled,
   type World,
 } from '../../domain/model';
 import { describePost } from '../../domain/text';
@@ -108,11 +110,11 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
   const posted = days.map((date) => {
     const cells = coverageOn(world, date).map((c) => {
       const who = c.assigned.map((a) => names.get(a.staffId) ?? a.staffId);
-      const open = date < ctx.today ? 0 : c.openSkilled + c.openGeneral;
+      const open = settled(ctx, date, c.shift) ? 0 : c.openSkilled + c.openGeneral;
       const rule = `${c.rule.total}${c.rule.skill ? ` (${c.rule.skilled} ${SKILL_LABEL[c.rule.skill]})` : ''}`;
       return `${c.shift} ${ROLE_LABEL[c.role]} needs ${rule}: ${who.join(', ') || 'nobody'}${open ? `; ${open} open` : ''}`;
     });
-    return `${formatDay(date)} (${date})${date < ctx.today ? ', past' : ''}: ${cells.join(' | ')}`;
+    return `${formatDay(date)} (${date})${pastDay(ctx, date) ? ', past' : ''}: ${cells.join(' | ')}`;
   });
   // Who is out and when, never why: the kind of leave stays on this side.
   const away = world.absences

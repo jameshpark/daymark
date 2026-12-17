@@ -14,7 +14,7 @@ import { noDirectCover, waysToClose, whoCanTake } from '../scheduler/cover';
 import { coverageOn, removedOn, type Coverage } from '../scheduler/coverage';
 import { describeCandidate } from '../scheduler/rank';
 import type { Store } from './db';
-import { earliestDate } from './diff';
+import { firstSettled } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
 
@@ -40,8 +40,8 @@ export function scheduleView(
   const days = weekDates(week);
   const closed = week < from;
   const target = undoTarget(store);
-  // An edit that reached a day now past can't be undone; undo refuses it too.
-  const undo = target && (earliestDate(target.diff) ?? today) >= today ? target : null;
+  // An edit that reached a shift now ended can't be undone; undo refuses it too.
+  const undo = target && !firstSettled({ today, hour }, target.diff) ? target : null;
 
   const cells: CellView[] = days.flatMap((date) => {
     return coverageOn(world, date).map((c) => {

@@ -1,7 +1,7 @@
 import { diffSchema, type Diff } from '../domain/api';
 import { daysFrom } from '../domain/dates';
-import type { Edit, IsoDate, RuleChange } from '../domain/model';
-import { withRule } from '../scheduler/coverage';
+import { pastDay, settled, type Edit, type IsoDate, type RuleChange, type Shift } from '../domain/model';
+import { firstOn, withRule } from '../scheduler/coverage';
 import type { Store } from './db';
 import * as repo from './repo';
 
@@ -60,18 +60,29 @@ export function invertDiff(diff: Diff): Diff {
 }
 
 /**
- * The earliest day a diff changes. Leave counts by the days it actually adds or
- * takes away: splitting a stretch rewrites its row, but the days kept are unchanged.
+ * The first shift a diff books, frees, asks about or changes the need for that
+ * has already ended, or the first day of leave it changes whose shifts have all
+ * ended (no shift). Nothing writes to the record of what was worked: every
+ * change is checked with this before it's made, and Undo before it reverses one.
  */
-export function earliestDate(diff: Diff): IsoDate | null {
-  const dates = [
-    ...[...diff.added, ...diff.removed].map((a) => a.date),
-    ...changedLeave(diff),
-    ...diff.rules.map((r) => r.from),
-    ...diff.overrides.map((o) => o.date),
-    ...diff.offers.map((o) => o.post.date),
+export function firstSettled(
+  now: { today: IsoDate; hour: number },
+  diff: Diff,
+): { date: IsoDate; shift: Shift | null } | null {
+  const shifts = [
+    ...[...diff.added, ...diff.removed, ...diff.offers.map((o) => o.post), ...diff.overrides],
+    ...diff.rules.map((r) => ({ date: firstOn(r.from, r.weekday), shift: r.shift })),
   ];
-  return dates.sort()[0] ?? null;
+  const touched = [
+    // A day that's past is said as the day, whichever of its shifts was touched.
+    ...shifts
+      .filter((p) => settled(now, p.date, p.shift))
+      .map((p) => ({ date: p.date, shift: pastDay(now, p.date) ? null : p.shift })),
+    ...changedLeave(diff)
+      .filter((d) => pastDay(now, d))
+      .map((date) => ({ date, shift: null })),
+  ];
+  return touched.sort((a, b) => a.date.localeCompare(b.date))[0] ?? null;
 }
 
 /** Days someone is away on one side of the diff and not the other. */

@@ -81,7 +81,7 @@ test('once a day is past, chat reads match the grid and undo leaves its edits al
     /^Sat Dec 19 is past, so nothing on it is open/,
   );
 
-  assert.equal(scheduleView(store, null, '2026-12-21').undo, null);
+  assert.equal(scheduleView(store, null, '2026-12-21', 9).undo, null);
   const world = loadWorld(store);
   assert.equal(
     await send('undo', '2026-12-21', nextMonday),
