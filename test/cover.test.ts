@@ -9,6 +9,7 @@ import { seed } from '../src/server/seed';
 import { inspectView, scheduleView } from '../src/server/views';
 import { applyEdit } from '../src/server/diff';
 import { planCallout } from '../src/scheduler/plans';
+import { conversation } from './conversation';
 import { MON } from './fixtures';
 
 // One question, "who could take this post", answered four ways that have to agree: the
@@ -113,4 +114,39 @@ test('a cover question keeps its role, and an empty answer shows the same ways t
   const inspect = inspectView(world, { date: '2026-12-20', shift: 'day', role: 'RN', skill: null });
   assert.deepEqual(sunday.details?.fixes, inspect.fixes);
   assert.ok(inspect.fixes.some((f) => f.text.startsWith('Ask Nina')));
+});
+
+test('someone still to answer an ask is never picked on their own, and a cover answer names them apart', async () => {
+  const c = await conversation();
+  for (const m of [
+    'This Friday night shift needs 2 CNAs',
+    'This Friday day shift needs 3 CNAs',
+    'I asked Rose about Friday day',
+  ]) {
+    await c.say(m);
+    c.apply();
+  }
+  const move = await c.say('Move Ava to Friday night');
+  const added = move.details.proposal?.diff.added.map((a) => `${a.staffId} ${a.date} ${a.shift}`) ?? [];
+  assert.equal(added[0], 'ava-wilson 2026-12-18 night');
+  assert.ok(added.length === 2 && !added.includes('rose-baker 2026-12-18 day'), added.join(', '));
+  c.cancel();
+
+  const d = await conversation();
+  await d.say('I asked Anika about Friday evening');
+  d.apply();
+  assert.equal(
+    (await d.say('Who can cover Friday evening?')).text,
+    'For Fri Dec 18 evening LPN · med pass: nobody else free. Waiting on an answer: Anika Patel (asked about Fri Dec 18 evening LPN · med pass).',
+  );
+  // Named, she's still booked, with the warning.
+  const named = await d.say('Put Anika on Friday evening');
+  assert.deepEqual(
+    named.details.proposal?.diff.added.map((a) => a.staffId),
+    ['anika-patel'],
+  );
+  assert.match(
+    named.details.notes?.join(' ') ?? '',
+    /Anika Patel was asked about Fri Dec 18 evening LPN · med pass and hasn't answered/,
+  );
 });

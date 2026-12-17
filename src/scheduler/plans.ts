@@ -62,7 +62,7 @@ import {
   type Coverage,
 } from './coverage';
 import { describeShortage, shortages } from './capacity';
-import { awaiting, fill, type Gap } from './fill';
+import { fill, pickable, type Gap } from './fill';
 import { describeStretch, pickReason, rank } from './rank';
 
 /**
@@ -437,8 +437,8 @@ export function planReplace(
   }
   const post = freed ?? spare(current);
   const bookings = new Bookings(without(world, [current]));
-  const eligible = rank(bookings, world.staff, post).eligible.filter(
-    (c) => c.staff.id !== staff.id && !awaiting(world, c.staff.id, post.date),
+  const eligible = pickable(world, rank(bookings, world.staff, post).eligible, post.date).filter(
+    (c) => c.staff.id !== staff.id,
   );
   const taker = eligible[0]?.staff;
   if (!taker)
@@ -549,7 +549,7 @@ export function planAssign(
   const bookings = new Bookings(without(world, [current]));
   bookings.book(placed);
   const freed = opening ?? spare(current);
-  const eligible = rank(bookings, world.staff, freed).eligible;
+  const eligible = pickable(world, rank(bookings, world.staff, freed).eligible, freed.date);
   if (backfill) {
     const blocker = findBlocker(bookings, backfill, freed);
     if (blocker)

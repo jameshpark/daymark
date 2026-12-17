@@ -13,7 +13,7 @@ import { formatDay } from '../domain/dates';
 import { describePost } from '../domain/text';
 import { Bookings, summarizeBlockers } from './constraints';
 import { comparePosts } from './coverage';
-import { pickReason, rank, type Ranking } from './rank';
+import { pickReason, rank, type Candidate, type Ranking } from './rank';
 
 export interface Gap {
   post: Post;
@@ -49,7 +49,6 @@ export function fill(world: World, posts: readonly Post[]): FillResult {
   const remaining = [...posts].sort(comparePosts);
   const added: AssignmentDraft[] = [];
   const unfilled: Post[] = [];
-  const waiting = (staffId: string, post: Post) => awaiting(world, staffId, post.date);
   const leftOff = new Set<Offer>();
   const ranked = (post: Post): Ranking => {
     const ranking = rank(bookings, world.staff, post);
@@ -57,7 +56,7 @@ export function fill(world: World, posts: readonly Post[]): FillResult {
       const offer = awaiting(world, e.staff.id, post.date);
       if (offer) leftOff.add(offer);
     }
-    return { ...ranking, eligible: ranking.eligible.filter((e) => !waiting(e.staff.id, post)) };
+    return { ...ranking, eligible: pickable(world, ranking.eligible, post.date) };
   };
 
   while (remaining.length > 0) {
@@ -88,8 +87,8 @@ export function fill(world: World, posts: readonly Post[]): FillResult {
       continue;
     }
     const ranking = rank(bookings, world.staff, post);
-    const held = ranking.eligible.filter((e) => waiting(e.staff.id, post)).length;
-    const rest = { ...ranking, eligible: ranking.eligible.filter((e) => !waiting(e.staff.id, post)) };
+    const rest = { ...ranking, eligible: pickable(world, ranking.eligible, post.date) };
+    const held = ranking.eligible.length - rest.eligible.length;
     const reason = held
       ? [
           `${held} asked and not answered yet`,
@@ -99,6 +98,15 @@ export function fill(world: World, posts: readonly Post[]): FillResult {
     gaps.push({ post, count: 1, reason });
   }
   return { added, gaps, notes: askNotes(world, added, leftOff) };
+}
+
+/**
+ * Who a pick the app makes on its own may book for a post on `date`: everyone
+ * eligible but those still to answer an ask that day, who are left for their
+ * answer. A fill, a backfill, a replacement and a suggested move all pick through this.
+ */
+export function pickable(world: World, eligible: readonly Candidate[], date: IsoDate): Candidate[] {
+  return eligible.filter((e) => !awaiting(world, e.staff.id, date));
 }
 
 /** The ask to `staffId` for a post on `date` that's still waiting on their answer. */

@@ -37,6 +37,22 @@ test('a gap nobody can take directly closes with one same-day move and the best-
   assert.equal(repairCommand(repair), 'Move Ana Test to Tue Dec 15 day and have Cy Test cover the evening');
 });
 
+test('a backfill is never someone still to answer an ask that day', () => {
+  const w = world({
+    staff: [
+      rn('ana'),
+      rn('bo', { availability: evenings }),
+      rn('cy', { availability: evenings, maxHours: 24 }),
+    ],
+    rules: [rule('day', 1), rule('evening', 1)],
+    assignments: [booking('ana', TUE, 'evening', 'RN'), booking('bo', MON, 'evening', 'RN')],
+    offers: [{ id: 1, staffId: 'cy', post: { ...gap, shift: 'evening' }, status: 'asked' }],
+  });
+  const repair = findRepair(w, gap);
+  assert.ok(repair);
+  assert.notEqual(repair.backfill?.staff.id, 'cy');
+});
+
 test('a move off a shift that is over its rule needs no backfill, and the command says so', () => {
   const w = world({
     staff: [rn('ana'), rn('bo', { availability: evenings })],

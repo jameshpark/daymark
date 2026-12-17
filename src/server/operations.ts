@@ -50,7 +50,7 @@ import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, isAskable, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, firstOn, openPosts } from '../scheduler/coverage';
-import { explainGap } from '../scheduler/fill';
+import { awaiting, explainGap, pickable } from '../scheduler/fill';
 import {
   afterEdit,
   edit,
@@ -338,8 +338,16 @@ function whoCould(t: Takeover, lead?: string, skill: Skill | null = null): Reply
       `${firstName(t.left)} is over the rule on ${formatShift(t.post.date, t.post.shift)}, so nobody needs to cover if they can't make it.`,
     );
   }
-  const top = named(t.ranking.eligible);
-  if (top.length) return reply(`${lead} ${listOf(top)} could.`);
+  // Anyone still to answer an ask that day is named apart: the app never picks them on its own.
+  const free = pickable(t.world, t.ranking.eligible, t.post.date);
+  const asked = t.ranking.eligible.flatMap((c) => {
+    const ask = free.includes(c) ? undefined : awaiting(t.world, c.staff.id, t.post.date);
+    return ask ? [`${c.staff.name} (asked about ${describePost(ask.post)})`] : [];
+  });
+  const waiting = asked.length ? ` Waiting on an answer: ${listOf(asked)}.` : '';
+  const top = named(free);
+  if (top.length) return reply(`${lead} ${listOf(top)} could.${waiting}`);
+  if (waiting) return reply(`${lead} nobody else free.${waiting}`);
   const { fixes, noFix } = waysToClose(t);
   const why = explainGap(t.world.staff, t.post, t.ranking);
   const text = `${lead} no direct cover (${why}).`;

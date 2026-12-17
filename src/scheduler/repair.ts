@@ -11,6 +11,7 @@ import {
 } from '../domain/model';
 import { plural } from '../domain/text';
 import { Bookings } from './constraints';
+import { awaiting, pickable } from './fill';
 import { askCommand, opened, placement } from './plans';
 import { compareCandidates, describeAsk, describeCandidate, rank, whoToAsk, type Candidate } from './rank';
 
@@ -37,7 +38,7 @@ export function findRepair(world: World, gap: Post): Repair | null {
   for (const move of world.assignments) {
     if (move.date !== gap.date || move.shift === gap.shift) continue;
     const mover = world.staff.find((s) => s.id === move.staffId);
-    if (!mover) continue;
+    if (!mover || awaiting(world, mover.id, gap.date)) continue;
     const place = placement(world, mover, { date: gap.date, shift: gap.shift, role: gap.role });
     if ('reason' in place || !samePost(place.post, gap)) continue;
     const [freed] = opened(world, [move]);
@@ -47,7 +48,7 @@ export function findRepair(world: World, gap: Post): Repair | null {
     }
     const bookings = new Bookings({ ...world, assignments: world.assignments.filter((a) => a !== move) });
     bookings.book({ ...gap, staffId: mover.id, reason: '' });
-    const [backfill] = rank(bookings, world.staff, freed).eligible;
+    const [backfill] = pickable(world, rank(bookings, world.staff, freed).eligible, freed.date);
     if (backfill) options.push({ gap, move, mover, backfill });
   }
   const order = (r: Repair) => (r.backfill ? 1 : 0);
