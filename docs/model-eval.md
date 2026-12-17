@@ -35,7 +35,7 @@ Earlier, one 13-message conversation was sent to five models, three runs each, c
 | gpt-6.3-astra     | 13, 13, 13           | 1.8 s          |
 | gpt-5.4-mini      | 11, 10, 11           | 0.6 s          |
 
-Each provider defaults to the fastest model that got every turn right in every run: **claude-opus-5-5** and **gpt-6.3-astra**. Haiku lists at $0.10 and $0.50 per million input and output tokens against Opus's $4 and $20, but it was slower here and split a question into two tool calls, and only reworded messages reach a model at all. Sonnet twice answered "one more CNA" with a schedule lookup instead of asking. gpt-5.4-mini applied "one more CNA" as an increment and guessed which Saturday was meant.
+Each provider defaults to the fastest model that got every turn right in every run: **claude-opus-5-5** and **gpt-6.3-astra**. Haiku costs far less per token than Opus, but it was slower here and split a question into two tool calls, and only reworded messages reach a model at all. Sonnet twice answered "one more CNA" with a schedule lookup instead of asking. gpt-5.4-mini applied "one more CNA" as an increment and guessed which Saturday was meant.
 
 That run found two bugs, both fixed:
 
