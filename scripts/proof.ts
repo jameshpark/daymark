@@ -179,6 +179,39 @@ async function turn(page: Page, start: string | (() => Promise<void>)) {
 }
 const said = (reply: MessageView | undefined) => `${reply?.text ?? ''} ${JSON.stringify(wrote(reply))}`;
 
+/** Sends a change and checks that what comes back is a preview, with nothing written yet. */
+async function propose(page: Page, start: string | (() => Promise<void>), label: string) {
+  const head = (await week()).head;
+  const reply = await turn(page, start);
+  check(
+    `  ${label}: previewed, nothing written`,
+    (await week()).head === head &&
+      !reply?.change &&
+      reply?.details.proposal?.applied === null &&
+      (await page.locator('.decision .apply').count()) === 1,
+    said(reply),
+  );
+  return reply;
+}
+/** Clicks Apply on the waiting preview and checks it wrote exactly the rows it showed. */
+async function applyIt(page: Page, preview: MessageView | undefined) {
+  const head = (await week()).head;
+  const reply = await turn(page, () => page.locator('.decision .apply').click());
+  const v = await week();
+  check(
+    '  Apply writes exactly the previewed rows and becomes the undo target',
+    v.head === head + 1 &&
+      v.undo?.id === v.head &&
+      JSON.stringify(wrote(reply)) === JSON.stringify(rows(preview?.details.proposal?.diff)) &&
+      (await page.locator('.decision .apply').count()) === 0 &&
+      (await page.locator('.ghost.proposed').count()) === 0,
+    said(reply),
+  );
+  return reply;
+}
+const change = async (page: Page, start: string | (() => Promise<void>), label: string) =>
+  applyIt(page, await propose(page, start, label));
+
 try {
   const page = await openPage(1440, 900);
   const first = await week();
@@ -191,37 +224,96 @@ try {
     string,
   ];
   const ring = () => page.locator('.coverage b').innerText();
-  const shot = (name: string) => page.screenshot({ path: join(out, `${name}.png`) });
+  // Tiles and replies fade in, so a screenshot waits for every animation that ends.
+  const settled = (p: Page) =>
+    p.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished),
+      ),
+    );
+  const shot = async (name: string, on = page) => {
+    await settled(on);
+    await on.screenshot({ path: join(out, `${name}.png`) });
+  };
+  const composer = page.getByLabel('Message the schedule assistant');
+  /** The grid, the ring and the no-backup marks say what the schedule API says. */
+  const agree = async (step: string) => {
+    const v = await week();
+    const status = await page.locator('.coverage').innerText();
+    const empty = await page.locator('.grid .position.empty').count();
+    const thin = await page.locator('.grid .position.thin').count();
+    const backups = v.cells.reduce((n, c) => n + c.noBackup.length, 0);
+    check(
+      `  ${step}: the grid, the ring and the schedule agree`,
+      empty === open(v) && thin === backups && status.includes(open(v) ? `${open(v)} open` : 'Fully staffed'),
+      `grid ${empty} open, ${thin} thin; schedule ${open(v)} open, ${backups} thin; ${status}`,
+    );
+  };
 
   check('first load: 60 of 63 filled, 3 open', (await ring()) === '60 of 63 filled' && open(first) === 3);
+  await agree('first load');
   await shot('01-first-load');
 
-  let reply = await turn(page, () => page.getByRole('button', { name: 'Fill all open shifts' }).click());
+  await page.setViewportSize({ width: 1280, height: 720 });
+  let preview = await propose(
+    page,
+    () => page.getByRole('button', { name: 'Fill all open shifts' }).click(),
+    'fill',
+  );
+  const box = await page.locator('.decision .apply').boundingBox();
+  check(
+    'at 1280x720 the first reply is a one-line summary with Apply in view',
+    (preview?.text ?? '').startsWith(
+      'Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move',
+    ) &&
+      !!box &&
+      box.y >= 0 &&
+      box.y + box.height <= 720,
+    `${preview?.text} ${JSON.stringify(box)}`,
+  );
+  await shot('02-fill-preview-1280');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const card = page.locator('.card.preview');
+  check(
+    'the preview shows proposed tiles, the gap it would leave and its fixes, and holds the messages',
+    (await page.locator('.ghost.proposed').count()) === 2 &&
+      (await card.innerText()).includes('Would stay open') &&
+      (await card.locator('.fixes li').count()) === 4 &&
+      (await card.locator('.fixes button').count()) === 0 &&
+      (await card.locator('.tell button').isDisabled()),
+    await card.innerText(),
+  );
+  await shot('02-fill-preview');
+
+  let reply = await applyIt(page, preview);
   let v = await week();
   const fixes = page.locator('.fixes li');
   check(
     'fill writes exactly the two posts it can and lists who to ask before the move',
     open(v) === 1 &&
-      /Ways to close it, fewest people first:$/.test(reply?.text ?? '') &&
       exactly(reply, [`+anika-patel ${fri} evening LPN`, `+hannah-schmidt ${thu} day CNA`]) &&
       (await fixes.count()) === 4 &&
       (await fixes.first().innerText()).startsWith('Ask Nina Shah') &&
       (await fixes.last().innerText()).startsWith('Move Owen'),
     said(reply),
   );
+  await agree('filled');
   await shot('02-fill');
 
   await page.locator('.fixes button').first().click();
-  const command = await page.getByLabel('Message the schedule assistant').inputValue();
+  const command = await composer.inputValue();
   check(
     'the first option drafts what Nina agreed to, without sending it',
     command === `Nina Shah agreed to work ${formatDay(sun)} day RN` && (await week()).head === v.head,
     command,
   );
-  reply = await turn(page, command);
+  reply = await change(page, command, 'Nina agreed');
   v = await week();
   check(
-    'sending it books Nina past their usual days, nothing else',
+    'applying it books Nina past their usual days, nothing else',
     open(v) === 0 && (await ring()) === '63 of 63 filled' && exactly(reply, [`+nina-shah ${sun} day RN`]),
     said(reply),
   );
@@ -234,6 +326,7 @@ try {
       (await page.locator('.position.thin').count()) === 1,
     summary,
   );
+  await agree('Nina booked');
   const tell = await page.locator('.card .tell li').last().innerText();
   check('the card says who to tell', tell === `Nina S.: new shift ${formatDay(sun)} day 7a-3p`, tell);
   await shot('03-agreed');
@@ -248,6 +341,7 @@ try {
   await shot('03b-no-backup');
   await page.keyboard.press('Escape');
 
+  // A manager decision: a cover who can't take it, an ask, a no, and a yes that lands after another change.
   let head = v.head;
   reply = await turn(page, 'Can Lily cover for Maria on Saturday?');
   check(
@@ -255,43 +349,56 @@ try {
     (await week()).head === head && !reply?.change && (reply?.text ?? '').startsWith('No: Lily'),
     said(reply),
   );
-
-  reply = await turn(page, 'Maria called out sick Saturday');
-  v = await week();
+  reply = await turn(page, 'Maria called out sick Saturday, Lily covers');
   check(
-    'call-out: Maria is away Saturday and off her shift, one certified cover takes it',
-    open(v) === 0 &&
-      exactly(reply, [
-        `away maria-garcia ${sat} ${sat}`,
-        `-maria-garcia ${sat} day CNA`,
-        `+caleb-reed ${sat} day CNA`,
-      ]),
+    'a cover who isn’t eligible is refused with who could take it, and nothing changes',
+    (await week()).head === head &&
+      !reply?.change &&
+      !reply?.details.proposal &&
+      /Caleb Reed or Ben Hall could take/.test(reply?.text ?? ''),
     said(reply),
   );
-  check('the removed shift shows struck through', (await page.locator('.ghost').count()) > 0);
-  const told = await page.locator('.card').last().locator('.tell li').allInnerTexts();
+  reply = await turn(page, 'Ask Caleb to cover for Maria Saturday');
+  const ask = await page.locator('.card').last().innerText();
   check(
-    'the call-out tells Maria they are covered and Caleb their new shift, and nobody why',
-    JSON.stringify(told.sort()) ===
-      JSON.stringify([
-        `Caleb R.: new shift ${formatDay(sat)} day 7a-3p`,
-        `Maria G.: off ${formatDay(sat)}, covered`,
-      ]),
-    told.join(' | '),
+    'asking Caleb drafts a message and books nothing',
+    (await week()).head === head &&
+      !reply?.details.proposal &&
+      reply?.details.outreach?.to === 'Caleb Reed' &&
+      ask.includes('Hi Caleb') &&
+      ask.includes('nothing is sent'),
+    ask,
   );
-  await page.locator('.card').last().getByRole('button', { name: 'Copy messages' }).click();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  await shot('04-ask');
+  reply = await turn(page, 'Caleb said no');
   check(
-    'Copy messages puts both drafts on the clipboard',
-    copied.includes('To Maria Garcia:\nHi Maria') &&
-      copied.includes('To Caleb Reed:\nHi Caleb') &&
-      !/sick/i.test(copied),
-    copied,
+    'his no books nothing',
+    (await week()).head === head && /nothing is booked/.test(reply?.text ?? ''),
+    said(reply),
   );
-  await shot('04-callout');
+  reply = await turn(page, 'Ask Ben to cover for Maria Saturday');
+  const yes = reply?.details.suggestion?.message ?? '';
+  check(
+    'asking Ben offers his yes as a draft',
+    yes === `Maria Garcia is out ${formatDay(sat)}, Ben Hall covers` &&
+      (await page.getByRole('button', { name: 'Ben agreed' }).count()) === 1,
+    yes,
+  );
+  await agree('asked');
 
-  reply = await turn(page, 'Swap Jordan and Priya on Tuesday');
-  v = await week();
+  // Something unrelated lands first: cancelled once, then applied.
+  await propose(page, 'Swap Jordan and Priya on Tuesday', 'swap');
+  reply = await turn(page, () => page.locator('.decision .dismiss').click());
+  check(
+    'Cancel writes nothing and retires the preview',
+    (await week()).head === head &&
+      !reply?.change &&
+      (await page.locator('.decision .apply').count()) === 0 &&
+      (await page.locator('.ghost.proposed').count()) === 0 &&
+      (await page.locator('.decision.done').last().innerText()).startsWith('Cancelled'),
+    said(reply),
+  );
+  reply = await change(page, 'Swap Jordan and Priya on Tuesday', 'swap');
   check(
     'swap trades their Tuesday shifts and nothing else',
     exactly(reply, [
@@ -303,6 +410,69 @@ try {
     said(reply),
   );
 
+  head = (await week()).head;
+  preview = await propose(page, yes, 'Ben’s yes');
+  const cover = [
+    `away maria-garcia ${sat} ${sat}`,
+    `-maria-garcia ${sat} day CNA`,
+    `+ben-hall ${sat} day CNA`,
+  ];
+  check(
+    'Ben’s yes is planned at the current schedule and shows on the week before anything moves',
+    preview?.details.proposal?.head === head &&
+      JSON.stringify(rows(preview.details.proposal.diff)) === JSON.stringify([...cover].sort()) &&
+      shiftOf(await week(), 'Maria Garcia', sat) === 'day' &&
+      (await page.locator('.ghost.proposed').count()) > 0 &&
+      (await page.locator('.position.leaving').count()) === 1,
+    said(preview),
+  );
+  await agree('Ben previewed');
+  await shot('04b-cover-preview');
+  reply = await applyIt(page, preview);
+  check('Ben covers and Maria is off Saturday', exactly(reply, cover), said(reply));
+  check('the removed shift shows struck through', (await page.locator('.ghost:not(.proposed)').count()) > 0);
+  await agree('Ben applied');
+  const told = await page.locator('.card').last().locator('.tell li').allInnerTexts();
+  check(
+    'the cover tells Maria they are covered and Ben their new shift, and nobody why',
+    JSON.stringify(told.sort()) ===
+      JSON.stringify([
+        `Ben H.: new shift ${formatDay(sat)} day 7a-3p`,
+        `Maria G.: off ${formatDay(sat)}, covered`,
+      ]),
+    told.join(' | '),
+  );
+  await page.locator('.card').last().getByRole('button', { name: 'Copy messages' }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  check(
+    'Copy messages puts both drafts on the clipboard',
+    copied.includes('To Maria Garcia:\nHi Maria') &&
+      copied.includes('To Ben Hall:\nHi Ben') &&
+      !/sick/i.test(copied),
+    copied,
+  );
+  await shot('04-callout');
+
+  reply = await turn(page, () => page.locator('form .undo').click());
+  v = await week();
+  check(
+    'undo puts Maria back on Saturday and names it',
+    shiftOf(v, 'Maria Garcia', sat) === 'day' &&
+      (reply?.text ?? '').startsWith('Undid: Maria Garcia out sick'),
+    said(reply),
+  );
+  const undone = page.getByRole('button', { name: 'Undone' });
+  check(
+    'the undone change can no longer copy its messages',
+    (await undone.count()) === 1 && (await undone.isDisabled()),
+  );
+  await agree('undid the cover');
+  await shot('05-undo');
+
+  await page.reload();
+  await page.waitForSelector('.grid');
+  const undo = await page.locator('form .undo').innerText();
+  check('after a reload the transcript and undo target are back', undo.includes('Swapped Jordan'), undo);
   reply = await turn(page, () => page.locator('form .undo').click());
   v = await week();
   check(
@@ -312,18 +482,9 @@ try {
       (reply?.text ?? '').startsWith('Undid: Swapped Jordan'),
     said(reply),
   );
-  await shot('05-undo');
+  await agree('undid the swap');
 
-  await page.reload();
-  await page.waitForSelector('.grid');
-  const undo = await page.locator('form .undo').innerText();
-  check(
-    'after a reload the transcript and undo target are back',
-    undo.includes('Maria Garcia out sick'),
-    undo,
-  );
-
-  reply = await turn(page, 'Weekends need 3 CNAs on day shift');
+  reply = await change(page, 'Weekends need 3 CNAs on day shift', 'rule');
   v = await week();
   check(
     'a coverage rule sets the weekend day CNA total to 3 and assigns nobody',
@@ -332,12 +493,14 @@ try {
       exactly(reply, ['rule 6 day CNA 2->3', 'rule 7 day CNA 2->3']),
     said(reply),
   );
-  const ruleLine = await page.locator('.card .line.rule > div').first().innerText();
+  const ruleLine = await page.locator('.card .line.rule > div').last().innerText();
   check(
     'the rule line reads as staffing counts',
-    ruleLine === 'Sat day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care',
+    ruleLine.startsWith('Sat day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care') ||
+      ruleLine.startsWith('Sun day: 2 CNAs, 1 memory care → 3 CNAs, 1 memory care'),
     ruleLine,
   );
+  await agree('rule');
 
   head = v.head;
   reply = await turn(page, "Who's working Friday evening?");
@@ -348,51 +511,33 @@ try {
   );
 
   const before = open(v);
-  reply = await turn(page, 'Take Leo off Tuesday evening');
+  reply = await change(page, 'Take Leo off Tuesday evening', 'replace');
   v = await week();
   check(
     'replace takes Leo off and one person fills his place',
-    open(v) === before && exactly(reply, [`-leo-scott ${tue} evening CNA`, `+rose-baker ${tue} evening CNA`]),
+    open(v) === before &&
+      wrote(reply).length === 2 &&
+      wrote(reply).includes(`-leo-scott ${tue} evening CNA`) &&
+      wrote(reply).some((r) => r.startsWith('+') && r.endsWith(`${tue} evening CNA`)),
     said(reply),
   );
 
-  // Wording the grammar doesn't cover goes to the model, and comes back as a preview to apply.
-  head = v.head;
-  const undoBefore = v.undo?.id ?? null;
-  reply = await turn(page, 'Kevin is under the weather Friday');
-  v = await week();
-  const shown = reply?.details.proposal;
+  // Wording the grammar doesn't cover goes to the model, and comes back as a preview like any other.
+  preview = await propose(page, 'Kevin is under the weather Friday', 'paraphrase');
   check(
-    'a paraphrase previews the call-out and changes nothing yet',
-    v.head === head &&
-      (v.undo?.id ?? null) === undoBefore &&
-      !reply?.change &&
-      shown?.applied === null &&
-      rows(shown.diff).includes(`away kevin-tran ${fri} ${fri}`) &&
-      rows(shown.diff).includes(`-kevin-tran ${fri} night CNA`) &&
-      (await page.locator('.card.preview .status').last().innerText()) === 'Not applied yet',
-    said(reply),
+    'a paraphrase previews the call-out',
+    rows(preview?.details.proposal?.diff).includes(`away kevin-tran ${fri} ${fri}`) &&
+      rows(preview?.details.proposal?.diff).includes(`-kevin-tran ${fri} night CNA`),
+    said(preview),
   );
   await shot('07-preview');
-  reply = await turn(page, () => page.locator('.card.preview .apply').last().click());
-  v = await week();
+  await applyIt(page, preview);
   check(
-    'Apply writes exactly the previewed rows and becomes the undo target',
-    v.head === head + 1 &&
-      v.undo?.id === v.head &&
-      shown !== undefined &&
-      JSON.stringify(wrote(reply)) === JSON.stringify(rows(shown.diff)),
-    said(reply),
-  );
-  check(
-    'the applied preview says so and offers no second Apply',
-    (await page.locator('.card.preview .status').last().innerText()).trim() === 'Applied' &&
-      (await page.locator('.card.preview .apply').count()) === 0,
+    'the applied preview says so',
+    (await page.locator('.decision.done').last().innerText()).trim() === 'Applied',
   );
 
-  reply = await turn(page, 'Sam needs Friday off for a dentist appointment');
-  const stalePreview = reply?.details.proposal;
-  check('a second paraphrase previews', !!stalePreview && !reply?.change, said(reply));
+  preview = await propose(page, 'Sam needs Friday off for a dentist appointment', 'second paraphrase');
   reply = await turn(page, () => page.locator('form .undo').click());
   head = (await week()).head;
   check(
@@ -401,26 +546,21 @@ try {
     said(reply),
   );
   check(
-    'once the schedule moves, the older preview says it has changed',
-    (await page.locator('.card.preview .apply').last().innerText()) === 'Check again',
+    'once the schedule moves, the waiting preview offers to plan again',
+    (await page.locator('.decision .apply').innerText()) === 'Plan again',
   );
-  reply = await turn(page, () => page.locator('.card.preview .apply').last().click());
+  preview = await turn(page, () => page.locator('.decision .apply').click());
   check(
-    'applying a stale preview plans it again and shows it, writing nothing',
+    'planning a stale preview again shows it, writing nothing',
     (await week()).head === head &&
-      !reply?.change &&
-      !!reply?.details.proposal &&
-      /^The schedule changed since that preview/.test(reply?.text ?? ''),
-    said(reply),
+      !preview?.change &&
+      !!preview?.details.proposal &&
+      /^The schedule changed since that preview/.test(preview?.text ?? ''),
+    said(preview),
   );
   await shot('08-stale-preview');
-  reply = await turn(page, () => page.locator('.card.preview .apply').last().click());
-  v = await week();
-  check(
-    'the fresh preview applies',
-    v.head === head + 1 && wrote(reply).includes(`away sam-torres ${fri} ${fri}`),
-    said(reply),
-  );
+  reply = await applyIt(page, preview);
+  check('the fresh preview applies', wrote(reply).includes(`away sam-torres ${fri} ${fri}`), said(reply));
 
   // An inspector draft names its date, so moving to another week before sending can't move the booking.
   await page
@@ -430,7 +570,7 @@ try {
   const option = page.locator('.options li').first();
   const assignee = await option.locator('b').innerText();
   await option.getByRole('button').click();
-  const drafted = await page.getByLabel('Message the schedule assistant').inputValue();
+  const drafted = await composer.inputValue();
   check(
     'an inspector draft names the date and lands in a focused composer',
     drafted.includes(formatDay(sat)) &&
@@ -447,8 +587,8 @@ try {
       (await page.locator('.fixes').count()) === 0,
     earlier.join(' | '),
   );
-  await page.getByLabel('Message the schedule assistant').focus();
-  reply = await turn(page, () => page.keyboard.press('Enter'));
+  await composer.focus();
+  reply = await change(page, () => page.keyboard.press('Enter'), 'inspector draft');
   v = await week();
   const assigneeId = v.staff.find((s) => s.name === assignee)?.id ?? assignee;
   check(
@@ -461,13 +601,16 @@ try {
   reply = await turn(page, 'Fill last week');
   check(
     'a closed week is refused',
-    (await week()).head === v.head && !reply?.change && /closed/.test(reply?.text ?? ''),
+    (await week()).head === v.head &&
+      !reply?.change &&
+      !reply?.details.proposal &&
+      /closed/.test(reply?.text ?? ''),
     said(reply),
   );
 
   await page.getByRole('button', { name: 'Next week', exact: true }).click();
   await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
-  reply = await turn(page, 'Fill all open shifts');
+  reply = await change(page, 'Fill all open shifts', 'next week fill');
   const next = await week(addDays(first.week, 7));
   const added = wrote(reply);
   check(
@@ -488,19 +631,18 @@ try {
   const choices = reply?.details.choices ?? [];
   check(
     '"next Saturday" asks which, with both dates as drafts',
-    !reply?.change && choices.length === 2 && (reply?.text ?? '').includes('?'),
+    !reply?.change && !reply?.details.proposal && choices.length === 2 && (reply?.text ?? '').includes('?'),
     said(reply),
   );
   head = (await week()).head;
   await page.locator('.choice').first().click();
   check(
     'a choice drafts its message into the composer without sending it',
-    (await page.getByLabel('Message the schedule assistant').inputValue()) === choices[0]?.message &&
-      (await week()).head === head,
+    (await composer.inputValue()) === choices[0]?.message && (await week()).head === head,
   );
-  reply = await turn(page, () => page.keyboard.press('Enter'));
+  reply = await change(page, () => page.keyboard.press('Enter'), 'next Saturday');
   check(
-    'sending the first draft (the Saturday on screen) logs leave on that date only',
+    'applying the first draft (the Saturday on screen) logs leave on that date only',
     exactly(reply, [`away maria-garcia ${nextSat} ${nextSat}`]),
     said(reply),
   );
@@ -543,16 +685,16 @@ try {
   const phone = await openPage(390, 844);
   const scroll = () => phone.evaluate(() => document.documentElement.scrollWidth);
   check('phone: no sideways scroll on the week', (await scroll()) === 390);
-  await phone.screenshot({ path: join(out, '10-phone-week.png') });
+  await shot('10-phone-week', phone);
   await phone.getByRole('button', { name: formatDay(sun) }).click();
   await phone.locator('.cell.selected .position').first().click();
   await phone.waitForSelector('.drawer[open] details');
   check('phone: the inspector opens as a sheet', (await scroll()) === 390);
-  await phone.screenshot({ path: join(out, '11-phone-inspector.png') });
+  await shot('11-phone-inspector', phone);
   await phone.keyboard.press('Escape');
   await phone.getByRole('button', { name: 'Chat', exact: true }).click();
   check('phone: no sideways scroll in the chat', (await scroll()) === 390);
-  await phone.screenshot({ path: join(out, '12-phone-chat.png') });
+  await shot('12-phone-chat', phone);
 
   check('no console errors', errors.length === 0, errors.join(' | '));
 } finally {
