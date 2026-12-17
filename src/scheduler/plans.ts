@@ -249,7 +249,7 @@ export function planCallout(
     const bookings = new Bookings(after);
     const added = [];
     for (const post of posts) {
-      const blocker = findBlocker(bookings, cover, post, true);
+      const blocker = findBlocker(bookings, cover, post);
       if (blocker) {
         const draft = `${staff.name} ${ABSENCE_SENTENCE[kind]} ${when}`;
         // Name who could take it instead, from the same ranking a fill would use.
@@ -352,7 +352,7 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
     [a, toA],
     [b, toB],
   ] as const) {
-    const blocker = findBlocker(bookings, person, post, true);
+    const blocker = findBlocker(bookings, person, post);
     if (blocker) return refuse(`Can't swap: ${describeBlocker(person, post, blocker)}.`);
   }
   return done(
@@ -385,7 +385,7 @@ export function postLeftBy(world: World, held: Assignment): { post: Post; needed
 export function handoff(world: World, from: Assignment, to: Staff): { post: Post; blocker: Blocker | null } {
   const { post } = postLeftBy(world, from);
   if (to.id === from.staffId) return { post, blocker: { kind: 'same_day', shift: from.shift } };
-  return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post, true) };
+  return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post) };
 }
 
 /**
@@ -460,8 +460,7 @@ export function placement(
   world: World,
   staff: Staff,
   target: Target,
-  named = false,
-): { post: Post } | { reason: string } {
+): { post: Post } | { reason: string; post?: Post; blocker?: Blocker } {
   const { date, shift } = target;
   const current = bookingOn(world, staff, date);
   if (current?.shift === shift)
@@ -475,7 +474,7 @@ export function placement(
     const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
     return { reason: `${formatShift(date, shift)} has no open ${what}` };
   }
-  const tried = fits.map((p) => ({ p, blocker: findBlocker(bookings, staff, p, named) }));
+  const tried = fits.map((p) => ({ p, blocker: findBlocker(bookings, staff, p) }));
   const fit = tried.find((t) => !t.blocker);
   if (fit) return { post: fit.p };
   // A certification one post needs says less than what stops them from every post (leave, rest).
@@ -483,7 +482,8 @@ export function placement(
     p: first,
     blocker: tried[0]?.blocker,
   };
-  return { reason: blocker ? describeBlocker(staff, p, blocker) : 'That post is taken' };
+  if (!blocker) return { reason: 'That post is taken' };
+  return { reason: describeBlocker(staff, p, blocker), post: p, blocker };
 }
 
 /**
@@ -499,8 +499,11 @@ export function planAssign(
   backfillShift: Shift | null = null,
 ): Plan {
   const { date, shift } = target;
-  const place = placement(world, staff, target, true);
-  if (!('post' in place)) {
+  const place = placement(world, staff, target);
+  if ('reason' in place) {
+    const { post, blocker } = place;
+    // Theirs to stretch: the manager says whether they've agreed, or asks.
+    if (post && blocker && stretches(new Bookings(world), staff, post)) return askFirst(staff, post, blocker);
     const hint = place.reason.includes('no open') ? ' Raise the total first.' : '';
     return refuse(`${place.reason}.${hint}`);
   }
@@ -519,9 +522,7 @@ export function planAssign(
       return refuse(
         `${firstName(staff)} isn't working ${formatDay(date)}, so nobody needs to cover for them.`,
       );
-    return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`, {
-      notes: saidNo(world, staff, post),
-    });
+    return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
   }
 
   const [opening] = opened(world, [current]);
@@ -537,7 +538,7 @@ export function planAssign(
   const freed = opening ?? spare(current);
   const eligible = rank(bookings, world.staff, freed).eligible;
   if (backfill) {
-    const blocker = findBlocker(bookings, backfill, freed, true);
+    const blocker = findBlocker(bookings, backfill, freed);
     if (blocker)
       return refuse(
         `${describeBlocker(backfill, freed, blocker)}, so ${firstName(staff)} stays on ${current.shift}.`,
@@ -559,14 +560,43 @@ export function planAssign(
   );
 }
 
-/** A no they gave for this exact post, said in the preview that books them anyway because the manager named them. */
-function saidNo(world: World, staff: Staff, post: Post): string[] {
-  return new Bookings(world).declined(staff.id, post)
-    ? [
-        `${firstName(staff)} said no to ${describePost(post)}; booked anyway because you named ${firstName(staff)}.`,
-      ]
-    : [];
+/**
+ * A named person only a yes would put on `post`: a no they gave, their usual
+ * days or their hours. Nothing is booked on the manager's naming alone; they say
+ * whether the person agreed, or ask them.
+ */
+function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
+  const first = firstName(staff);
+  const agreed = {
+    message: `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+    call: { operation: 'agreed', input: { staff: staff.name, ...exactPost(post) } },
+  };
+  if (blocker.kind === 'declined') {
+    return refuse(`No change made. ${first} said no to ${describePost(post)}.`, [
+      { label: `${first} changed their mind, book it`, ...agreed },
+    ]);
+  }
+  return refuse(`No change made. ${describeBlocker(staff, post, blocker)}.`, [
+    {
+      label: `Ask ${first}`,
+      message: askCommand(staff, post),
+      call: { operation: 'ask_staff', input: { staff: staff.name, ...exactPost(post) } },
+    },
+    { label: `${first} already agreed, book it`, ...agreed },
+  ]);
 }
+
+/** "Ask Nina Shah to work Sun Dec 20 day RN": the command that drafts an ask. */
+export function askCommand(staff: Staff, post: Post): string {
+  return `Ask ${staff.name} to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+}
+
+const exactPost = (post: Post) => ({
+  date: post.date,
+  shift: post.shift,
+  role: post.role,
+  skill: post.skill,
+});
 
 /**
  * Books someone the manager says agreed to an open post: with `skill` given,

@@ -121,7 +121,7 @@ test('every answer about cover comes from the inspector’s search', async () =>
   assert.match((await say('Who can cover Sunday day RN?')).text, /no direct cover/);
   assert.match(
     (await say('Can Nina cover Sunday day RN?')).text,
-    /^No: Nina doesn't work Sunday days\. Instead: /,
+    /^Only if Nina agrees: Nina doesn't usually work Sunday days\. Otherwise: /,
   );
   assert.match(
     (await say('Can Lily cover for Maria Saturday as RN?')).text,

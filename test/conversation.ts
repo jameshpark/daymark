@@ -43,8 +43,14 @@ export async function conversation(
       );
       if (!choice?.message) throw new Error(`No "${label}" button`);
       return last(
-        (await respond(store, translator, { message: choice.message, head: headChange(store), week }, now))
-          .messages,
+        (
+          await respond(
+            store,
+            translator,
+            { message: choice.message, head: headChange(store), week, drafted: true },
+            now,
+          )
+        ).messages,
       );
     },
     /** Presses Apply on the waiting preview. */

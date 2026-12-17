@@ -50,8 +50,9 @@ async function demo(translator: Translator) {
   const { store } = await Store.open(null);
   seed(store, MON);
   const last = (response: { messages: { text: string }[] }) => response.messages.at(-1);
-  const send = async (message: string, via: Translator | null = translator) => {
-    const response = await respond(store, via, { message, head: headChange(store), week: MON }, NOW);
+  const send = async (message: string, via: Translator | null = translator, drafted = false) => {
+    const request = { message, head: headChange(store), week: MON, ...(drafted && { drafted }) };
+    const response = await respond(store, via, request, NOW);
     const reply = response.messages.at(-1);
     return { ...response, reply: reply?.text ?? '', last: reply };
   };
@@ -157,10 +158,10 @@ test("a button's own command is read by the grammar, never sent to the model", a
   assert.equal(draft.last?.handledBy, 'model');
   assert.equal(calls.length, 1);
 
-  // "Mark as asked" carries its typed call: sending its draft runs exactly that.
+  // "Mark as asked" carries its typed call: sending its draft unchanged runs exactly that.
   const mark = draft.last?.details.choices?.find((c) => c.call?.operation === 'asked');
   assert.ok(mark);
-  const marked = await send(mark.message);
+  const marked = await send(mark.message, translator, true);
   assert.equal(marked.last?.handledBy, 'local');
   assert.equal(marked.last?.details.proposal?.operation, 'asked');
 

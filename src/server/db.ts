@@ -122,6 +122,8 @@ CREATE TABLE offer (
   skill    TEXT CHECK (skill IN ${among(SKILLS)}),
   status   TEXT NOT NULL CHECK (status IN ${among(OFFER_STATUSES)})
 );
+-- One ask on record per person and exact post: asking or answering again updates it.
+CREATE UNIQUE INDEX offer_post ON offer (staff_id, date, shift, role, IFNULL(skill, ''));
 
 -- The demo's today, written when the demo is seeded, so the story reads the same on any day.
 CREATE TABLE clock (
@@ -131,7 +133,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 7;
+const VERSION = 8;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

@@ -62,6 +62,7 @@ import {
   planReplace,
   planSwap,
   type Plan,
+  askCommand,
 } from '../scheduler/plans';
 import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, OVERTIME_HOURS, rank } from '../scheduler/rank';
@@ -317,18 +318,35 @@ type Wanted = Asked & { skill?: Skill | null };
 /**
  * The open post someone would be asked about: the one booking them would take,
  * certified first, among those only askable rules keep them from. A post that
- * needs a certification they don't hold is never it.
+ * needs a certification they don't hold is never it. With no shift named and
+ * more than one shift they could take, it asks which: an ask is about one post.
  */
-function postToAsk(world: World, staff: Staff, q: Wanted): AssignmentDraft | string {
+function postToAsk(
+  world: World,
+  staff: Staff,
+  q: Wanted,
+  which?: (post: Post) => Choice,
+): AssignmentDraft | Reply | string {
   const shifts = q.shift
     ? [q.shift]
     : SHIFTS.filter((s) => openPosts(world, [q.date]).some((p) => p.shift === s));
   let refused = '';
+  const found: AssignmentDraft[] = [];
   for (const shift of shifts) {
     const plan = planAgreed(world, staff, { date: q.date, shift, role: q.role ?? null, skill: q.skill });
     const booked = plan.ok && plan.edit.add[0];
-    if (booked) return booked;
-    if (!plan.ok) refused ||= plan.reason.replace(/,? so nothing changed\.$/, '.');
+    if (booked) found.push(booked);
+    else if (!plan.ok) refused ||= plan.reason.replace(/,? so nothing changed\.$/, '.');
+  }
+  const [one, ...more] = found;
+  if (one && (!more.length || !which)) return one;
+  if (one && which) {
+    const posts = found.map(postOf);
+    return reply(
+      `No change made. Which shift is it, ${listOf(posts.map(describePost), 'or')}?`,
+      false,
+      choices(posts.map(which)),
+    );
   }
   const when = `${q.shift ? formatShift(q.date, q.shift) : formatDay(q.date)}${q.role ? ` ${ROLE_LABEL[q.role]}` : ''}`;
   return refused || `Nothing is open ${when}.`;
@@ -384,7 +402,12 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
       );
     }
   }
-  const booking = postToAsk(world, candidate, q);
+  const booking = postToAsk(world, candidate, q, (post) => ({
+    label: describePost(post),
+    message: askCommand(candidate, post),
+    call: { operation: 'ask_staff', input: { staff: candidate.name, ...exact(post) } },
+  }));
+  if (typeof booking !== 'string' && 'kind' in booking) return booking;
   if (typeof booking === 'string') {
     const [open] = openPosts(world, [q.date]).filter(
       (p) => (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role),
@@ -408,7 +431,7 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
         to: candidate.name,
         text: `Hi ${first}, could you work ${formatShift(post.date, post.shift)} (${hours}) as ${postLabel(post)}? Let me know either way.`,
       },
-      choices: answers(candidate, post, prior === 'asked'),
+      choices: answers(candidate, post, prior !== undefined),
     },
   );
 }
@@ -428,17 +451,19 @@ function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context, yes:
     world.assignments.some(
       (a) => a.staffId === staff.id && a.date === o.post.date && a.shift === o.post.shift,
     );
-  return world.offers.filter(
-    (o) =>
-      o.staffId === staff.id &&
-      (o.status === 'asked' || (yes && o.status === 'declined')) &&
-      o.post.date >= ctx.today &&
-      !holds(o) &&
-      (!q.date || o.post.date === q.date) &&
-      (!q.shift || o.post.shift === q.shift) &&
-      (!q.role || o.post.role === q.role) &&
-      (q.skill === undefined || o.post.skill === q.skill),
-  );
+  return world.offers
+    .filter(
+      (o) =>
+        o.staffId === staff.id &&
+        (o.status === 'asked' || (yes && o.status === 'declined')) &&
+        o.post.date >= ctx.today &&
+        !holds(o) &&
+        (!q.date || o.post.date === q.date) &&
+        (!q.shift || o.post.shift === q.shift) &&
+        (!q.role || o.post.role === q.role) &&
+        (q.skill === undefined || o.post.skill === q.skill),
+    )
+    .sort((a, b) => comparePosts(a.post, b.post));
 }
 
 function whichAsk(staff: Staff, asks: readonly Offer[], verb: 'agree to' | 'say no to'): Reply {
@@ -503,6 +528,29 @@ function offerChange(
   return { id: prior?.id ?? null, staffId: staff.id, post, before: prior?.status ?? null, after };
 }
 
+/**
+ * An ask or a no recorded again changes nothing: the ask on record stays as it
+ * is. A no stays until they say yes, so asking again never clears it.
+ */
+function onRecord(staff: Staff, offer: Offer): Outcome {
+  const first = firstName(staff);
+  const post = describePost(offer.post);
+  if (offer.status === 'asked')
+    return reply(`Already on record: ${staff.name} was asked about ${post}.`, false);
+  if (offer.status === 'agreed') return reply(`Already on record: ${staff.name} agreed to ${post}.`, false);
+  return reply(
+    `Already on record: ${staff.name} said no to ${post}. That stands until ${first} says yes.`,
+    false,
+    choices([
+      {
+        label: `${first} changed their mind`,
+        message: agreedTo(staff, offer.post),
+        call: { operation: 'agreed', input: { staff: staff.name, offer: offer.id } },
+      },
+    ]),
+  );
+}
+
 const withOffer = (outcome: Write, change: OfferChange): Write => ({
   ...outcome,
   edit: { ...outcome.edit, offers: [change] },
@@ -544,7 +592,9 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
  * books him, and a later yes is taken.
  */
 function decline(world: World, staff: Staff, offer: Offer | null, post: Post): Outcome {
-  const change = offerChange(staff, post, offer, 'declined');
+  const prior = offer ?? askOn(world, staff, post);
+  if (prior?.status === 'declined') return onRecord(staff, prior);
+  const change = offerChange(staff, post, prior, 'declined');
   const after = afterEdit(world, edit({ offers: [change] }));
   const open = openPosts(after, [post.date]).find((p) => samePost(p, post));
   const summary = `${staff.name} said no to ${describePost(post)}`;
@@ -608,9 +658,13 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
     return whoCould(whoCanTake(world, post), undefined, skill);
   }
   let refused: string | null = null;
+  let consent: { reason: string; choices: Choice[] } | null = null;
   for (const shift of SHIFTS.filter((s) => open.some((p) => p.shift === s))) {
     const plan = planAssign(world, candidate, { date: q.date, shift, role: q.role ?? null }, null);
     if (!plan.ok) {
+      // Only their yes stands in the way: that's a maybe, with the same two buttons naming them gives.
+      if (plan.choices?.length)
+        consent ??= { reason: plan.reason.replace(/^No change made\. /, ''), choices: plan.choices };
       refused ??= plan.reason;
       continue;
     }
@@ -630,6 +684,14 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
     });
   }
   const [post] = open;
+  if (post && consent) {
+    const others = whoCould(whoCanTake(world, post), 'Otherwise:');
+    return {
+      ...others,
+      text: `Only if ${firstName(candidate)} agrees: ${consent.reason} ${others.kind === 'reply' ? others.text : ''}`,
+      details: { ...others.details, choices: consent.choices },
+    };
+  }
   if (post) {
     const others = whoCould(whoCanTake(world, post), 'Instead:');
     return { ...others, text: `No: ${refused ?? 'that post is taken.'} ${others.text}` };
@@ -946,14 +1008,17 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       const staff = person(world, input.staff);
-      const booking = postToAsk(world, staff, input);
+      const booking = postToAsk(world, staff, input, (post) => ({
+        label: describePost(post),
+        message: `I asked ${staff.name} about ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+        call: { operation: 'asked', input: { staff: staff.name, ...exact(post) } },
+      }));
       if (typeof booking === 'string') throw new Refusal(booking);
+      if ('kind' in booking) return booking;
       const post = postOf(booking);
-      const waiting = askOn(world, staff, post);
-      if (waiting?.status === 'asked') {
-        throw new Refusal(`${staff.name} is already asked about ${describePost(post)}.`);
-      }
-      const change = offerChange(staff, post, waiting, 'asked');
+      const prior = askOn(world, staff, post);
+      if (prior) return onRecord(staff, prior);
+      const change = offerChange(staff, post, null, 'asked');
       const summary = `Asked ${staff.name} about ${describePost(post)}`;
       return record(summary, { offers: [change] }, [], choices(answers(staff, post, true)));
     },
@@ -1037,8 +1102,9 @@ export const OPERATIONS = {
       // A shift named without its role reads as the post they'd have been asked about, as an ask does.
       if (input.date && input.shift) {
         editable(ctx, [input.date]);
-        const booking = postToAsk(world, staff, { ...input, date: input.date });
-        if (typeof booking !== 'string') return decline(world, staff, null, postOf(booking));
+        const booking = postToAsk(world, staff, { ...input, date: input.date, shift: input.shift });
+        if (typeof booking !== 'string' && !('kind' in booking))
+          return decline(world, staff, null, postOf(booking));
       }
       const when = input.date
         ? ` for ${input.shift ? formatShift(input.date, input.shift) : formatDay(input.date)}`

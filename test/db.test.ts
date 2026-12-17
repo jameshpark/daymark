@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import initSqlJs from 'sql.js';
 import { clockFor } from '../src/server/clock';
 import { Store } from '../src/server/db';
-import { insertAssignment, insertStaff, loadWorld, saveRule } from '../src/server/repo';
+import { insertAssignment, insertStaff, loadWorld, saveOffer, saveRule } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON, person } from './fixtures';
 
@@ -25,6 +25,15 @@ test('the database refuses a second shift for the same person on the same day', 
   const store = await withTeam();
   insertAssignment(store, { ...post, staffId: 'ana' });
   assert.throws(() => insertAssignment(store, { ...post, shift: 'night', staffId: 'ana' }), /UNIQUE/);
+});
+
+test('the database keeps one ask per person and exact post, a post with no certification included', async () => {
+  const store = await withTeam();
+  const ask = { id: null, staffId: 'ana', post: { ...post }, before: null, after: 'asked' as const };
+  saveOffer(store, ask);
+  assert.throws(() => saveOffer(store, { ...ask, after: 'declined' }), /UNIQUE/);
+  saveOffer(store, { ...ask, post: { ...post, skill: 'memory_care' } });
+  saveOffer(store, { ...ask, staffId: 'bo' });
 });
 
 test('the database refuses a role or certification the person does not hold', async () => {

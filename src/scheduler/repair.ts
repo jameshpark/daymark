@@ -1,5 +1,5 @@
 import type { FixView } from '../domain/api';
-import { formatDay, formatShift } from '../domain/dates';
+import { formatDay } from '../domain/dates';
 import {
   ROLE_LABEL,
   firstName,
@@ -11,7 +11,7 @@ import {
 } from '../domain/model';
 import { plural } from '../domain/text';
 import { Bookings } from './constraints';
-import { opened, placement } from './plans';
+import { askCommand, opened, placement } from './plans';
 import { compareCandidates, describeAsk, describeCandidate, rank, whoToAsk, type Candidate } from './rank';
 
 /**
@@ -39,7 +39,7 @@ export function findRepair(world: World, gap: Post): Repair | null {
     const mover = world.staff.find((s) => s.id === move.staffId);
     if (!mover) continue;
     const place = placement(world, mover, { date: gap.date, shift: gap.shift, role: gap.role });
-    if (!('post' in place) || !samePost(place.post, gap)) continue;
+    if ('reason' in place || !samePost(place.post, gap)) continue;
     const [freed] = opened(world, [move]);
     if (!freed) {
       options.push({ gap, move, mover, backfill: null });
@@ -90,11 +90,6 @@ export function noRepair(world: World, gap: Post): string {
 
 /** People listed to ask for one gap. */
 const ASKS = 3;
-
-/** "Ask Nina Shah to work Sun Dec 20 day RN": the command that drafts an ask. */
-export function askCommand(staff: Staff, post: Post): string {
-  return `Ask ${staff.name} to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
-}
 
 /**
  * Every way to close a gap nobody can simply take, fewest people and fewest

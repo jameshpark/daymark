@@ -738,8 +738,10 @@ export async function run(
   for (const message of [...(row.before ?? []), ...(row.meanwhile ? [row.meanwhile] : [])]) {
     await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
   }
-  const send = async (message: string, via: Translator | null) =>
-    (await respond(store, via, { message, head: headChange(store), week }, NOW)).messages.at(-1);
+  const send = async (message: string, via: Translator | null, drafted = false) =>
+    (
+      await respond(store, via, { message, head: headChange(store), week, ...(drafted && { drafted }) }, NOW)
+    ).messages.at(-1);
   const state = () => ({ world: loadWorld(store), head: headChange(store), undo: undoTarget(store)?.id });
   let before = state();
   let untouched = true;
@@ -760,7 +762,7 @@ export async function run(
     expect = row.chosen ?? row.expect;
     const chosen = row.chosen;
     if (chosen) wanted = (shown, r) => 'preview' in chosen && matches(chosen.preview, shown, r);
-    reply = await send(choice.message, translator);
+    reply = await send(choice.message, translator, true);
     check();
   }
   const seen: Seen = {

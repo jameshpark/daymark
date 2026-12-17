@@ -347,12 +347,13 @@ command(
 );
 
 /**
- * "Ben agreed" books what Ben was asked about, exactly as asked. "Nina agreed to
+ * "Ben agreed" books what Ben was asked about, exactly as asked, and "Lily changed
+ * her mind" takes back a no the same way. "Nina agreed to
  * work Sunday day as RN" names the post: the one she was asked about, or an open
  * one she said yes to.
  */
 command(
-  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes)(?: to (?:it|that|do it|cover|cover it)|(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?)?$`,
+  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes|says yes|changed (?:his|her|their) mind)(?: to (?:it|that|do it|cover|cover it)|(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?)?(?: after all)?$`,
   (p) => {
     if (!p.matched('when')) return call('agreed', { staff: p.name('who') });
     const [staff, w] = [p.name('who'), when(p, 'when')];

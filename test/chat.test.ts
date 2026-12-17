@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { MessageView } from '../src/domain/api';
 import { test } from 'node:test';
 import { localIsoDate, weekDates, weekStartOf } from '../src/domain/dates';
 import { WEEKDAY_NAMES } from '../src/domain/model';
@@ -28,9 +29,16 @@ async function startedOn(wall: Date) {
 async function demo(now = NOW, opened?: Store) {
   const store = opened ?? (await Store.open(null)).store;
   if (!opened) seed(store, MON);
-  const send = async (message: string, week = MON) => {
-    const response = await sendAndApply(store, null, { message, head: headChange(store), week }, now);
+  const send = async (message: string, week = MON, drafted = false) => {
+    const request = { message, head: headChange(store), week, ...(drafted && { drafted }) };
+    const response = await sendAndApply(store, null, request, now);
     return { ...response, reply: response.messages.at(-1)?.text ?? '' };
+  };
+  /** Presses a button on a reply and sends what it drafts, unchanged. */
+  const click = (sent: { messages: MessageView[] }, label: string) => {
+    const choice = sent.messages.at(-1)?.details.choices?.find((c) => c.label === label);
+    if (!choice) throw new Error(`No "${label}" button`);
+    return send(choice.message, MON, true);
   };
   const world = () => loadWorld(store);
   const holder = (date: string, shift: string, role: string) =>
@@ -38,12 +46,12 @@ async function demo(now = NOW, opened?: Store) {
       .assignments.filter((a) => a.date === date && a.shift === shift && a.role === role)
       .map((a) => a.staffId)
       .sort();
-  return { store, send, world, holder };
+  return { store, send, click, world, holder };
 }
 
 /** The README tour: fill, then the hard Saturday: a dated need, PTO, a no, a yes, a call-out and an undo. */
 async function tour(wall: Date) {
-  const { send, world, holder } = await startedOn(wall);
+  const { send, click, world, holder } = await startedOn(wall);
   const sat = '2026-12-19';
   const satOpen = () => openPosts(world(), [sat]).map((p) => `${p.shift} ${p.role} ${p.skill ?? ''}`.trim());
 
@@ -80,10 +88,8 @@ async function tour(wall: Date) {
   );
   assert.deepEqual(satOpen(), ['day CNA memory_care', 'day CNA memory_care']);
 
-  await send('Ask Caleb Reed to work Sat Dec 19 day CNA');
-  await send('Caleb said no');
-  await send('Ask Ben Hall to work Sat Dec 19 day CNA');
-  const ben = await send('Ben agreed');
+  await click(await send('Ask Caleb Reed to work Sat Dec 19 day CNA'), 'Caleb said no');
+  const ben = await click(await send('Ask Ben Hall to work Sat Dec 19 day CNA'), 'Ben agreed');
   assert.equal(ben.reply, 'Ben agreed to work Sat Dec 19 day CNA · memory care.');
   const caleb = await send('Caleb agreed');
   assert.equal(caleb.reply, 'Caleb agreed to work Sat Dec 19 day CNA · memory care.');

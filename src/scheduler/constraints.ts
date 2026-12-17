@@ -137,12 +137,11 @@ function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Bloc
 
 /**
  * The first rule taking the post would break, or null when the person can simply
- * take it. `named`: the manager picked this person, which overrides a no they gave.
+ * take it. A no they gave counts whoever picks them: only their yes takes it back.
  */
-export function findBlocker(bookings: Bookings, staff: Staff, post: Post, named = false): Blocker | null {
-  for (const blocker of blockers(bookings, staff, post))
-    if (!named || blocker.kind !== 'declined') return blocker;
-  return null;
+export function findBlocker(bookings: Bookings, staff: Staff, post: Post): Blocker | null {
+  const [first] = blockers(bookings, staff, post);
+  return first ?? null;
 }
 
 /** The first rule taking the post would break that no agreement bends. */
@@ -175,7 +174,7 @@ export function describeBlocker(staff: Staff, post: Post, blocker: Blocker): str
     case 'absent':
       return `${name} is ${ABSENCE_PHRASE[blocker.absence]} ${formatDay(post.date)}`;
     case 'unavailable':
-      return `${name} doesn't work ${WEEKDAY_NAMES[weekdayOf(post.date) - 1]} ${post.shift}s`;
+      return `${name} doesn't usually work ${WEEKDAY_NAMES[weekdayOf(post.date) - 1]} ${post.shift}s`;
     case 'same_day':
       return `${name} is already on the ${blocker.shift} shift that day`;
     case 'rest':

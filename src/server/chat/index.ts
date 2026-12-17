@@ -142,15 +142,24 @@ const bare = (text: string) =>
     .replace(/[.!?]+$/, '')
     .trim();
 
-/** "night" right after "Which shift?" is that choice: an answer that is exactly one of the last reply's choices sends it. */
-function chosen(store: Store, message: string): Choice | null {
+/**
+ * The last reply's choice a message is. A button's draft sent unchanged is that
+ * choice, call and all, so it means exactly the post or ask it was made for.
+ * Typed words only stand for a choice when they answer the reply's question
+ * ("night" after "Which shift?"), and then only for its words, which are read
+ * again: what the manager types never carries a button's ask id.
+ */
+function chosen(store: Store, message: string, clicked: boolean): Choice | null {
   const last = listMessages(store).at(-1);
+  if (last?.role !== 'assistant') return null;
+  const all = last.details.choices ?? [];
+  if (clicked) return all.find((c) => bare(c.message) === bare(message)) ?? null;
   // "Nina said no?" asks about the answer a button would record.
-  if (last?.role !== 'assistant' || /\?\s*$/.test(message)) return null;
-  return (
-    last.details.choices?.find((c) => bare(c.label) === bare(message) || bare(c.message) === bare(message)) ??
-    null
-  );
+  if (!last.text.includes('?') || /\?\s*$/.test(message)) return null;
+  const typed = all.find((c) => bare(c.label) === bare(message) || bare(c.message) === bare(message));
+  return typed
+    ? { label: typed.label, message: typed.message, ...(typed.model && { model: typed.model }) }
+    : null;
 }
 
 function nothingToCancel(store: Store): Outcome {
@@ -205,7 +214,7 @@ export async function respond(
   }
   if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', today: ctx.today }));
 
-  const choice = chosen(store, message);
+  const choice = chosen(store, message, !!request.drafted);
   const call = choice?.call;
   if (call && isOperation(call.operation)) {
     const local: Interpretation = { kind: 'call', name: call.operation, input: call.input };
