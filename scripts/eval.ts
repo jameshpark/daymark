@@ -7,8 +7,8 @@ import { judge, roster, ROWS, run, type Verdict } from '../test/table';
  * copy of the demo, applying a preview only when it shows the change the table
  * expects. It reports unsafe writes, missed commands and wrong answers apart,
  * and how many of the rows the grammar leaves to the model came back as a
- * preview to confirm. A
- * reply from the local fallback counts as a provider failure. Needs the key.
+ * preview to confirm. A reply from the local fallback counts as a provider
+ * failure. Needs the key.
  *
  *   npx tsx scripts/eval.ts anthropic:claude-opus-5-5 openai:gpt-6.3-astra
  */
