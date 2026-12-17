@@ -27,7 +27,8 @@ interface Line {
   why?: string;
 }
 
-const COLLAPSED = 8;
+/** Routine picks shown before "Show all". */
+const PICKS_SHOWN = 3;
 
 /** How an ask's state reads on a change card. */
 const ASK_STATE: Record<OfferStatus, string> = { asked: 'asked', agreed: 'said yes', declined: 'said no' };
@@ -50,7 +51,7 @@ interface Props {
   gapState: (gap: Props['gaps'][number]) => GapState;
   /** A change not written yet: its gaps are projected, and its messages can't be copied until Apply. */
   preview?: boolean;
-  /** What else the plan says, after its lines. */
+  /** What else the plan says, after what needs a decision and before the routine picks. */
   notes?: string[];
   /** The ways to close the gap it leaves, right after the note that introduces them. */
   ways?: ReactNode;
@@ -62,8 +63,8 @@ interface Props {
 }
 
 /**
- * What one turn left open, then what it wrote, line by line, or for a preview
- * what it would write. Undo lives under the composer.
+ * What one turn left open and what in it needs a decision, then the routine picks
+ * it wrote, or for a preview would write. Undo lives under the composer.
  */
 export function ChangeCard({
   diff,
@@ -88,7 +89,18 @@ export function ChangeCard({
   const outFor = (a: Assignment) =>
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 
-  const lines: Line[] = [
+  // Whose booked shifts this takes away: a booking for one of them is a move, not a routine pick.
+  const moved = new Set(diff?.removed.map((a) => a.staffId));
+  const added = diff?.added ?? [];
+  const addLine = (a: Assignment): Line => ({
+    key: `+${a.id}`,
+    tone: 'add',
+    text: `${name(a.staffId)} on ${describePost(a)}`,
+    why: a.reason,
+  });
+  // What needs a decision comes first: posts left open, people whose booked shifts or
+  // days change, then rules and asks. Routine picks follow, a few at a time.
+  const attention: Line[] = [
     ...gaps.map((g) => {
       const post = `${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`;
       const key = `o${g.date}${g.shift}${g.role}${g.skill}`;
@@ -103,6 +115,21 @@ export function ChangeCard({
       key: `x${a.id}`,
       tone: 'remove' as const,
       text: away(a),
+    })),
+    ...(diff?.removed ?? []).map((a) => {
+      const out = outFor(a);
+      return {
+        key: `-${a.id}`,
+        tone: 'remove' as const,
+        text: `${name(a.staffId)} off ${describePost(a)}`,
+        why: out && ABSENCE_PHRASE[out.kind],
+      };
+    }),
+    ...added.filter((a) => moved.has(a.staffId)).map(addLine),
+    ...(diff?.availability ?? []).map((a) => ({
+      key: `u${a.staffId}`,
+      tone: 'rule' as const,
+      text: `${name(a.staffId)} usually: ${describeUsual(a.before) || 'no days'} → ${describeUsual(a.after) || 'no days'}`,
     })),
     ...(diff?.rules ?? []).map((r) => ({
       key: `r${r.weekday}${r.shift}${r.role}${r.from}`,
@@ -119,46 +146,24 @@ export function ChangeCard({
       tone: 'rule' as const,
       text: `${name(o.staffId)} ${o.after ? ASK_STATE[o.after] : 'not asked'}: ${describePost(o.post)}`,
     })),
-    ...(diff?.availability ?? []).map((a) => ({
-      key: `u${a.staffId}`,
-      tone: 'rule' as const,
-      text: `${name(a.staffId)} usually: ${describeUsual(a.before) || 'no days'} → ${describeUsual(a.after) || 'no days'}`,
-    })),
-    ...(diff?.removed ?? []).map((a) => {
-      const out = outFor(a);
-      return {
-        key: `-${a.id}`,
-        tone: 'remove' as const,
-        text: `${name(a.staffId)} off ${describePost(a)}`,
-        why: out && ABSENCE_PHRASE[out.kind],
-      };
-    }),
-    ...(diff?.added ?? []).map((a) => ({
-      key: `+${a.id}`,
-      tone: 'add' as const,
-      text: `${name(a.staffId)} on ${describePost(a)}`,
-      why: a.reason,
-    })),
   ];
-  const shown = expanded ? lines : lines.slice(0, COLLAPSED);
+  const picks = added.filter((a) => !moved.has(a.staffId)).map(addLine);
+  const shownPicks = expanded ? picks : picks.slice(0, PICKS_SHOWN);
   const dates = diff && week ? datesLine(diff, week) : null;
+
+  const row = (line: Line) => (
+    <div key={line.key} className={`line ${line.tone}`}>
+      <i>{MARK[line.tone]}</i>
+      <div>
+        {line.text}
+        {line.why && <small>{line.why}</small>}
+      </div>
+    </div>
+  );
 
   return (
     <div className={preview ? 'card preview' : 'card'}>
-      {shown.map((line) => (
-        <div key={line.key} className={`line ${line.tone}`}>
-          <i>{MARK[line.tone]}</i>
-          <div>
-            {line.text}
-            {line.why && <small>{line.why}</small>}
-          </div>
-        </div>
-      ))}
-      {lines.length > COLLAPSED && (
-        <button type="button" className="more" onClick={() => setExpanded(!expanded)}>
-          {expanded ? 'Show less' : `Show all ${lines.length} lines`}
-        </button>
-      )}
+      {attention.map(row)}
       {notes.length > 0 && (
         <ul className="notes">
           {notes.map((n) => (
@@ -167,6 +172,16 @@ export function ChangeCard({
         </ul>
       )}
       {ways}
+      {picks.length > 0 && (
+        <div className={attention.length || notes.length ? 'picks after' : 'picks'}>
+          {shownPicks.map(row)}
+        </div>
+      )}
+      {picks.length > PICKS_SHOWN && (
+        <button type="button" className="more" onClick={() => setExpanded(!expanded)}>
+          {expanded ? 'Show fewer picks' : `Show all ${picks.length} picks`}
+        </button>
+      )}
       {dates && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell

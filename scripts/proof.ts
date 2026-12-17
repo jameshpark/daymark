@@ -256,32 +256,40 @@ try {
     string,
   ];
   const ring = () => page.locator('.coverage b').innerText();
-  // Tiles and replies fade in, so a screenshot waits for every animation that ends.
+  // Tiles and replies fade in, so a screenshot waits until every animation that ends has.
+  // It polls: a transition the page replaces mid-run can leave its promise unsettled.
   const settled = (p: Page) =>
-    p.evaluate(() =>
-      Promise.all(
-        document
-          .getAnimations()
-          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
-          .map((a) => a.finished),
-      ),
+    p.waitForFunction(() =>
+      document
+        .getAnimations()
+        .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
     );
   const shot = async (name: string, on = page) => {
     await settled(on);
     await on.screenshot({ path: join(out, `${name}.png`) });
   };
   const composer = page.getByLabel('Message the schedule assistant');
-  /** The grid, the ring and the no-backup marks say what the schedule API says. */
+  /**
+   * The grid, the ring and the no-backup marks say what the schedule API says. The marks
+   * stay off until the legend's switch turns them on.
+   */
   const agree = async (step: string) => {
     const v = await week();
     const status = await page.locator('.coverage').innerText();
     const empty = await page.locator('.grid .position.empty').count();
-    const thin = await page.locator('.grid .position.thin').count();
+    const marks = () => page.locator('.grid .position.thin').count();
+    const hidden = await marks();
+    const toggle = page.getByRole('button', { name: 'Show posts with no backup' });
+    const thin = (await toggle.count()) ? await toggle.click().then(marks) : 0;
+    if (thin) await toggle.click();
     const backups = v.cells.reduce((n, c) => n + c.noBackup.length, 0);
     check(
       `  ${step}: the grid, the ring and the schedule agree`,
-      empty === open(v) && thin === backups && status.includes(open(v) ? `${open(v)} open` : 'Fully staffed'),
-      `grid ${empty} open, ${thin} thin; schedule ${open(v)} open, ${backups} thin; ${status}`,
+      empty === open(v) &&
+        hidden === 0 &&
+        thin === backups &&
+        status.includes(open(v) ? `${open(v)} open` : 'Fully staffed'),
+      `grid ${empty} open, ${hidden} thin by default, ${thin} when shown; schedule ${open(v)} open, ${backups} thin; ${status}`,
     );
   };
 
@@ -365,6 +373,8 @@ try {
   const tell = await page.locator('.card .tell li').last().innerText();
   check('the card says who to tell', tell === `Nina S.: new shift ${formatDay(sun)} day 7a-3p`, tell);
   await shot('03-agreed');
+  const showBackup = page.getByRole('button', { name: 'Show posts with no backup' });
+  await showBackup.click();
   await page.locator('.position.thin').first().click();
   await page.waitForSelector('.drawer[open] details');
   const note = await page.locator('.drawer .note').first().innerText();
@@ -375,6 +385,7 @@ try {
   );
   await shot('03b-no-backup');
   await page.keyboard.press('Escape');
+  await showBackup.click();
 
   // The hard Saturday: a one-off need, PTO, a no, a yes, a late yes and a call-out.
   reply = await change(page, 'This Saturday day shift needs 3 CNAs, 2 with memory care', 'Saturday need');
@@ -486,7 +497,8 @@ try {
   preview = await propose(page, 'Ben called out sick Saturday', 'Ben out');
   check(
     'Ben’s call-out keeps Maria’s PTO and proves the shortage from the roster',
-    (preview?.text ?? '') === 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open' &&
+    (preview?.text ?? '') ===
+      'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open · needs outside cover' &&
       (preview?.details.notes ?? []).some((n) =>
         n.startsWith(
           'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts.',
@@ -530,7 +542,7 @@ try {
     (await week()).head === head &&
       !reply?.change &&
       (reply?.text ?? '').startsWith(
-        'For Sat Dec 19 day CNA · memory care: no direct cover (8 not certified for memory care, 1 out sick, 1 on PTO, 1 already working that day).',
+        'For Sat Dec 19 day CNA · memory care: no direct cover (5 not certified for memory care, 3 already working that day, 1 out sick, 1 needs rest between shifts, 1 on PTO).',
       ),
     said(reply),
   );

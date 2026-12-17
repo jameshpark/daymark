@@ -60,6 +60,8 @@ interface Props {
 
 export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraft }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
+  // Many posts have no direct backup on a lean roster, so the mark waits until asked for.
+  const [showThin, setShowThin] = useState(false);
   const [picked, setPicked] = useState<{ day: IsoDate; change: number | undefined }>();
   const days = weekDates(schedule.week);
   // Phones show one day. A new change moves the picker to the first day it touched.
@@ -189,7 +191,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                     · {plural(schedule.removed, 'post')} no longer required
                   </em>
                 )}
-                {thin.size > 0 && (
+                {showThin && thin.size > 0 && (
                   <em title="Nobody else could take these without asking">· {thin.size} with no backup</em>
                 )}
               </span>
@@ -207,6 +209,18 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                 {ROLE_LABEL[role]}
               </span>
             ))}
+            {thin.size > 0 && (
+              <button
+                type="button"
+                className="backup"
+                aria-pressed={showThin}
+                title="Mark posts nobody else could take without asking"
+                onClick={() => setShowThin(!showThin)}
+              >
+                <i />
+                Show posts with no backup
+              </button>
+            )}
           </div>
           <select
             aria-label="Filter positions"
@@ -299,7 +313,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                             name={p.holder ? nameOf(p.holder.staffId) : pick ? nameOf(pick.staffId) : null}
                             proposed={!!pick}
                             landing={p.holder ? landing.get(p.holder.id) : undefined}
-                            thin={!!p.holder && thin.has(p.holder.id)}
+                            thin={showThin && !!p.holder && thin.has(p.holder.id)}
                             leaving={!!p.holder && leaving.has(p.holder.id)}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
