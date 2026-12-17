@@ -325,6 +325,17 @@ try {
     await card.innerText(),
   );
   await shot('02-fill-preview');
+  await page.locator('.grid .position.proposed').first().click();
+  await page.waitForSelector('.drawer[open] .reason');
+  const proposal = await page.locator('.drawer[open]').innerText();
+  check(
+    'a proposed tile opens the person proposed and why, not an open position',
+    (await page.locator('#drawer-title').innerText()) === 'Lily Chen' &&
+      proposal.includes('Proposed: not on the schedule until you apply') &&
+      proposal.includes('Why Lily:'),
+    proposal,
+  );
+  await page.keyboard.press('Escape');
 
   let reply = await applyIt(page, preview);
   let v = await week();

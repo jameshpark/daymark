@@ -10,6 +10,8 @@ import { Fixes } from './Fixes';
 export interface Focus {
   post: Post;
   holder: Assignment | null;
+  /** Who the waiting preview would put on this open post, and why. */
+  proposed?: Assignment;
 }
 
 interface Props {
@@ -21,9 +23,10 @@ interface Props {
 }
 
 /** One position: why its holder got it, who else could take it, and what stops everyone else in the role. */
-export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
+export function Inspector({ focus: { post, holder, proposed }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
+  const pick = proposed && schedule.staff.find((s) => s.id === proposed.staffId);
   // A shift already worked, earlier today or before, is the record: nobody is drafted onto it.
   const past =
     post.date < schedule.today ||
@@ -44,7 +47,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
   return (
     <Drawer
       eyebrow={`${formatDay(post.date)} · ${SHIFT_INFO[post.shift].label} · ${SHIFT_INFO[post.shift].hours}`}
-      title={person?.name ?? 'Open position'}
+      title={person?.name ?? pick?.name ?? 'Open position'}
       onClose={onClose}
     >
       <p>
@@ -55,6 +58,14 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
         <p className="reason">
           <b>Why {firstName(person)}:</b> {holder.reason}
         </p>
+      )}
+      {proposed && pick && (
+        <>
+          <p className="note">Proposed: not on the schedule until you apply.</p>
+          <p className="reason">
+            <b>Why {firstName(pick)}:</b> {proposed.reason}
+          </p>
+        </>
       )}
       {past ? (
         <p className="note">This shift is over. It shows what was worked.</p>

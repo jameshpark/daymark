@@ -315,7 +315,9 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                             landing={p.holder ? landing.get(p.holder.id) : undefined}
                             thin={showThin && !!p.holder && thin.has(p.holder.id)}
                             leaving={!!p.holder && leaving.has(p.holder.id)}
-                            onClick={() => onInspect({ post: p.post, holder: p.holder })}
+                            onClick={() =>
+                              onInspect({ post: p.post, holder: p.holder, ...(pick && { proposed: pick }) })
+                            }
                           />
                         );
                       })}
