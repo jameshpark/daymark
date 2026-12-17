@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { weekDates } from '../src/domain/dates';
+import { localIsoDate, weekDates, weekStartOf } from '../src/domain/dates';
+import { WEEKDAY_NAMES } from '../src/domain/model';
+import { clockFor } from '../src/server/clock';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { apply, cancel, respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
@@ -16,9 +18,16 @@ const NOW = new Date(2026, 11, 16, 9);
 /** For rules that have to reach Monday and Tuesday: a rule starts today. */
 const MONDAY = new Date(2026, 11, 14, 9);
 
-async function demo(now = NOW) {
+/** The demo as the server starts it: `startedOn` is the wall clock, and the app's now comes from the seeded clock. */
+async function startedOn(wall: Date) {
   const { store } = await Store.open(null);
-  seed(store, MON);
+  seed(store, weekStartOf(localIsoDate(wall)));
+  return demo(clockFor(store, {})(), store);
+}
+
+async function demo(now = NOW, opened?: Store) {
+  const store = opened ?? (await Store.open(null)).store;
+  if (!opened) seed(store, MON);
   const send = async (message: string, week = MON) => {
     const response = await sendAndApply(store, null, { message, head: headChange(store), week }, now);
     return { ...response, reply: response.messages.at(-1)?.text ?? '' };
@@ -32,8 +41,9 @@ async function demo(now = NOW) {
   return { store, send, world, holder };
 }
 
-test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', async () => {
-  const { send, world, holder } = await demo();
+/** The README tour: fill, ask who agreed, call-out, swap, undo and a rule change. */
+async function tour(wall: Date) {
+  const { send, world, holder } = await startedOn(wall);
 
   const fill = await send('Fill all open shifts');
   assert.equal(fill.ok, true);
@@ -117,7 +127,12 @@ test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', a
     'Day CNA 2 → 3 every Saturday and Sunday, from Wed Dec 16 on. Night RN is already 1 every Saturday and Sunday. Takes effect Wed Dec 16; days before it keep what they needed. Dec 14 – 20: adds 2 CNA posts, 2 open. Dec 21 – 27: adds 2 CNA posts, 2 open. Every week after changes the same way.',
   );
   assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
-});
+}
+
+for (const [i, day] of WEEKDAY_NAMES.entries()) {
+  test(`the tour reads the same when the server starts on a ${day}`, () =>
+    tour(new Date(2026, 11, 14 + i, 18)));
+}
 
 test('questions, negations and refusals change nothing', async () => {
   const { send, store, world } = await demo();
