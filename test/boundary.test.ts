@@ -54,7 +54,7 @@ for (const [mode, via] of Object.entries(MODES)) {
   });
 }
 
-test('control: a model that only ever asks gets no credit for a write it was sent', async () => {
+test('a reply that only asks counts as a missed change', async () => {
   let reached = 0;
   for (const row of ROWS.filter((r) => 'write' in r.expect)) {
     const seen = await run(row, scripted(undefined));

@@ -12,8 +12,8 @@ import { loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
 
-// The README tour runs on this seed, so its story is a contract. A week that spans New Year checks
-// that nothing depends on the calendar month.
+// The README tour runs on this seed. A week that spans New Year checks that nothing depends on
+// the calendar month.
 
 async function seeded(monday: string): Promise<World> {
   const { store } = await Store.open(null);

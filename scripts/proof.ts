@@ -265,7 +265,7 @@ try {
   );
   const box = await page.locator('.decision .apply').boundingBox();
   check(
-    'at 1280x720 the first reply is a one-line summary with Apply in view',
+    'at 1280x720 the fill preview reads "Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move" with Apply in view',
     (preview?.text ?? '').startsWith(
       'Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move',
     ) &&
