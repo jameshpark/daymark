@@ -75,7 +75,10 @@ test('the tour: fill, use the fix, call-out, swap, undo and a rule change', asyn
   assert.deepEqual(holder('2026-12-15', 'day', 'CNA'), ['caleb-reed', 'jordan-park']);
 
   const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
-  assert.equal(rule.reply, 'Weekends day CNA 2 → 3. Weekends night RN already 1.');
+  assert.equal(
+    rule.reply,
+    'Day CNA 2 → 3 every Saturday and Sunday, from this week on. Night RN is already 1 every Saturday and Sunday.',
+  );
   assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
 });
 
@@ -121,13 +124,19 @@ test('"cancel that" undoes the change just made, and otherwise changes nothing',
   const { send, world } = await demo();
   const before = world();
   await send('Weekends need 3 CNAs on day shift');
-  assert.equal((await send('Cancel that')).reply, 'Undid: Weekends day CNA 2 → 3.');
+  assert.equal(
+    (await send('Cancel that')).reply,
+    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from this week on.',
+  );
   assert.deepEqual(world(), before);
 
   await send('Weekends need 3 CNAs on day shift');
   await send('Maria called out sick');
   assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
-  assert.equal((await send('undo')).reply, 'Undid: Weekends day CNA 2 → 3.');
+  assert.equal(
+    (await send('undo')).reply,
+    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from this week on.',
+  );
   assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
   assert.deepEqual(world(), before);
 });
@@ -145,4 +154,47 @@ test('"can you…" is a request and runs', async () => {
   const { send, world } = await demo();
   assert.equal((await send('Can you fill the open shifts?')).ok, true);
   assert.equal(openPosts(world(), weekDates(MON)).length, 1);
+});
+
+test('a cover answer and the change it recommends come from the same search', async () => {
+  const { send, world } = await demo();
+  await send('Fill Friday');
+  const hana = await send('Can Hana cover Friday evening LPN?');
+  assert.match(hana.reply, /^No: Fri Dec 18 evening is full, and Hana isn't certified for med pass\.$/);
+  assert.equal((await send("Give Anika's Friday to Hana")).ok, false);
+
+  const next = '2026-12-21';
+  const can = await send('Can Hannah work Monday day as CNA?', next);
+  assert.equal(can.reply, 'Yes, Hannah Schmidt could take the open Mon Dec 21 day CNA.');
+  const draft = can.messages.at(-1)?.details.suggestion?.message ?? '';
+  assert.equal(draft, 'Put Hannah Schmidt on Mon Dec 21 day as CNA');
+  const put = await send(draft, next);
+  assert.equal(put.reply, 'Hannah on Mon Dec 21 day CNA.');
+  assert.ok(world().assignments.some((a) => a.staffId === 'hannah-schmidt' && a.date === next));
+});
+
+test('the suggested fix leaves out the backfill when the move frees a post nobody needs', async () => {
+  const { send, world } = await demo();
+  await send('Sunday night needs 0 RNs');
+  const fill = await send('Fill Sunday');
+  const suggestion = fill.messages.at(-1)?.details.suggestion;
+  assert.deepEqual(suggestion, { label: 'Use this fix', message: 'Move Owen Brooks to Sun Dec 20 day' });
+  const before = world().assignments.length;
+  const fix = await send(suggestion.message);
+  assert.equal(fix.messages.at(-1)?.change?.diff.added.length, 1);
+  assert.equal(world().assignments.length, before);
+  assert.deepEqual(openPosts(world(), ['2026-12-20']), []);
+});
+
+test('asking to fill a rule that already matches still fills its openings', async () => {
+  const { send, world } = await demo();
+  await send('Weekends need 3 CNAs on day shift');
+  const again = await send('Weekends need 3 CNAs on day shift and fill them');
+  assert.equal(again.ok, true, again.reply);
+  assert.deepEqual(again.messages.at(-1)?.change?.diff.rules, []);
+  const weekend = ['2026-12-19', '2026-12-20'];
+  assert.deepEqual(
+    openPosts(world(), weekend).filter((p) => p.role === 'CNA'),
+    [],
+  );
 });

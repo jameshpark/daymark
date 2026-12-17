@@ -15,11 +15,13 @@ import {
   SHIFT_INFO,
   SHIFTS,
   absenceKindSchema,
+  firstName,
   isoDateSchema,
   postLabel,
-  postOf,
   roleSchema,
   shiftSchema,
+  skillSchema,
+  type Assignment,
   type IsoDate,
   type Post,
   type Role,
@@ -28,11 +30,13 @@ import {
   type World,
 } from '../domain/model';
 import { describePost, listOf, plural } from '../domain/text';
-import { Bookings, describeBlocker, findBlocker } from '../scheduler/constraints';
+import { Bookings, describeBlocker } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
   afterEdit,
+  handoff,
+  placement,
   planAssign,
   planCallout,
   planCoverage,
@@ -159,34 +163,107 @@ function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
 
+/** "Caleb Reed (16/40h) and Ben Hall (0/16h, PRN) could." or why nobody can. */
+function whoCould(world: World, post: Post): string {
+  const ranking = rank(new Bookings(world), world.staff, post);
+  const top = ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
+  return top.length ? `${listOf(top)} could.` : `Nobody can: ${explainGap(world.staff, post, ranking)}.`;
+}
+
 /**
- * The post a cover question is about: the absent person's shift (with them left
- * out of the answer), or the first open post that matches, or, with a shift and
- * role named, a post of that kind even if none is open.
+ * "Can Lily cover for Maria Saturday?" asks the handoff question the "Give
+ * Maria's Saturday to Lily" plan asks, against the same post.
  */
-function postToCover(
+function coverFor(
   world: World,
-  q: { date: IsoDate; shift?: Shift; role?: Role; absent?: string },
-): { post: Post; others: World } {
-  if (q.absent) {
-    const staff = person(world, q.absent);
-    const held = world.assignments.find((a) => a.staffId === staff.id && a.date === q.date);
-    if (!held) throw new Refusal(`${staff.name} isn't scheduled ${formatDay(q.date)}.`);
+  absent: Staff,
+  q: { date: IsoDate; shift?: Shift | undefined },
+  candidate: Staff | null,
+): Outcome {
+  const held = world.assignments.find((a) => a.staffId === absent.id && a.date === q.date);
+  if (!held) throw new Refusal(`${absent.name} isn't scheduled ${formatDay(q.date)}.`);
+  if (q.shift && held.shift !== q.shift) {
+    throw new Refusal(`${absent.name} works ${formatShift(q.date, held.shift)}, not ${q.shift}.`);
+  }
+  const others = {
+    ...world,
+    staff: world.staff.filter((s) => s !== absent),
+    assignments: world.assignments.filter((a) => a !== held),
+  };
+  const { post, blocker } = handoff(world, held, candidate ?? absent);
+  if (!candidate) return reply(`For ${describePost(post)}: ${whoCould(others, post)}`);
+  if (blocker) return reply(`No: ${describeBlocker(candidate, post, blocker)}. ${whoCould(others, post)}`);
+  const command = `Give ${absent.name}'s ${formatDay(q.date)} to ${candidate.name}`;
+  return {
+    kind: 'reply',
+    ok: true,
+    text: `Yes, ${candidate.name} could take ${firstName(absent)}'s ${describePost(post)}.`,
+    details: { suggestion: { label: 'Draft it', message: command } },
+  };
+}
+
+/**
+ * "Can Hana cover Friday evening LPN?" runs the placement search assigning runs.
+ * With every matching post taken, it asks the handoff question for each holder
+ * and only says yes for a post the candidate could actually take.
+ */
+function coverOpen(
+  world: World,
+  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
+  candidate: Staff | null,
+): Outcome {
+  const when = q.shift ? formatShift(q.date, q.shift) : formatDay(q.date);
+  const fits = (p: { shift: Shift; role: Role }) =>
+    (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
+  const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts);
+  if (!candidate) {
+    const [post] = open;
+    if (!post) throw new Refusal(`Nothing is open ${when}.`);
+    return reply(`For ${describePost(post)}: ${whoCould(world, post)}`);
+  }
+  for (const shift of q.shift ? [q.shift] : SHIFTS) {
+    const place = placement(world, candidate, { date: q.date, shift, role: q.role ?? null });
+    if ('post' in place) {
+      const command = `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[place.post.role]}`;
+      return {
+        kind: 'reply',
+        ok: true,
+        text: `Yes, ${candidate.name} could take the open ${describePost(place.post)}.`,
+        details: { suggestion: { label: 'Draft it', message: command } },
+      };
+    }
+  }
+  const [post] = open;
+  if (post) {
+    const place = placement(world, candidate, { date: q.date, shift: post.shift, role: post.role });
+    return reply(`No: ${'reason' in place ? place.reason : 'that post is taken'}. ${whoCould(world, post)}`);
+  }
+  const held = world.assignments.filter((a) => a.date === q.date && fits(a) && a.staffId !== candidate.id);
+  if (!held.length)
+    throw new Refusal(`Nothing is scheduled ${when}${q.role ? ` for ${ROLE_LABEL[q.role]}` : ''}.`);
+  const tries = held.map((a) => ({ from: a, ...handoff(world, a, candidate) }));
+  const viable = tries.filter((t) => !t.blocker);
+  const holder = (a: Assignment) => world.staff.find((s) => s.id === a.staffId);
+  const [best] = viable;
+  if (best) {
+    const names = viable.map((t) => holder(t.from)?.name ?? '');
+    const from = holder(best.from);
     return {
-      post: postOf(held),
-      others: {
-        ...world,
-        staff: world.staff.filter((s) => s !== staff),
-        assignments: world.assignments.filter((a) => a !== held),
+      kind: 'reply',
+      ok: true,
+      text: `${when} is full, but ${candidate.name} could take over from ${listOf(names, 'or')}.`,
+      details: {
+        suggestion: {
+          label: 'Draft it',
+          message: `Give ${from?.name ?? ''}'s ${formatDay(q.date)} to ${candidate.name}`,
+        },
       },
     };
   }
-  const fits = (p: Post) => (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
-  const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts)[0];
-  if (open) return { post: open, others: world };
-  if (q.shift && q.role)
-    return { post: { date: q.date, shift: q.shift, role: q.role, skill: null }, others: world };
-  throw new Refusal(`Nothing is open ${q.shift ? formatShift(q.date, q.shift) : formatDay(q.date)}.`);
+  const reasons = [
+    ...new Set(tries.map((t) => (t.blocker ? describeBlocker(candidate, t.post, t.blocker) : ''))),
+  ];
+  return reply(`No: ${when} is full, and ${listOf(reasons, 'and')}.`);
 }
 
 export const OPERATIONS = {
@@ -203,18 +280,28 @@ export const OPERATIONS = {
             shift: shiftSchema,
             role: roleSchema,
             total: z.number().int().min(0).max(99),
+            skilled: z
+              .object({ skill: skillSchema, count: z.number().int().min(0).max(99) })
+              .optional()
+              .describe('Only when the manager says how many of them need a certification'),
           }),
         )
         .min(1),
       fill: z.boolean().default(false),
     }),
     run: (world, input, ctx) => {
+      if (ctx.week < ctx.from) {
+        throw new Refusal(
+          `${formatWeek(ctx.week)} is closed. Rules apply from this week on, so change them from this week.`,
+        );
+      }
       const targets = input.rules.flatMap((r) =>
         r.days.map((d) => ({
           weekday: WEEKDAYS.indexOf(d) + 1,
           shift: r.shift,
           role: r.role,
           total: r.total,
+          skilled: r.skilled ?? null,
         })),
       );
       const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.from) : null;
@@ -238,7 +325,10 @@ export const OPERATIONS = {
       editable(ctx, dates);
       return fromPlan(
         world,
-        planFill(world, dates, { shift: input.shift ?? null, role: input.role ?? null }),
+        planFill(world, dates, {
+          shifts: input.shift ? [input.shift] : null,
+          roles: input.role ? [input.role] : null,
+        }),
       );
     },
   }),
@@ -252,14 +342,15 @@ export const OPERATIONS = {
       start: date,
       end: date.optional(),
       kind: absenceKindSchema.default('sick'),
+      cover: name.optional().describe('Only when the manager names who covers'),
     }),
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end);
       editable(ctx, dates);
-      return fromPlan(
-        world,
-        planCallout(world, person(world, input.staff), input.start, dates.at(-1) ?? input.start, input.kind),
-      );
+      const cover = input.cover ? person(world, input.cover) : null;
+      const staff = person(world, input.staff);
+      const end = dates.at(-1) ?? input.start;
+      return fromPlan(world, planCallout(world, staff, input.start, end, input.kind, cover));
     },
   }),
 
@@ -280,11 +371,17 @@ export const OPERATIONS = {
     description:
       'Take someone off their shift on a date and give it to a named replacement or the best eligible person. Records no absence.',
     readOnly: false,
-    input: z.object({ staff: name, date, replacement: name.optional() }),
+    input: z.object({
+      staff: name,
+      date,
+      shift: shiftSchema.optional().describe('Only when the manager names the shift they work'),
+      replacement: name.optional(),
+    }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       const replacement = input.replacement ? person(world, input.replacement) : null;
-      return fromPlan(world, planReplace(world, person(world, input.staff), input.date, replacement));
+      const staff = person(world, input.staff);
+      return fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null));
     },
   }),
 
@@ -357,18 +454,9 @@ export const OPERATIONS = {
     }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
-      const { post, others } = postToCover(world, input);
-      const bookings = new Bookings(others);
-      const ranking = rank(bookings, others.staff, post);
-      const top = ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
-      const options = top.length
-        ? `${listOf(top)} could.`
-        : `Nobody can: ${explainGap(others.staff, post, ranking)}.`;
-      if (!input.candidate) return reply(`For ${describePost(post)}: ${options}`);
-      const candidate = person(world, input.candidate);
-      const blocker = findBlocker(bookings, candidate, post);
-      if (!blocker) return reply(`Yes, ${candidate.name} could take ${describePost(post)}.`);
-      return reply(`No: ${describeBlocker(candidate, post, blocker)}. ${options}`);
+      const candidate = input.candidate ? person(world, input.candidate) : null;
+      if (input.absent) return coverFor(world, person(world, input.absent), input, candidate);
+      return coverOpen(world, input, candidate);
     },
   }),
 

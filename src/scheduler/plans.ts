@@ -1,8 +1,10 @@
-import { formatDates, formatDay, formatShift, formatWeekdays, weekdayOf } from '../domain/dates';
-import { describePost, plural } from '../domain/text';
+import { formatDates, formatDay, formatShift, weekdayOf } from '../domain/dates';
+import { describePost, listOf, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
+  SKILL_LABEL,
+  WEEKDAY_NAMES,
   firstName,
   postOf,
   samePost,
@@ -13,12 +15,14 @@ import {
   type Post,
   type Role,
   type RuleChange,
+  type RuleCounts,
   type Shift,
+  type Skill,
   type Staff,
   type Weekday,
   type World,
 } from '../domain/model';
-import { Bookings, describeBlocker, findBlocker } from './constraints';
+import { Bookings, describeBlocker, findBlocker, type Blocker } from './constraints';
 import { comparePosts, coverageOn, openPosts } from './coverage';
 import { fill, type Gap } from './fill';
 import { pickReason, rank } from './rank';
@@ -70,7 +74,7 @@ function without(world: World, removed: readonly Assignment[]): World {
 }
 
 /** The posts that open when `removed` come off. Someone booked over the rule opens none. */
-function opened(world: World, removed: readonly Assignment[]): Post[] {
+export function opened(world: World, removed: readonly Assignment[]): Post[] {
   const dates = [...new Set(removed.map((a) => a.date))];
   const before = openPosts(world, dates);
   return openPosts(without(world, removed), dates).filter((post) => {
@@ -81,31 +85,64 @@ function opened(world: World, removed: readonly Assignment[]): Post[] {
   });
 }
 
-/** Records the absence even when the person has no shift, then backfills only the posts their absence opens. */
+const span = (start: IsoDate, end: IsoDate) =>
+  start === end ? formatDay(start) : `${formatDay(start)} – ${formatDay(end)}`;
+
+/**
+ * Records the absence even when the person has no shift, then backfills only the
+ * posts their absence opens: with `cover` when one is named, otherwise the best
+ * eligible. Leave that overlaps leave already logged is refused with its dates.
+ */
 export function planCallout(
   world: World,
   staff: Staff,
   start: IsoDate,
   end: IsoDate,
   kind: AbsenceKind,
+  cover: Staff | null = null,
 ): Plan {
-  const when = start === end ? formatDay(start) : `${formatDay(start)} – ${formatDay(end)}`;
-  const covered = world.absences.find((a) => a.staffId === staff.id && a.start <= start && end <= a.end);
-  if (covered) return refuse(`${staff.name} is already logged ${ABSENCE_PHRASE[covered.kind]} ${when}.`);
+  const when = span(start, end);
+  const logged = world.absences.find((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
+  if (logged) {
+    return refuse(
+      `${staff.name} is already logged ${ABSENCE_PHRASE[logged.kind]} ${span(logged.start, logged.end)}. Undo that or log only the other days.`,
+    );
+  }
 
   const absence = { staffId: staff.id, start, end, kind };
   const held = world.assignments.filter((a) => a.staffId === staff.id && start <= a.date && a.date <= end);
   const after = { ...without(world, held), absences: [...world.absences, { ...absence, id: 0 }] };
-  const { added, gaps } = fill(after, opened(world, held));
+  const posts = opened(world, held);
+  const summary = `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`;
+  if (cover) {
+    if (cover.id === staff.id) return refuse(`${firstName(staff)} can't cover their own absence.`);
+    if (!posts.length) {
+      return refuse(
+        held.length
+          ? `${firstName(staff)}'s shift was over its rule, so nobody needs to cover it.`
+          : `${firstName(staff)} isn't scheduled ${when}, so there's nothing for ${firstName(cover)} to cover.`,
+      );
+    }
+    const bookings = new Bookings(after);
+    const added = [];
+    for (const post of posts) {
+      const blocker = findBlocker(bookings, cover, post);
+      if (blocker) return refuse(`${describeBlocker(cover, post, blocker)}, so nothing changed.`);
+      const assignment = {
+        ...post,
+        staffId: cover.id,
+        reason: `Covering for ${firstName(staff)} by request`,
+      };
+      bookings.book(assignment);
+      added.push(assignment);
+    }
+    return done({ absences: [absence], remove: held, add: added }, `${summary}; ${firstName(cover)} covers`);
+  }
+  const { added, gaps } = fill(after, posts);
   const notes = held.length
     ? []
     : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
-  return done(
-    { absences: [absence], remove: held, add: added },
-    `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`,
-    gaps,
-    notes,
-  );
+  return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes);
 }
 
 /** Trades two people's shifts on one date. Both destinations are checked with both original shifts released. */
@@ -146,23 +183,42 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
 }
 
 /**
+ * Whether `to` could take over `from`'s shift: the post that would be (the one
+ * `from` leaving opens, or theirs as it is when it was over the rule) and the
+ * first rule that stops them. The handoff plan and the cover question both use it.
+ */
+export function handoff(world: World, from: Assignment, to: Staff): { post: Post; blocker: Blocker | null } {
+  const post = opened(world, [from])[0] ?? postOf(from);
+  if (to.id === from.staffId) return { post, blocker: { kind: 'same_day', shift: from.shift } };
+  return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post) };
+}
+
+/**
  * Hands someone's shift to a named person or the best eligible one. No absence is
  * recorded. With nobody named and the shift over its rule, they just come off.
+ * A named shift must be the one they work.
  */
-export function planReplace(world: World, staff: Staff, date: IsoDate, replacement: Staff | null): Plan {
+export function planReplace(
+  world: World,
+  staff: Staff,
+  date: IsoDate,
+  replacement: Staff | null,
+  shift: Shift | null = null,
+): Plan {
   const current = bookingOn(world, staff, date);
   if (!current) return refuse(`${firstName(staff)} isn't scheduled ${formatDay(date)}.`);
-  const [freed] = opened(world, [current]);
-  const shift = formatShift(date, current.shift);
-  if (!freed && !replacement) {
-    return done({ remove: [current] }, `Took ${firstName(staff)} off ${shift}`, [], [overNote(current)]);
+  if (shift && current.shift !== shift) {
+    return refuse(`${firstName(staff)} works ${formatShift(date, current.shift)}, not ${shift}.`);
   }
-  const post = freed ?? postOf(current);
-  const bookings = new Bookings(without(world, [current]));
+  const [freed] = opened(world, [current]);
+  const when = formatShift(date, current.shift);
+  if (!freed && !replacement) {
+    return done({ remove: [current] }, `Took ${firstName(staff)} off ${when}`, [], [overNote(current)]);
+  }
 
   if (replacement) {
     if (replacement.id === staff.id) return refuse(`${firstName(staff)} already has that shift.`);
-    const blocker = findBlocker(bookings, replacement, post);
+    const { post, blocker } = handoff(world, current, replacement);
     if (blocker)
       return refuse(`${describeBlocker(replacement, post, blocker)}, so ${firstName(staff)} stays on.`);
     return done(
@@ -170,9 +226,11 @@ export function planReplace(world: World, staff: Staff, date: IsoDate, replaceme
         remove: [current],
         add: [{ ...post, staffId: replacement.id, reason: `Took over from ${firstName(staff)} by request` }],
       },
-      `${firstName(replacement)} took ${firstName(staff)}'s ${shift}`,
+      `${firstName(replacement)} took ${firstName(staff)}'s ${when}`,
     );
   }
+  const post = freed ?? postOf(current);
+  const bookings = new Bookings(without(world, [current]));
   const eligible = rank(bookings, world.staff, post).eligible.filter((c) => c.staff.id !== staff.id);
   const taker = eligible[0]?.staff;
   if (!taker)
@@ -180,47 +238,70 @@ export function planReplace(world: World, staff: Staff, date: IsoDate, replaceme
   const reason = pickReason(eligible);
   return done(
     { remove: [current], add: [{ ...post, staffId: taker.id, reason }] },
-    `${firstName(taker)} took ${firstName(staff)}'s ${shift}`,
+    `${firstName(taker)} took ${firstName(staff)}'s ${when}`,
   );
 }
 
 const overNote = (left: Assignment) =>
   `${formatShift(left.date, left.shift)} was over its ${ROLE_LABEL[left.role]} rule, so nobody needs to cover it.`;
 
+export interface Target {
+  date: IsoDate;
+  shift: Shift;
+  role: Role | null;
+}
+
+/**
+ * The open post `staff` would get on `target`, checked as if they had already
+ * left any shift they hold that day: certified posts first, the first they can
+ * take. Assigning, the cover question and the one-move repair all use it.
+ */
+export function placement(world: World, staff: Staff, target: Target): { post: Post } | { reason: string } {
+  const { date, shift } = target;
+  const current = bookingOn(world, staff, date);
+  if (current?.shift === shift)
+    return { reason: `${firstName(staff)} is already on ${formatShift(date, shift)}` };
+  const bookings = new Bookings(current ? without(world, [current]) : world);
+  const fits = openPosts(world, [date])
+    .filter((p) => p.shift === shift && (target.role === null || p.role === target.role))
+    .sort(comparePosts);
+  const [first] = fits;
+  if (!first) {
+    const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
+    return { reason: `${formatShift(date, shift)} has no open ${what}` };
+  }
+  const post = fits.find((p) => !findBlocker(bookings, staff, p));
+  if (post) return { post };
+  const blocker = findBlocker(bookings, staff, first);
+  return { reason: blocker ? describeBlocker(staff, first, blocker) : 'That post is taken' };
+}
+
 /**
  * Puts someone on an open post. If they already work that day it is a move, and
  * the post they leave needs a backfill: the named one or the best eligible. Both
  * or neither. Leaving a shift that was over its rule needs no backfill.
  */
-export function planAssign(
-  world: World,
-  staff: Staff,
-  target: { date: IsoDate; shift: Shift; role: Role | null },
-  backfill: Staff | null,
-): Plan {
+export function planAssign(world: World, staff: Staff, target: Target, backfill: Staff | null): Plan {
   const { date, shift } = target;
-  const current = bookingOn(world, staff, date);
-  if (current?.shift === shift)
-    return refuse(`${firstName(staff)} is already on ${formatShift(date, shift)}.`);
-  const after = current ? without(world, [current]) : world;
-  const bookings = new Bookings(after);
-
-  const fits = openPosts(world, [date])
-    .filter((p) => p.shift === shift && (target.role === null || p.role === target.role))
-    .sort(comparePosts);
-  const [first] = fits;
-  if (!first) return refuse(`${formatShift(date, shift)} has no open post. Raise the total first.`);
-  const post = fits.find((p) => !findBlocker(bookings, staff, p));
-  if (!post) {
-    const blocker = findBlocker(bookings, staff, first);
-    return refuse(blocker ? `${describeBlocker(staff, first, blocker)}.` : 'That post is taken.');
+  const place = placement(world, staff, target);
+  if (!('post' in place)) {
+    const hint = place.reason.includes('no open') ? ' Raise the total first.' : '';
+    return refuse(`${place.reason}.${hint}`);
   }
+  const { post } = place;
+  const current = bookingOn(world, staff, date);
   const placed = {
     ...post,
     staffId: staff.id,
     reason: current ? 'Moved here by request' : 'Assigned by request',
   };
-  if (!current) return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
+  if (!current) {
+    if (backfill)
+      return refuse(
+        `${firstName(staff)} isn't working ${formatDay(date)}, so nobody needs to cover for them.`,
+      );
+    return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
+  }
 
   const [opening] = opened(world, [current]);
   if (!opening && !backfill) {
@@ -231,6 +312,7 @@ export function planAssign(
       [overNote(current)],
     );
   }
+  const bookings = new Bookings(without(world, [current]));
   bookings.book(placed);
   const freed = opening ?? postOf(current);
   const eligible = rank(bookings, world.staff, freed).eligible;
@@ -252,16 +334,18 @@ export function planAssign(
   );
 }
 
-/** Fills the open posts on `dates`, optionally just one shift or role. */
+/** Fills the open posts on `dates`, optionally only some shifts or roles. */
 export function planFill(
   world: World,
   dates: readonly IsoDate[],
-  only: { shift: Shift | null; role: Role | null },
+  only: { shifts: readonly Shift[] | null; roles: readonly Role[] | null },
 ): Plan {
   const posts = openPosts(world, dates).filter(
-    (p) => (!only.shift || p.shift === only.shift) && (!only.role || p.role === only.role),
+    (p) => (!only.shifts || only.shifts.includes(p.shift)) && (!only.roles || only.roles.includes(p.role)),
   );
-  const what = [only.shift, only.role && ROLE_LABEL[only.role], 'shift'].filter(Boolean).join(' ');
+  const what = [only.shifts?.join('/'), only.roles?.map((r) => ROLE_LABEL[r]).join('/'), 'shift']
+    .filter(Boolean)
+    .join(' ');
   const when = formatDates(dates);
   if (posts.length === 0) return refuse(`No open ${what}s ${when}.`);
   const { added, gaps } = fill(world, posts);
@@ -272,72 +356,122 @@ export function planFill(
   );
 }
 
-/** A new total for one role on one weekday shift. */
+/** A new total for one role on one weekday shift, and optionally how many of them need a certification. */
 export interface RuleTarget {
   weekday: Weekday;
   shift: Shift;
   role: Role;
   total: number;
+  skilled?: { skill: Skill; count: number } | null;
 }
 
-/** Groups rule lines that differ only by weekday: "Weekends day CNA 2 → 3; every day night RN 1 → 2". */
+/** "every day", "every weekday", "every Saturday and Sunday" */
+export function everyWeekdays(weekdays: readonly Weekday[]): string {
+  const days = [...new Set(weekdays)].sort();
+  if (days.join('') === '1234567') return 'every day';
+  if (days.join('') === '12345') return 'every weekday';
+  return `every ${listOf(days.map((d) => WEEKDAY_NAMES[d - 1] ?? ''))}`;
+}
+
+/** Groups rule lines that differ only by weekday: "day CNA 2 → 3 every Saturday and Sunday". */
 function describeByDays<T extends { weekday: Weekday }>(
   items: readonly T[],
   line: (item: T) => string,
 ): string {
   const groups = new Map<string, Weekday[]>();
   for (const item of items) groups.set(line(item), [...(groups.get(line(item)) ?? []), item.weekday]);
-  const text = [...groups].map(([what, days]) => `${formatWeekdays(days)} ${what}`).join('; ');
+  const text = [...groups].map(([what, days]) => `${what} ${everyWeekdays(days)}`).join('; ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** "2", or "2 (1 memory care)" when the certified part is what changed. */
+function describeCounts(before: RuleCounts, after: RuleCounts): [string, string] {
+  const same = before.skill === after.skill && before.skilled === after.skilled;
+  const show = (c: RuleCounts) =>
+    same || !c.skill ? `${c.total}` : `${c.total} (${c.skilled} ${SKILL_LABEL[c.skill]})`;
+  return [show(before), show(after)];
+}
+
+const sameSkilled = (a: RuleTarget['skilled'], b: RuleTarget['skilled']) =>
+  a?.skill === b?.skill && a?.count === b?.count;
+
 /**
- * Sets totals. A total nobody could ever meet is refused with the math. Lowering
- * one never takes anyone off: the notes say who is over and how to release them.
- * With `fillDates`, the new openings on those dates are filled in the same change.
+ * Sets totals for weekday shifts. Rules repeat every week from the current one on.
+ * A total nobody could ever meet is refused with the math, and so is one that
+ * would quietly drop a certification requirement. Lowering a total never takes
+ * anyone off: the notes say who is over and how to release them. With
+ * `fillDates`, the openings on those dates for the rules asked about are filled
+ * in the same change, whether or not their totals moved.
  */
 export function planCoverage(
   world: World,
   targets: readonly RuleTarget[],
   options: { from: IsoDate; fillDates: readonly IsoDate[] | null },
 ): Plan {
+  const requested = new Map<string, RuleTarget>();
   for (const t of targets) {
-    const holders = world.staff.filter((s) => s.roles.includes(t.role)).length;
-    if (t.total > holders) {
-      const who = holders === 1 ? '1 person works' : `${holders} people work`;
+    const seen = requested.get(ruleKey(t));
+    if (seen && (seen.total !== t.total || !sameSkilled(seen.skilled, t.skilled))) {
       return refuse(
-        `Only ${who} as ${ROLE_LABEL[t.role]}, so ${t.total} can never be met. Pick up to ${holders}.`,
+        `That gives ${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift} ${ROLE_LABEL[t.role]} two different totals. Send one.`,
       );
     }
+    requested.set(ruleKey(t), t);
   }
 
   const rules: RuleChange[] = [];
   const unchanged: RuleTarget[] = [];
-  for (const t of new Map(targets.map((t) => [ruleKey(t), t])).values()) {
-    const rule = world.rules.find((r) => ruleKey(r) === ruleKey(t)) ?? { total: 0, skill: null, skilled: 0 };
-    if (rule.total === t.total) {
-      unchanged.push(t);
-      continue;
+  for (const t of requested.values()) {
+    const role = ROLE_LABEL[t.role];
+    const holders = world.staff.filter((s) => s.roles.includes(t.role));
+    if (t.total > holders.length) {
+      const who = holders.length === 1 ? '1 person works' : `${holders.length} people work`;
+      return refuse(`Only ${who} as ${role}, so ${t.total} can never be met. Pick up to ${holders.length}.`);
     }
-    const skilled = Math.min(rule.skilled, t.total);
-    rules.push({
-      weekday: t.weekday,
-      shift: t.shift,
-      role: t.role,
-      before: { total: rule.total, skill: rule.skill, skilled: rule.skilled },
-      after: { total: t.total, skill: skilled ? rule.skill : null, skilled },
-    });
+    const rule = world.rules.find((r) => ruleKey(r) === ruleKey(t)) ?? { total: 0, skill: null, skilled: 0 };
+    const before = { total: rule.total, skill: rule.skill, skilled: rule.skilled };
+    let after: RuleCounts;
+    if (t.skilled) {
+      const { skill, count } = t.skilled;
+      const certified = holders.filter((s) => s.skills.includes(skill)).length;
+      if (count > t.total) {
+        return refuse(`${count} with ${SKILL_LABEL[skill]} is more than the ${t.total} ${role}s in all.`);
+      }
+      if (count > certified) {
+        return refuse(
+          `Only ${plural(certified, role)} ${certified === 1 ? 'holds' : 'hold'} ${SKILL_LABEL[skill]}, so ${count} can never be met.`,
+        );
+      }
+      after = { total: t.total, skill: count ? skill : null, skilled: count };
+    } else {
+      if (rule.skill && t.total < rule.skilled) {
+        const day = `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift} ${role}`;
+        return refuse(
+          `${day} has ${plural(rule.skilled, 'post')} that ${rule.skilled === 1 ? 'needs' : 'need'} ${SKILL_LABEL[rule.skill]}. To go below that, also say how many still need it, like "…${t.total} ${role}s, ${t.total} with ${SKILL_LABEL[rule.skill]}".`,
+        );
+      }
+      after = { total: t.total, skill: rule.skill, skilled: rule.skilled };
+    }
+    if (after.total === before.total && after.skill === before.skill && after.skilled === before.skilled) {
+      unchanged.push(t);
+    } else {
+      rules.push({ weekday: t.weekday, shift: t.shift, role: t.role, before, after });
+    }
   }
+
+  const after = afterEdit(world, edit({ rules }));
+  const asked = (p: { date: IsoDate; shift: Shift; role: Role }) =>
+    requested.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
+  const openings = options.fillDates ? openPosts(after, options.fillDates).filter(asked) : [];
   const already = unchanged.length
-    ? `${describeByDays(unchanged, (t) => `${t.shift} ${ROLE_LABEL[t.role]} already ${t.total}`)}.`
+    ? `${describeByDays(unchanged, (t) => `${t.shift} ${ROLE_LABEL[t.role]} is already ${t.total}`)}.`
     : null;
-  if (rules.length === 0) return refuse(`Nothing to change. ${already ?? ''}`);
+  if (rules.length === 0 && openings.length === 0)
+    return refuse(`Nothing to change. ${already ?? ''}`.trim());
 
   const changed = new Set(rules.map(ruleKey));
-  const after = afterEdit(world, edit({ rules }));
   const touches = (p: { date: IsoDate; shift: Shift; role: Role }) =>
     changed.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
-
   const booked = [...new Set(world.assignments.map((a) => a.date))].filter((d) => d >= options.from).sort();
   const over = booked.flatMap((date) => coverageOn(after, date).filter((c) => c.over > 0 && touches(c)));
   const notes = over.slice(0, 3).map((c) => {
@@ -351,12 +485,13 @@ export function planCoverage(
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
   if (already) notes.unshift(already);
 
-  const openings = options.fillDates ? openPosts(after, options.fillDates).filter(touches) : [];
   const { added, gaps } = fill(after, openings);
-  const summary = describeByDays(
-    rules,
-    (c) => `${c.shift} ${ROLE_LABEL[c.role]} ${c.before.total} → ${c.after.total}`,
-  );
-  const filled = openings.length ? `; filled ${added.length} of ${plural(openings.length, 'opening')}` : '';
-  return done({ rules, add: added }, `${summary}${filled}`, gaps, notes);
+  const filled = `filled ${added.length} of ${plural(openings.length, 'opening')}`;
+  const summary = rules.length
+    ? `${describeByDays(rules, (c) => {
+        const [from, to] = describeCounts(c.before, c.after);
+        return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
+      })}, from this week on${openings.length ? `; ${filled}` : ''}`
+    : `${filled.charAt(0).toUpperCase()}${filled.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
+  return done({ rules, add: added }, summary, gaps, notes);
 }

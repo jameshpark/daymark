@@ -8,6 +8,14 @@ const TUE = '2026-12-15';
 const gap: Post = { date: TUE, shift: 'day', role: 'RN', skill: null };
 const rn = (id: string, overrides = {}) => person(id, { roles: ['RN'], ...overrides });
 const evenings = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, shift: 'evening' as const }));
+const rule = (shift: 'day' | 'evening', total: number) => ({
+  weekday: 2,
+  shift,
+  role: 'RN' as const,
+  total,
+  skill: null,
+  skilled: 0,
+});
 
 test('a gap nobody can take directly closes with one same-day move and the best-ranked backfill', () => {
   const w = world({
@@ -16,6 +24,7 @@ test('a gap nobody can take directly closes with one same-day move and the best-
       rn('bo', { availability: evenings }),
       rn('cy', { availability: evenings, maxHours: 24 }),
     ],
+    rules: [rule('day', 1), rule('evening', 1)],
     assignments: [booking('ana', TUE, 'evening', 'RN'), booking('bo', MON, 'evening', 'RN')],
   });
   const repair = findRepair(w, gap);
@@ -27,8 +36,28 @@ test('a gap nobody can take directly closes with one same-day move and the best-
   assert.equal(repairCommand(repair), 'Move Ana Test to Tue Dec 15 day and have Cy Test cover the evening');
 });
 
+test('a move off a shift that is over its rule needs no backfill, and the command says so', () => {
+  const w = world({
+    staff: [rn('ana'), rn('bo', { availability: evenings })],
+    rules: [rule('day', 1), rule('evening', 0)],
+    assignments: [booking('ana', TUE, 'evening', 'RN')],
+  });
+  const repair = findRepair(w, gap);
+  assert.ok(repair);
+  assert.equal(repair.backfill, null);
+  assert.equal(
+    describeRepair(repair),
+    'move Ana from Tue Dec 15 evening to day; the evening is over its RN rule, so nobody needs to cover it',
+  );
+  assert.equal(repairCommand(repair), 'Move Ana Test to Tue Dec 15 day');
+});
+
 test('with no move that keeps every shift covered, it says what it searched', () => {
-  const alone = world({ staff: [rn('ana')], assignments: [booking('ana', TUE, 'evening', 'RN')] });
+  const alone = world({
+    staff: [rn('ana')],
+    rules: [rule('day', 1), rule('evening', 1)],
+    assignments: [booking('ana', TUE, 'evening', 'RN')],
+  });
   assert.equal(findRepair(alone, gap), null);
   assert.equal(
     noRepair(alone, gap),

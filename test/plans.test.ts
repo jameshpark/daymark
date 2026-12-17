@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '../src/domain/model';
 import {
+  type RuleTarget,
   afterEdit,
   planAssign,
   planCallout,
@@ -138,11 +139,11 @@ test('assigning needs an open post the person can take', () => {
 
 test('a fill can be narrowed to one shift or role, and says when nothing is open', () => {
   const w = { ...base(), assignments: [] };
-  const plan = planFill(w, [MON, TUE], { shift: 'night', role: 'RN' });
+  const plan = planFill(w, [MON, TUE], { shifts: ['night'], roles: ['RN'] });
   assert.ok(plan.ok);
   assert.equal(plan.summary, 'Filled 2 of 2 open night RN shifts, Mon Dec 14 – Tue Dec 15');
   assert.ok(plan.edit.add.every((a) => a.shift === 'night' && a.role === 'RN'));
-  assert.deepEqual(planFill(base(), [TUE], { shift: 'night', role: null }), {
+  assert.deepEqual(planFill(base(), [TUE], { shifts: ['night'], roles: null }), {
     ok: false,
     reason: 'No open night shifts Tue Dec 15.',
   });
@@ -166,12 +167,12 @@ test('raising a total keeps the skilled subset and fills only when asked', () =>
   ]);
   const plan = planCoverage(base(), targets, { from: MON, fillDates: null });
   assert.ok(plan.ok);
-  assert.equal(plan.summary, 'Mon, Tue day CNA 1 → 2');
+  assert.equal(plan.summary, 'Day CNA 1 → 2 every Monday and Tuesday, from this week on');
   assert.deepEqual(
     plan.edit.rules.map((r) => r.after),
     [1, 2].map(() => ({ total: 2, skill: 'memory_care', skilled: 1 })),
   );
-  assert.deepEqual(plan.notes, ['Mon, Tue night RN already 1.']);
+  assert.deepEqual(plan.notes, ['Night RN is already 1 every Monday and Tuesday.']);
   assert.deepEqual(plan.edit.add, []);
 
   const filled = planCoverage(base(), targets, { from: MON, fillDates: [TUE] });
@@ -192,11 +193,6 @@ test('lowering a total never takes anyone off; it says who is over and how to re
   assert.deepEqual(plan.notes, [
     'Tue Dec 15 evening: 1 CNA booked, 1 over the rule. Say "take Bo Test off Tue Dec 15" to release them.',
   ]);
-
-  const below = planCoverage(base(), [{ weekday: 2, shift: 'day', role: 'CNA', total: 0 }], {
-    from: MON,
-    fillDates: null,
-  });
 
   test('someone over the rule comes off with no backfill, and the note never names the skilled post', () => {
     const start = world({
@@ -241,6 +237,98 @@ test('lowering a total never takes anyone off; it says who is over and how to re
       reason: "Nobody else can take Ana's Tue Dec 15 day CNA · memory care, so they stay on.",
     });
   });
-  assert.ok(below.ok);
-  assert.deepEqual(below.edit.rules[0]?.after, { total: 0, skill: null, skilled: 0 });
+});
+
+test('a total below the certified posts keeps the certification unless the message says how many need it', () => {
+  const below = planCoverage(base(), [{ weekday: 2, shift: 'day', role: 'CNA', total: 0 }], {
+    from: MON,
+    fillDates: null,
+  });
+  assert.deepEqual(below, {
+    ok: false,
+    reason:
+      'Tuesday day CNA has 1 post that needs memory care. To go below that, also say how many still need it, like "…0 CNAs, 0 with memory care".',
+  });
+  const dropped = planCoverage(
+    base(),
+    [{ weekday: 2, shift: 'day', role: 'CNA', total: 0, skilled: { skill: 'memory_care', count: 0 } }],
+    { from: MON, fillDates: null },
+  );
+  assert.ok(dropped.ok);
+  assert.deepEqual(dropped.edit.rules[0]?.after, { total: 0, skill: null, skilled: 0 });
+});
+
+test('a certified subset is carried as asked, and contradictions are refused', () => {
+  const opts = { from: MON, fillDates: null };
+  const day = (total: number, skilled: RuleTarget['skilled']) => ({
+    weekday: 2,
+    shift: 'day' as const,
+    role: 'CNA' as const,
+    total,
+    skilled,
+  });
+  const three = { ...base(), staff: [...base().staff, person('dee')] };
+  const plan = planCoverage(three, [day(3, { skill: 'memory_care', count: 1 })], opts);
+  assert.ok(plan.ok);
+  assert.deepEqual(plan.edit.rules[0]?.after, { total: 3, skill: 'memory_care', skilled: 1 });
+
+  assert.deepEqual(planCoverage(three, [day(3, { skill: 'memory_care', count: 2 })], opts), {
+    ok: false,
+    reason: 'Only 1 CNA holds memory care, so 2 can never be met.',
+  });
+  assert.deepEqual(planCoverage(three, [day(1, { skill: 'memory_care', count: 2 })], opts), {
+    ok: false,
+    reason: '2 with memory care is more than the 1 CNAs in all.',
+  });
+  assert.deepEqual(planCoverage(three, [day(2, null), day(3, null)], opts), {
+    ok: false,
+    reason: 'That gives Tuesday day CNA two different totals. Send one.',
+  });
+});
+
+test('asking to fill a rule fills its openings even when the total already matches', () => {
+  const open = { ...base(), assignments: [] };
+  const target = { weekday: 2, shift: 'evening' as const, role: 'CNA' as const, total: 1 };
+  const plan = planCoverage(open, [target], { from: MON, fillDates: [TUE] });
+  assert.ok(plan.ok);
+  assert.deepEqual(plan.edit.rules, []);
+  assert.deepEqual(
+    plan.edit.add.map((a) => [a.date, a.shift, a.role]),
+    [[TUE, 'evening', 'CNA']],
+  );
+  assert.equal(plan.summary, 'Filled 1 of 1 opening, Tue Dec 15');
+  assert.deepEqual(planCoverage(open, [target], { from: MON, fillDates: null }), {
+    ok: false,
+    reason: 'Nothing to change. Evening CNA is already 1 every Tuesday.',
+  });
+});
+
+test('leave that overlaps leave already logged is refused with its dates', () => {
+  const w = { ...base(), absences: [{ id: 1, staffId: 'bo', start: MON, end: TUE, kind: 'pto' as const }] };
+  assert.deepEqual(planCallout(w, bo, TUE, '2026-12-16', 'sick'), {
+    ok: false,
+    reason: 'Bo Test is already logged on PTO Mon Dec 14 – Tue Dec 15. Undo that or log only the other days.',
+  });
+  assert.ok(planCallout(w, bo, '2026-12-16', '2026-12-16', 'sick').ok);
+});
+
+test('a named cover takes exactly the posts the absence opens, or nothing changes', () => {
+  const plan = planCallout(base(), bo, TUE, TUE, 'sick', cy);
+  assert.ok(plan.ok);
+  assert.deepEqual(
+    plan.edit.add.map((a) => [a.staffId, a.shift, a.reason]),
+    [['cy', 'evening', 'Covering for Bo by request']],
+  );
+  assert.deepEqual(planCallout(base(), bo, TUE, TUE, 'sick', ed), {
+    ok: false,
+    reason: "Ed doesn't work as CNA, so nothing changed.",
+  });
+});
+
+test('a named source shift has to be the one the person works', () => {
+  assert.deepEqual(planReplace(base(), bo, TUE, null, 'day'), {
+    ok: false,
+    reason: 'Bo works Tue Dec 15 evening, not day.',
+  });
+  assert.ok(planReplace(base(), bo, TUE, cy, 'evening').ok);
 });

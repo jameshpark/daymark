@@ -65,7 +65,7 @@ for (const monday of [MON, '2026-12-28']) {
     assert.ok(gap);
     const repair = findRepair(after, gap);
     assert.deepEqual(
-      [repair?.mover.name, repair?.move.shift, repair?.backfill.staff.name],
+      [repair?.mover.name, repair?.move.shift, repair?.backfill?.staff.name],
       ['Owen Brooks', 'night', 'Nina Shah'],
     );
     const owen = who(after, 'Owen');
