@@ -1013,6 +1013,21 @@ test('a named booking still books someone with an ask out, with a warning, and t
   assert.ok(!c.world().assignments.some((a) => a.staffId === 'lily-chen' && a.date === '2026-12-17'));
 });
 
+test('a change to how many posts need a certification says so, even when nothing newly opens', async () => {
+  const c = await conversation();
+  const more = await c.say('This Thursday day shift needs 2 CNAs, 2 with memory care');
+  assert.equal(
+    more.text,
+    'Day CNA 2 (1 memory care) → 2 (2 memory care) on Thu Dec 17 only · Dec 14 – 20: 1 CNA post now needs memory care',
+  );
+  c.cancel();
+  const fewer = await c.say('This Thursday day shift needs 2 CNAs, 0 with memory care');
+  assert.equal(
+    fewer.text,
+    'Day CNA 2 (1 memory care) → 2 on Thu Dec 17 only · Dec 14 – 20: 1 CNA post no longer needs memory care',
+  );
+});
+
 test('a certified minimum above who holds it opens a post in the preview, and a new post the fill books is counted booked', async () => {
   const c = await conversation();
   const skilled = await c.say('every Saturday day needs 2 CNAs, 2 with memory care');

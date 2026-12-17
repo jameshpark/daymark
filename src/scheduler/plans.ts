@@ -942,8 +942,9 @@ export function planCoverage(
 /**
  * What a change does to one week, from the day it takes effect, against the
  * schedule as fully planned: posts it adds and how many of those stay open,
- * posts it removes, and posts it opens without changing a total, like a
- * certification someone booked doesn't hold. A removed post is never counted as filled.
+ * posts it removes, posts it opens without changing a total, like a
+ * certification someone booked doesn't hold, and posts whose certification it
+ * changes. A removed post is never counted as filled.
  */
 function weekImpact(
   before: World,
@@ -987,6 +988,17 @@ function weekImpact(
           ? `${plural(opens, `${label} post`)} newly open${needing}`
           : `${plural(-opens, `${label} post`)} no longer open`,
       );
+    } else {
+      // The same posts, a different mix: more or fewer of them need a certification.
+      const certified = sum(after, (c) => c.rule.skilled) - sum(before, (c) => c.rule.skilled);
+      const skill = [after, before]
+        .flatMap((w) => days.flatMap((d) => coverageOn(w, d)))
+        .find((c) => c.role === role && touches(c) && c.rule.skill)?.rule.skill;
+      if (certified !== 0 && skill) {
+        const n = Math.abs(certified);
+        const need = `${n === 1 ? 'needs' : 'need'} ${SKILL_LABEL[skill]}`;
+        parts.push(`${plural(n, `${label} post`)} ${certified > 0 ? `now ${need}` : `no longer ${need}`}`);
+      }
     }
   }
   return parts.length ? parts.join('; ') : 'no change';
