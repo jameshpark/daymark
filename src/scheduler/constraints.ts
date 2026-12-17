@@ -89,7 +89,8 @@ export class Bookings {
   }
 }
 
-const noKey = (staffId: string, p: Post) => `${staffId} ${p.date} ${p.shift} ${p.role} ${p.skill}`;
+/** A no is to working that shift in that role, whichever post's certification tag the ask named. */
+const noKey = (staffId: string, p: Post) => `${staffId} ${p.date} ${p.shift} ${p.role}`;
 
 function span(date: IsoDate, shift: Shift): [number, number] {
   const start = dayNumber(date) * 24 + SHIFT_INFO[shift].start;

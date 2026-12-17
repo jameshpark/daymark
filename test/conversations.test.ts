@@ -1215,3 +1215,24 @@ test("a one-day requirement change opens the phone's day picker on that day", as
   const applied = c.apply();
   assert.equal(applied.change && firstChanged(applied.change, weekDates(MON)), '2026-12-19');
 });
+
+test("a no is to the shift, whichever post's certification the ask named: the fill passes over every post on it", async () => {
+  const c = await conversation();
+  c.show('2026-12-21');
+  const asked = await c.say('I asked Maria about Sat Dec 26 day CNA');
+  assert.ok(c.pending(), asked.text);
+  c.apply();
+  await c.say('Maria said no');
+  c.apply();
+  assert.deepEqual(
+    c.world().offers.map((o) => `${o.staffId} ${o.post.date} ${o.post.shift} ${o.status}`),
+    ['maria-garcia 2026-12-26 day declined'],
+  );
+  const fill = await c.say('Fill all open shifts');
+  const maria = fill.details.proposal?.diff.added.filter((a) => a.staffId === 'maria-garcia') ?? [];
+  assert.ok(maria.length > 0);
+  assert.deepEqual(
+    maria.filter((a) => a.date === '2026-12-26'),
+    [],
+  );
+});
