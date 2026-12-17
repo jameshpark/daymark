@@ -91,7 +91,18 @@ const cases: [string, unknown][] = [
   ['Can you fill the open shifts?', { name: 'fill', input: WEEK }],
   ['Fill next week', { name: 'fill', input: { start: '2026-12-21', end: '2026-12-27' } }],
   ['Fill this weekend', { name: 'fill', input: { start: SAT, end: '2026-12-20' } }],
-  ['Fill next weekend', { name: 'fill', input: { start: '2026-12-26', end: '2026-12-27' } }],
+  // "Next weekend" on a Wednesday is this coming one or the one after, so it asks.
+  [
+    'Fill next weekend',
+    {
+      kind: 'reply',
+      text: 'Which weekend: Sat Dec 19 and Sun Dec 20, or Sat Dec 26 and Sun Dec 27?',
+      choices: [
+        { label: 'Sat Dec 19 and Sun Dec 20', message: 'Fill Sat Dec 19 and Sun Dec 20' },
+        { label: 'Sat Dec 26 and Sun Dec 27', message: 'Fill Sat Dec 26 and Sun Dec 27' },
+      ],
+    },
+  ],
   [
     'Fill Saturday and Sunday day and night',
     { name: 'fill', input: { start: SAT, end: '2026-12-20', shifts: ['day', 'night'] } },

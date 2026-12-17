@@ -1040,9 +1040,14 @@ function endLeave(p: Parts): Interpretation | null {
   const [shift, ...moreShifts] = w.shifts;
   if (moreShifts.length || w.roles.length) return null;
   if (!w.named) throw new Ask(`Which day isn't ${staff} out after all?`);
-  const run = oneRun(w.dates, (days) => `${staff} isn't out ${days}${shift ? ` ${shift}` : ''} after all`);
+  const say = (days: string) => `${staff} isn't out ${days}${shift ? ` ${shift}` : ''} after all`;
   const kind = namedKind(p.scope);
-  return call('end_leave', { staff, ...run, ...given({ kind, shift }) });
+  // Taking back a call-out reads its days as the call-out did, so it lands on the same leave.
+  const dates = calledOutOn(p, w.dates, kind === null || kind === 'sick' || kind === 'unavailable', (d) => ({
+    label: formatDates(d),
+    message: say(formatDates(d)),
+  }));
+  return call('end_leave', { staff, ...oneRun(dates, say), ...given({ kind, shift }) });
 }
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [

@@ -210,14 +210,20 @@ const MATCHERS: Matcher[] = [
   [/^tonight/, (_m, ctx) => [exact([ctx.today]), { kind: 's', shift: 'night' }]],
   [
     /^(?:this|the|next|last|previous|following) week(?:end)?(?! of)|^(?:the )?weekend/,
-    (m, ctx) => {
+    (m, ctx, span) => {
       const [which = 'the'] = m[0].split(' ');
       const offset = { next: 7, last: -7, previous: -7, following: 7 }[which] ?? 0;
       if (m[0].endsWith('weekend')) {
-        // "Next weekend" is the one in next week, as "next week" is.
-        const sat = addDays(ctx.week, 5 + offset);
         if (which === 'the' || which === 'weekend')
           return [{ kind: 'd', how: 'weekday', dates: [], weekdays: [6, 7] }];
+        // "Next weekend" could be the coming one or the one after, as "next Saturday" could.
+        if (which === 'next') {
+          const options = [5, 12]
+            .map((d) => addDays(ctx.week, d))
+            .map((sat) => `${formatDay(sat)} and ${formatDay(addDays(sat, 1))}`);
+          throw new Ambiguous({ text: `Which weekend: ${options.join(', or ')}?`, span: span(), options });
+        }
+        const sat = addDays(ctx.week, 5 + offset);
         return [exact([sat, addDays(sat, 1)])];
       }
       return [{ kind: 'd', how: 'week', dates: weekDates(addDays(ctx.week, offset)), weekdays: ALL_DAYS }];

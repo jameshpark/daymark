@@ -1013,6 +1013,19 @@ test('a named booking still books someone with an ask out, with a warning, and t
   assert.ok(!c.world().assignments.some((a) => a.staffId === 'lily-chen' && a.date === '2026-12-17'));
 });
 
+test('taking back a call-out reads its weekday as the call-out did, so it lands on the same leave', async () => {
+  const c = await conversation();
+  assert.match((await c.say('Maria is out Monday')).text, /^Maria Garcia unavailable Mon Dec 21/);
+  c.apply();
+  const back = await c.say("Maria isn't out Monday after all");
+  assert.match(back.text, /^Maria Garcia is no longer out Mon Dec 21/);
+  c.apply();
+  assert.deepEqual(
+    c.world().absences.filter((a) => a.staffId === 'maria-garcia' && a.start >= '2026-12-16'),
+    [],
+  );
+});
+
 test('a change to how many posts need a certification says so, even when nothing newly opens', async () => {
   const c = await conversation();
   const more = await c.say('This Thursday day shift needs 2 CNAs, 2 with memory care');

@@ -37,7 +37,6 @@ const MODES = {
  * Any change here, better or worse, shows up as a failure until it's recorded.
  */
 const GRAMMAR_MISSES = new Map<string, Verdict>([
-  ['Fill next weekend nights', 'wrong preview'],
   ['Should we have 3 CNAs on Saturday day shift', 'wrong answer'],
   ['Should we have 3 CNAs on Saturday day shift?', 'wrong answer'],
   ['Would it help to fill Saturday?', 'wrong answer'],
