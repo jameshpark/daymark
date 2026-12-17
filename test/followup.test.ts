@@ -80,6 +80,10 @@ test('the model is told which post the newest change left open', async () => {
     systems.at(-1) ?? '',
     /^The newest change left open: Sat Dec 19 day CNA · memory care\. In a cover question, "it", "her shift" or "that shift" means that post\.$/m,
   );
+  // Who is out and when, never the kind of leave.
+  const away = /^Away this week: (.*)$/m.exec(systems.at(-1) ?? '')?.[1] ?? '';
+  assert.match(away, /Maria Garcia out 2026-12-19/);
+  assert.doesNotMatch(away, /pto|sick|personal|unavailable/i);
 });
 
 test('a message the reader cannot place changes nothing and offers what it could have meant', async () => {

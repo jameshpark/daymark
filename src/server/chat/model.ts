@@ -114,11 +114,12 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     });
     return `${formatDay(date)} (${date})${date < ctx.today ? ', past' : ''}: ${cells.join(' | ')}`;
   });
+  // Who is out and when, never why: the kind of leave stays on this side.
   const away = world.absences
     .filter((a) => a.end >= ctx.week && a.start <= addDays(ctx.week, 6))
     .map(
       (a) =>
-        `${names.get(a.staffId)} ${a.kind}${a.shift ? ` (${a.shift} only)` : ''} ${a.start}${a.end === a.start ? '' : ` to ${a.end}`}`,
+        `${names.get(a.staffId)} out${a.shift ? ` (${a.shift} only)` : ''} ${a.start}${a.end === a.start ? '' : ` to ${a.end}`}`,
     );
   const short = days.filter((d) => d >= ctx.today).flatMap((d) => shortages(world, d).map(describeShortage));
   const asks = world.offers
