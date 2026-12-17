@@ -234,11 +234,11 @@ function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> 
   const notes = [...plan.notes, ...remaining];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
-  // A gap the roster can't cover however the day is arranged ends in outside cover, never a search.
+  // A gap the roster can't cover however the day is arranged needs outside cover too, after whatever asking still closes.
   const short = after && shortageFor(after, gap.post);
-  const fixes = !after ? [] : short ? [outsideFix(gap.post)] : fixesFor(after, gap.post);
+  const fixes = !after ? [] : [...fixesFor(after, gap.post), ...(short ? [outsideFix(gap.post)] : [])];
   if (short) {
-    notes.push(shortageLine(short));
+    notes.push(withInternal(shortageLine(short), fixes));
   } else if (gap && fixes.length) {
     notes.push(
       `Nobody can take ${describePost(gap.post)} as things stand. Ways to close it, fewest people first:`,
@@ -317,18 +317,28 @@ function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
 
+/** A proven shortage's line, and when asking or a move still closes part of it, that those come first. */
+function withInternal(line: string, fixes: readonly { kind: string }[]): string {
+  return fixes.some((f) => f.kind !== 'outside')
+    ? `${line} Asking or a move can still close the rest, fewest people first:`
+    : line;
+}
+
+/** How many posts exactly like `post` are open on its date. */
+const openLike = (world: World, post: Post) =>
+  openPosts(world, [post.date]).filter((p) => samePost(p, post)).length;
+
 /**
  * Who could take a post, from the same search the inspector and the no-backup
  * mark use: the top three, or "no direct cover" with the ways to close it a gap
  * reply would give.
  */
-function whoCould(
-  t: Takeover,
-  lead = t.left
+function whoCould(t: Takeover, lead?: string, skill: Skill | null = null): Reply {
+  // An open post counts every one like it, so two open read as two.
+  const count = t.left ? 1 : Math.max(1, openLike(t.world, t.post));
+  lead ??= t.left
     ? `If ${firstName(t.left)} can't make it, for ${describePost(t.post)}:`
-    : `For ${describePost(t.post)}:`,
-  skill: Skill | null = null,
-): Reply {
+    : `For ${describePost(t.post)}${count > 1 ? ` (${count} open)` : ''}:`;
   const named = (list: typeof t.ranking.eligible) =>
     list.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
   if (skill) {
@@ -354,8 +364,8 @@ function whoCould(
   const why = explainGap(t.world.staff, t.post, t.ranking);
   const text = `${lead} no direct cover (${why}).`;
   if (fixes.some((f) => f.kind === 'outside')) {
-    return reply(`${text} ${noFix ?? ''}`.trim(), true, {
-      gaps: [{ ...t.post, count: 1, reason: why }],
+    return reply(withInternal(`${text} ${noFix ?? ''}`.trim(), fixes), true, {
+      gaps: [{ ...t.post, count, reason: why }],
       fixes,
     });
   }
@@ -367,7 +377,7 @@ function whoCould(
     );
   }
   return reply(`${text} Ways to close it, fewest people first:`, true, {
-    gaps: [{ ...t.post, count: 1, reason: why }],
+    gaps: [{ ...t.post, count, reason: why }],
     fixes,
   });
 }
@@ -1265,13 +1275,15 @@ export const OPERATIONS = {
     description:
       'Answer what a date needs, by shift and role: the total, how many with a certification, whether that comes ' +
       'from the weekly rule or a one-off for that date, and who is booked against it. For "Are 3 CNAs required ' +
-      'Saturday day?" pass the count asked about.',
+      'Saturday day?" pass the count asked about, and the skill too when the count is of certified staff, as in ' +
+      '"Are 2 memory care CNAs required?".',
     readOnly: true,
     input: z.strictObject({
       date,
       shift: shiftSchema.optional(),
       role: roleSchema.optional(),
       count: z.number().int().min(0).optional(),
+      skill: skillSchema.optional(),
     }),
     run: (world, input) => {
       const cells = coverageOn(world, input.date).filter(
@@ -1296,12 +1308,15 @@ export const OPERATIONS = {
       };
       const [only, ...more] = cells;
       if (only && !more.length) {
+        // A count of certified staff is checked against the certified posts, not the total.
+        const needed = !input.skill
+          ? only.rule.total
+          : only.rule.skill === input.skill
+            ? only.rule.skilled
+            : 0;
+        const asked = input.skill ? `${input.count} with ${SKILL_LABEL[input.skill]}` : `${input.count}`;
         const verdict =
-          input.count === undefined
-            ? ''
-            : only.rule.total === input.count
-              ? 'Yes: '
-              : `No, not ${input.count}: `;
+          input.count === undefined ? '' : needed === input.count ? 'Yes: ' : `No, not ${asked}: `;
         return reply(`${verdict}${when} needs ${line(only)}`);
       }
       const label = (c: (typeof cells)[number]) => (input.shift ? '' : `${SHIFT_INFO[c.shift].label}: `);

@@ -862,10 +862,11 @@ function staffingNeed(scope: Scope): Interpretation {
   if (!scope.datesNamed || !date) throw new Ask('Which day?');
   if (more.length) throw new Ask(`Which day: ${listOf(scope.dates.map(formatDay), 'or')}?`);
   const count = scope.items.find((i) => i.kind === 'c')?.count;
+  const skill = scope.items.find((i) => i.kind === 'k')?.skill;
   return call('staffing_need', {
     date,
     ...given({ shift: scope.shifts?.[0], role: scope.roles?.[0] }),
-    ...(count !== undefined && { count }),
+    ...(count !== undefined && { count, ...given({ skill }) }),
   });
 }
 

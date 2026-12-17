@@ -31,24 +31,28 @@ async function hardSaturday() {
   return { c, ben };
 }
 
-test('a proven shortage shows its arithmetic and offers outside cover in place of asks', async () => {
+test('a proven shortage shows its arithmetic, the asks that still close part of it, and the outside cover the rest needs', async () => {
   const { c, ben } = await hardSaturday();
   assert.deepEqual(shortages(c.world(), SAT).map(describeShortage), [
     'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts.',
   ]);
   assert.match(ben.text, /^Ben Hall out sick Sat Dec 19/);
   const cover = await c.say('Who can cover Saturday day CNA?');
+  assert.match(cover.text, /^For Sat Dec 19 day CNA · memory care \(2 open\): no direct cover/);
   assert.match(
     cover.text,
-    /Caleb and Priya can cover at most 2 of the 3 certified posts\. However the day is arranged, one stays open without outside cover\.$/,
+    /Caleb and Priya can cover at most 2 of the 3 certified posts\. However the day is arranged, one stays open without outside cover\. Asking or a move can still close the rest, fewest people first:$/,
   );
   assert.deepEqual(
     cover.details.fixes?.map((f) => [f.label, f.kind]),
-    [['Draft an outside-cover request', 'outside']],
+    [
+      ['Ask Caleb', 'ask'],
+      ['Draft an outside-cover request', 'outside'],
+    ],
   );
 });
 
-test('the open post in the inspector shows the same arithmetic and outside cover, not a search that came up empty', async () => {
+test('the open post in the inspector shows the same arithmetic beside the asks still worth making and outside cover', async () => {
   const { c } = await hardSaturday();
   const view = inspectView(c.world(), { date: SAT, shift: 'day', role: 'CNA', skill: 'memory_care' });
   assert.equal(
@@ -57,7 +61,56 @@ test('the open post in the inspector shows the same arithmetic and outside cover
   );
   assert.deepEqual(
     view.fixes.map((f) => [f.label, f.kind]),
-    [['Draft an outside-cover request', 'outside']],
+    [
+      ['Ask Caleb', 'ask'],
+      ['Draft an outside-cover request', 'outside'],
+    ],
+  );
+});
+
+test('the same shortage reads the same whichever came first, Ben calling out or Caleb agreeing', async () => {
+  // Ben out first: Caleb can still close one of the two, outside cover the other.
+  const first = (await hardSaturday()).c;
+  await first.say('Ask Caleb to work Saturday day CNA');
+  const yes = await first.say('Caleb agreed to work Saturday day');
+  assert.ok(yes.details.proposal, yes.text);
+  first.apply();
+  const after = await first.say('Who can cover Saturday day CNA?');
+  assert.match(after.text, /^For Sat Dec 19 day CNA · memory care: no direct cover/);
+  assert.match(after.text, /However the day is arranged, one stays open without outside cover\.$/);
+  assert.deepEqual(
+    after.details.fixes?.map((f) => f.kind),
+    ['outside'],
+  );
+  assert.deepEqual(shortages(first.world(), SAT).map(describeShortage), [
+    'Sat Dec 19 is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts.',
+  ]);
+});
+
+test("recording Caleb's no counts every post still open, and who can cover it lists them all", async () => {
+  const { c } = await hardSaturday();
+  const draft = await c.say('Ask Caleb to work Saturday day CNA');
+  await c.press(draft, 'Mark as asked');
+  c.apply();
+  const no = await c.say('Caleb said no');
+  assert.match(
+    no.text,
+    /^Caleb Reed said no to Sat Dec 19 day CNA · memory care · 2 memory care CNAs still open/,
+  );
+  c.apply();
+  const cover = await c.say('Who can cover it?');
+  assert.match(cover.text, /^For Sat Dec 19 day CNA · memory care \(2 open\): /);
+});
+
+test('a post short of RNs still lists who could be asked or moved, so the roster is not called empty', async () => {
+  const c = await conversation();
+  await c.say('This Saturday day needs 5 RNs');
+  c.apply();
+  const view = inspectView(c.world(), { date: SAT, shift: 'day', role: 'RN', skill: null });
+  assert.match(view.noFix ?? '', /^Sat Dec 19 is short at least 2: /);
+  assert.deepEqual(
+    view.fixes.map((f) => f.kind),
+    ['ask', 'move', 'outside'],
   );
 });
 

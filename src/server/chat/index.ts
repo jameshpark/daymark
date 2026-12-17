@@ -60,15 +60,31 @@ function contextFor(week: string, now: Date, opened: readonly Post[] = []): Cont
   };
 }
 
-/** The posts the newest applied change left open that nobody has taken since. */
+/**
+ * What's open now on the shifts the newest applied change touched, each post
+ * once: the posts it booked, freed, asked about or left open. Read from the
+ * schedule as it stands, so a post someone took since drops out and one still
+ * open stays, however many the change listed.
+ */
 function openedByLast(store: Store): Post[] {
-  const gaps = listMessages(store).findLast((m) => m.change)?.details.gaps ?? [];
-  if (!gaps.length) return [];
-  const world = loadWorld(store);
-  const open = openPosts(world, [...new Set(gaps.map((g) => g.date))]);
-  return gaps
-    .map(({ date, shift, role, skill }) => ({ date, shift, role, skill }))
-    .filter((p) => open.some((q) => samePost(q, p)));
+  const last = listMessages(store).findLast((m) => m.change);
+  if (!last?.change) return [];
+  const { diff } = last.change;
+  const posts = [
+    ...diff.added,
+    ...diff.removed,
+    ...diff.offers.map((o) => o.post),
+    ...(last.details.gaps ?? []),
+  ];
+  // A rule change touches its shift's posts whatever their certification.
+  const shifts = diff.overrides;
+  const dates = [...new Set([...posts, ...shifts].map((p) => p.date))];
+  const open = openPosts(loadWorld(store), dates).filter(
+    (p) =>
+      posts.some((q) => samePost(q, p)) ||
+      shifts.some((q) => q.date === p.date && q.shift === p.shift && q.role === p.role),
+  );
+  return open.filter((p, i) => open.findIndex((q) => samePost(q, p)) === i);
 }
 
 const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>
@@ -100,7 +116,7 @@ function headline(outcome: Write): string {
   const [first] = gaps;
   const alike = first && gaps.every((g) => g.role === first.role && g.skill === first.skill);
   const post = alike
-    ? `${ROLE_LABEL[first.role]}${first.skill ? ` (${SKILL_LABEL[first.skill]})` : ''}`
+    ? `${first.skill ? `${SKILL_LABEL[first.skill]} ` : ''}${ROLE_LABEL[first.role]}`
     : 'post';
   const asks = fixes.filter((f) => f.kind === 'ask').length;
   const moves = fixes.filter((f) => f.kind === 'move').length;
@@ -117,6 +133,7 @@ function headline(outcome: Write): string {
     counts,
     asks && `${plural(asks, 'person', 'people')} to ask`,
     moves && plural(moves, 'possible move'),
+    fixes.some((f) => f.kind === 'outside') && 'needs outside cover',
   ]
     .filter(Boolean)
     .join(' · ');

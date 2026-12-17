@@ -74,7 +74,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
           <h3>{person ? `If ${firstName(person)} can’t make it` : 'Could cover'}</h3>
           {view.options.length === 0 ? (
             <p className="note">
-              {view.fixes.some((f) => f.kind === 'outside')
+              {view.fixes.length > 0 && view.fixes.every((f) => f.kind === 'outside')
                 ? 'Nobody on the roster can take it.'
                 : view.fixes.length > 0
                   ? `No direct cover: nobody ${holder ? 'else ' : ''}could take this without asking.`

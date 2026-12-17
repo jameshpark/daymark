@@ -106,7 +106,7 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
 
   // 5. Ben calls out. Maria's PTO stays, and the roster can't cover the day however it's arranged.
   const out = await c.say('Ben called out sick Saturday');
-  assert.equal(out.text, 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open');
+  assert.equal(out.text, 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open · needs outside cover');
   assert.deepEqual(out.details.notes, [SHORT]);
   assert.deepEqual(
     out.details.fixes?.map((f) => [f.label, f.message, f.kind]),

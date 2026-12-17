@@ -53,9 +53,9 @@ export const noDirectCover = (t: Takeover) => t.needed && t.ranking.eligible.len
  */
 export function waysToClose(t: Takeover): { fixes: FixView[]; noFix: string | null } {
   if (!noDirectCover(t)) return { fixes: [], noFix: null };
-  // A post the roster can't cover however the day is arranged ends in outside cover, never a search.
-  const short = !t.left && shortageFor(t.world, t.post);
-  if (short) return { fixes: [outsideFix(t.post)], noFix: shortageLine(short) };
   const fixes = fixesFor(t.world, t.post, t.holder && t.left ? { held: t.holder, staff: t.left } : null);
+  // A post the roster can't cover however the day is arranged needs outside cover too, after whatever asking still closes.
+  const short = !t.left && shortageFor(t.world, t.post);
+  if (short) return { fixes: [...fixes, outsideFix(t.post)], noFix: shortageLine(short) };
   return { fixes, noFix: fixes.length ? null : noRepair(t.world, t.post) };
 }

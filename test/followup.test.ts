@@ -159,6 +159,20 @@ test('"Are 3 CNAs required Saturday day?" answers from the rules, then from a on
   );
 });
 
+test('a count of certified staff is checked against the certified posts, not the total', async () => {
+  const c = await conversation();
+  await c.say('This Saturday day shift needs 3 CNAs, 2 with memory care');
+  c.apply();
+  const booked =
+    'Sat Dec 19 day needs 3 CNAs, 2 with memory care (a one-off for Sat Dec 19). Booked: Maria Garcia and Rose Baker.';
+  assert.equal((await c.say('Are 2 memory care CNAs required Saturday day?')).text, `Yes: ${booked}`);
+  assert.equal(
+    (await c.say('Are 3 memory care CNAs required Saturday day?')).text,
+    `No, not 3 with memory care: ${booked}`,
+  );
+  assert.equal((await c.say('Are 3 CNAs required Saturday day?')).text, `Yes: ${booked}`);
+});
+
 test("a full day says why the person can't take over in their own role, once per weekday", async () => {
   const c = await conversation();
   assert.equal(
