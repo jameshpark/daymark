@@ -2,19 +2,21 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { z } from 'zod';
 import {
   applyRequestSchema,
+  cancelRequestSchema,
   chatRequestSchema,
   inspectQuerySchema,
   type TranscriptView,
 } from '../domain/api';
 import { localIsoDate } from '../domain/dates';
 import { isoDateSchema } from '../domain/model';
-import { apply, respond, type Chat } from './chat';
+import { apply, cancel, respond, type Chat } from './chat';
 import type { Store } from './db';
 import { listMessages, loadWorld } from './repo';
 import { inspectView, scheduleView } from './views';
 
 /**
- * The JSON API. Reads are plain GETs; the only writes are a chat turn and applying a preview. A turn the
+ * The JSON API. Reads are plain GETs. A chat turn writes only an undo; the schedule changes when a
+ * preview is applied, and cancelling one writes nothing. A turn the
  * server declines is still a 200 with `ok: false`, because the reply is the answer.
  * 400 is kept for requests the web app would never send.
  */
@@ -42,6 +44,12 @@ export function api(store: Store, chat: Chat, now = () => new Date()): express.R
     const request = applyRequestSchema.safeParse(req.body);
     if (!request.success) return badRequest(res, request.error);
     res.json(apply(store, request.data, now()));
+  });
+
+  router.post('/chat/cancel', (req, res) => {
+    const request = cancelRequestSchema.safeParse(req.body);
+    if (!request.success) return badRequest(res, request.error);
+    res.json(cancel(store, request.data));
   });
 
   router.get('/inspect', (req, res) => {

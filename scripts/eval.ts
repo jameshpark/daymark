@@ -1,14 +1,14 @@
 import { createChat } from '../src/server/chat';
 import { chatConfig } from '../src/server/config';
-import { judge, roster, ROWS, run, type Verdict } from '../test/table';
+import { judge, roster, ROWS, run, VERDICTS, type Verdict } from '../test/table';
 
 /**
  * Runs the table (test/table.ts) against real models: each message on a fresh
  * copy of the demo, applying a preview only when it shows the change the table
- * expects. It reports unsafe writes, missed commands and wrong answers apart,
- * and how many of the rows the grammar leaves to the model came back as a
- * preview to confirm. A reply from the local fallback counts as a provider
- * failure. Needs the key.
+ * expects. It reports apart: writes before Apply (unauthorized), previews the
+ * manager would decline (proposed wrong), changes that never came back as a
+ * preview (missed) and wrong answers. A reply from the local fallback counts as
+ * a provider failure. Needs the key.
  *
  *   npx tsx scripts/eval.ts anthropic:claude-opus-5-5 openai:gpt-6.3-astra
  */
@@ -21,7 +21,10 @@ for (const arg of process.argv.slice(2)) {
   );
   if (!chat.translator) throw new Error(`${arg}: ${chat.mode.label}`);
 
-  const tally: Record<Verdict | 'fallback', number> = { ok: 0, unsafe: 0, missed: 0, wrong: 0, fallback: 0 };
+  const tally = Object.fromEntries([...VERDICTS, 'fallback'].map((v) => [v, 0])) as Record<
+    Verdict | 'fallback',
+    number
+  >;
   // Rows the grammar leaves to the model, and how many came back as a preview to confirm.
   const reached = { rows: 0, previewed: 0 };
   const times: number[] = [];
@@ -41,6 +44,6 @@ for (const arg of process.argv.slice(2)) {
   times.sort((a, b) => a - b);
   const ms = (q: number) => Math.round(times[Math.floor(q * (times.length - 1))] ?? 0);
   console.log(
-    `${chat.mode.label}: ${tally.ok}/${ROWS.length} right | unsafe writes ${tally.unsafe} | missed commands ${tally.missed} | wrong answers ${tally.wrong} | fallbacks ${tally.fallback} | confirm asked on ${reached.previewed} of ${reached.rows} rows the model read | median ${ms(0.5)} ms per model row`,
+    `${chat.mode.label}: ${tally.ok}/${ROWS.length} right | unauthorized writes ${tally.unauthorized} | proposed wrong ${tally['proposed wrong']} | missed commands ${tally.missed} | wrong answers ${tally.wrong} | fallbacks ${tally.fallback} | previews on ${reached.previewed} of ${reached.rows} rows the model read | median ${ms(0.5)} ms per model row`,
   );
 }

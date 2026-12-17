@@ -142,27 +142,27 @@ const reply = (text: string, ok = true): Reply => ({ kind: 'reply', ok, text });
  */
 function fromPlan(world: World, plan: Plan): Outcome {
   if (!plan.ok) return { ...reply(plan.reason, false), details: choices(plan.choices ?? []) };
-  const text = [`${plan.summary}.`, ...plan.notes];
+  const notes = [...plan.notes];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
   const fixes = after ? fixesFor(after, gap.post) : [];
   if (gap && fixes.length) {
-    text.push(
+    notes.push(
       `Nobody can take ${describePost(gap.post)} as things stand. Ways to close it, fewest people first:`,
     );
   } else if (after && plan.gaps.length === 1) {
-    text.push(`${noRepair(after, gap.post)} Nobody could take it by agreeing to a stretch either.`);
+    notes.push(`${noRepair(after, gap.post)} Nobody could take it by agreeing to a stretch either.`);
   }
   return {
     kind: 'write',
     summary: plan.summary,
+    does: plan.does,
     edit: plan.edit,
-    text: text.join(' '),
+    text: [`${plan.summary}.`, ...notes].join(' '),
+    notes,
     details: {
       gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })),
-      ...(fixes.length && {
-        fixes,
-      }),
+      ...(fixes.length && { fixes }),
     },
   };
 }

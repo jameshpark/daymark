@@ -1,6 +1,7 @@
 import {
   MAX_MESSAGE,
   type ApplyRequest,
+  type CancelRequest,
   type ChatRequest,
   type ChatResponse,
   type ModeView,
@@ -11,7 +12,17 @@ import type { ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
 import { choices, execute, isOperation, OPERATIONS, type Context, type OperationName } from '../operations';
-import { lastReplyChange, loadWorld, messageDetails, recentRequests, undoTarget } from '../repo';
+import {
+  headChange,
+  lastReplyChange,
+  listMessages,
+  loadWorld,
+  messageDetails,
+  recentRequests,
+  undoTarget,
+} from '../repo';
+import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
+import { plural } from '../../domain/text';
 import { runTurn, type Outcome } from '../turn';
 import { read, type Interpretation, type Reading } from './local';
 import { createTranslator, describeFailure, translate, type Translator } from './model';
@@ -20,6 +31,8 @@ const UNDO =
   /^(please )?(undo|revert|roll ?back)( (that|it|the last change|my last change|last change))?[.!]*$/i;
 /** Undo when the latest reply made the change still on top of the stack; otherwise "never mind". */
 const CANCEL = /^(please )?cancel (that|it|the last change|my last change|last change)[.!]*$/i;
+/** Sets aside a preview still waiting for Apply. */
+const DISMISS = /^(please )?(cancel|never ?mind|scrap|drop|discard)( (that|it|this))?[.!]*$/i;
 
 /** The manager's earlier messages the model sees, for "her" and "that day". Replies are never sent. */
 export const HISTORY = 4;
@@ -61,20 +74,55 @@ function decide(interpretation: Interpretation, reading: Reading, ctx: Context) 
   };
 }
 
-/** A planned write shown as a preview. Nothing is written until the manager applies this message. */
+/**
+ * The preview's first line, the one the manager decides on: what it does, then
+ * what it leaves for them. "Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move".
+ */
+function headline(outcome: Write): string {
+  const { gaps = [], fixes = [] } = outcome.details ?? {};
+  const open = gaps.reduce((n, g) => n + g.count, 0);
+  const [first] = gaps;
+  const alike = first && gaps.every((g) => g.role === first.role && g.skill === first.skill);
+  const post = alike
+    ? `${ROLE_LABEL[first.role]}${first.skill ? ` (${SKILL_LABEL[first.skill]})` : ''}`
+    : 'post';
+  const asks = fixes.filter((f) => f.kind === 'ask').length;
+  const moves = fixes.filter((f) => f.kind === 'move').length;
+  return [
+    outcome.does,
+    open && `${plural(open, post)} still open`,
+    asks && `${plural(asks, 'person', 'people')} to ask`,
+    moves && plural(moves, 'possible move'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+type Write = Extract<Outcome, { kind: 'write' }>;
+
+/**
+ * Every change comes back as this: planned, shown in full and not written. Its
+ * card lists what it adds and removes, the gaps it leaves with the ways to close
+ * them, and who has to hear about it. Only the manager's Apply on this message
+ * writes it.
+ */
 function preview(
   call: { name: OperationName; input: unknown },
-  outcome: Extract<Outcome, { kind: 'write' }>,
+  outcome: Write,
   week: string,
   head: number,
-  lead = 'Ready to apply',
+  lead = '',
 ): Outcome {
-  if (isEmptyEdit(outcome.edit)) return { kind: 'reply', ok: false, text: outcome.text };
+  // Nothing to write, but what it found still stands: the gap and the ways to close it.
+  if (isEmptyEdit(outcome.edit))
+    return { kind: 'reply', ok: false, text: outcome.text, details: outcome.details };
   return {
     kind: 'reply',
     ok: true,
-    text: `${lead}: ${outcome.summary}.`,
+    text: `${lead}${headline(outcome)}`,
     details: {
+      ...outcome.details,
+      ...(outcome.notes.length && { notes: outcome.notes }),
       proposal: {
         operation: call.name,
         input: call.input,
@@ -88,10 +136,7 @@ function preview(
   };
 }
 
-/**
- * What the model read, planned against the schedule as the turn commits. Reads
- * answer; a write only comes back as a preview to apply.
- */
+/** What was read, planned against the schedule as the turn commits. Reads answer; a change comes back as a preview. */
 function propose(interpretation: Interpretation, reading: Reading, ctx: Context, head: number) {
   return (world: World): Outcome => {
     const outcome = decide(interpretation, reading, ctx)(world);
@@ -100,16 +145,25 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
   };
 }
 
+/** The newest reply's proposal when it is still waiting for Apply: "cancel that" sets it aside. */
+function pendingProposal(store: Store): number | null {
+  const [last] = listMessages(store, 0)
+    .filter((m) => m.role === 'assistant')
+    .slice(-1);
+  const proposal = last?.details.proposal;
+  return last && proposal && proposal.applied === null && !proposal.cancelled ? last.id : null;
+}
+
 /**
- * One chat message in, one committed turn out. The local grammar reads every
- * message first, with no model call: a command it reads in full runs, a question
- * it reads is answered, and one it reads but can't settle ("Monday or Tuesday",
- * "at least 3") gets its question back. Undo, negations and, with no model,
- * everything else are decided locally too. Otherwise the model reads it, and any
- * change it picks comes back as a preview the manager applies. A model failure falls back
- * to the local interpreter and says so on the reply. The model call happens
- * before the turn opens, so a slow answer meets the head check like any other
- * stale tab.
+ * One chat message in, one committed turn out, and never a change to the
+ * schedule: a change comes back as a preview, and only Apply writes it. Undo is
+ * the one message that writes, and "cancel" sets a waiting preview aside. The
+ * local grammar reads every message first, with no model call; what it reads in
+ * full it plans or answers, and what it reads but can't settle ("Monday or
+ * Tuesday", "at least 3") gets its question back. Otherwise the model reads it
+ * into the same typed operations. A model failure falls back to the local
+ * interpreter and says so on the reply. The model call happens before the turn
+ * opens, so a slow answer meets the head check like any other stale tab.
  */
 export async function respond(
   store: Store,
@@ -125,6 +179,8 @@ export async function respond(
     const text = `That's over ${MAX_MESSAGE} characters. Send one change at a time.`;
     return runTurn(store, turn, () => ({ kind: 'reply', ok: false, text }));
   }
+  const waiting = DISMISS.test(message) ? pendingProposal(store) : null;
+  if (waiting !== null) return runTurn(store, turn, () => dismiss(store, waiting));
   const cancelsChange =
     CANCEL.test(message) &&
     lastReplyChange(store) !== null &&
@@ -135,7 +191,7 @@ export async function respond(
   const reading = read(message, ctx, loadWorld(store).staff);
   if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
   if (reading.read || !translator) {
-    return runTurn(store, turn, decide(reading.local, reading, ctx));
+    return runTurn(store, turn, propose(reading.local, reading, ctx, request.head));
   }
 
   let interpretation: Interpretation;
@@ -149,7 +205,11 @@ export async function respond(
   } catch (error) {
     const fallback = `Answered by the local interpreter: ${describeFailure(translator.vendor, error)}`;
     console.warn(`${translator.label}: ${error instanceof Error ? error.message : String(error)}`);
-    return runTurn(store, { ...turn, handledBy: 'fallback', fallback }, decide(reading.local, reading, ctx));
+    return runTurn(
+      store,
+      { ...turn, handledBy: 'fallback', fallback },
+      propose(reading.local, reading, ctx, request.head),
+    );
   }
   return runTurn(store, { ...turn, handledBy: 'model' }, propose(interpretation, reading, ctx, request.head));
 }
@@ -171,6 +231,13 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
     if (proposal.applied !== null) {
       return { kind: 'reply', ok: false, text: 'That change is already applied.' };
     }
+    if (proposal.cancelled) {
+      return {
+        kind: 'reply',
+        ok: false,
+        text: 'That change was cancelled. Send it again to see it planned now.',
+      };
+    }
     const call = { name: proposal.operation, input: proposal.input };
     const outcome = execute(call.name, call.input, world, contextFor(proposal.week, now));
     if (outcome.kind !== 'write') return outcome;
@@ -183,9 +250,29 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
         outcome,
         proposal.week,
         request.head,
-        'The schedule changed since that preview, so nothing was applied. It would now be',
+        'The schedule changed since that preview, so nothing was applied. Planned again: ',
       );
     }
     return { ...outcome, applies: request.proposal };
   });
+}
+
+function dismiss(store: Store, proposal: number): Outcome {
+  const shown = messageDetails(store, proposal)?.proposal;
+  if (!shown || shown.applied !== null || shown.cancelled) {
+    return { kind: 'reply', ok: false, text: "There's no change waiting there." };
+  }
+  return {
+    kind: 'reply',
+    ok: true,
+    text: `Cancelled: ${shown.summary}. Nothing changed.`,
+    dismisses: proposal,
+  };
+}
+
+/** The manager's Cancel on a preview: nothing is written, and its Apply goes away. */
+export function cancel(store: Store, request: CancelRequest): ChatResponse {
+  return runTurn(store, { message: 'Cancel', head: headChange(store), handledBy: 'local' }, () =>
+    dismiss(store, request.proposal),
+  );
 }

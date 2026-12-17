@@ -11,6 +11,7 @@ import { headChange, loadWorld, undoTarget } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { STALE_REPLY } from '../src/server/turn';
 import { MON } from './fixtures';
+import { sendAndApply } from './session';
 
 // The model path with a scripted model: what it is sent, and what the server does with what comes back.
 
@@ -57,7 +58,13 @@ async function demo(translator: Translator) {
     const reply = response.messages.at(-1);
     return { ...response, reply: reply?.text ?? '', last: reply };
   };
-  return { store, send, applyTo, last, world: () => loadWorld(store) };
+  /** Sends and applies whatever it proposes. */
+  const act = async (message: string, via: Translator | null = translator) => {
+    const response = await sendAndApply(store, via, { message, head: headChange(store), week: MON }, NOW);
+    const reply = response.messages.at(-1);
+    return { ...response, reply: reply?.text ?? '', last: reply };
+  };
+  return { store, send, applyTo, act, last, world: () => loadWorld(store) };
 }
 
 test("a model's change is only a preview: nothing moves until Apply, which writes exactly what it showed", async () => {
@@ -69,7 +76,7 @@ test("a model's change is only a preview: nothing moves until Apply, which write
   const before = world();
 
   const preview = await send('Maria is under the weather Saturday');
-  assert.equal(preview.reply, 'Ready to apply: Maria Garcia out sick Sat Dec 19.');
+  assert.equal(preview.reply, 'Maria Garcia out sick Sat Dec 19');
   assert.equal(preview.last?.handledBy, 'model');
   assert.equal(preview.last?.change, null);
   const proposal = preview.last?.details.proposal;
@@ -100,18 +107,18 @@ test("a model's change is only a preview: nothing moves until Apply, which write
 
 test('a preview applied after the schedule moved is planned again and shown, not written', async () => {
   const { translator } = scripted([call('fill', { start: '2026-12-17', end: '2026-12-18' })]);
-  const { store, send, applyTo, world } = await demo(translator);
+  const { store, send, applyTo, act, world } = await demo(translator);
 
   const preview = await send('Sort out Thursday and Friday for me');
-  assert.match(preview.reply, /^Ready to apply: Filled 2 of 2 open shifts, Thu Dec 17 – Fri Dec 18\.$/);
-  await send('Fill Friday', null);
+  assert.equal(preview.reply, 'Fills 2 shifts');
+  await act('Fill Friday', null);
   const afterFill = world();
 
   const stale = applyTo(preview.last?.id ?? 0);
   assert.equal(stale.ok, true);
   assert.match(
     stale.reply,
-    /^The schedule changed since that preview, so nothing was applied\. It would now be: Filled 1 of 1 open shift/,
+    /^The schedule changed since that preview, so nothing was applied\. Planned again: Fills 1 shift$/,
   );
   assert.deepEqual(world(), afterFill);
   assert.equal(headChange(store), 1);
@@ -127,7 +134,7 @@ test('a command the local grammar reads in full runs without a model call', asyn
   const { send, world } = await demo(translator);
   const fill = await send('Fill all open shifts');
   assert.equal(fill.last?.handledBy, 'local');
-  assert.ok(fill.last?.change);
+  assert.ok(fill.last?.details.proposal);
   assert.equal((await send("Who's working Saturday?")).last?.handledBy, 'local');
   assert.equal(calls.length, 0);
   assert.ok(world().assignments.length > 0);
@@ -262,11 +269,11 @@ test('a slow model answer that arrives after another change is refused as stale'
         release = () => resolve([call('swap', { first: 'Jordan', second: 'Priya', date: '2026-12-15' })]);
       }),
   );
-  const { store, send, world } = await demo(translator);
+  const { store, send, act, world } = await demo(translator);
 
   const slow = send('Jordan and Priya want to trade Tuesday');
   await new Promise((resolve) => setImmediate(resolve));
-  await send('Fill all open shifts', null);
+  await act('Fill all open shifts', null);
   const afterFill = world();
   release();
 

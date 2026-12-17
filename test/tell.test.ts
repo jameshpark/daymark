@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Diff } from '../src/domain/api';
 import { whoToTell } from '../src/domain/tell';
-import { respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
 import { headChange, loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
+import { sendAndApply } from './session';
 
 // Who has to hear about a change, read off the rows the change really wrote.
 
@@ -18,7 +18,7 @@ async function demo() {
   seed(store, MON);
   const staff = loadWorld(store).staff;
   return async (message: string, week = MON) => {
-    const response = await respond(store, null, { message, head: headChange(store), week }, NOW);
+    const response = await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
     const diff = response.messages.at(-1)?.change?.diff;
     assert.ok(diff, message);
     return whoToTell(diff as Diff, staff, TODAY);

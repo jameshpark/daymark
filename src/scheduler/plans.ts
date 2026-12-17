@@ -46,11 +46,12 @@ import { describeStretch, pickReason, rank } from './rank';
 
 /**
  * A change worked out against the current schedule, not yet written. `summary`
- * names it (it's what Undo says), `gaps` are posts it couldn't fill and `notes`
- * are anything else the manager should know.
+ * names it once made (it's what Undo says), `does` names it while it's only a
+ * preview, `gaps` are posts it couldn't fill and `notes` are anything else the
+ * manager should know.
  */
 export type Plan =
-  | { ok: true; edit: Edit; summary: string; gaps: Gap[]; notes: string[] }
+  | { ok: true; edit: Edit; summary: string; does: string; gaps: Gap[]; notes: string[] }
   | { ok: false; reason: string; choices?: Choice[] };
 
 const refuse = (reason: string, choices?: Choice[]): Plan => ({
@@ -66,13 +67,13 @@ const edit = (parts: Partial<Edit>): Edit => ({
   rules: [],
   ...parts,
 });
-const done = (parts: Partial<Edit>, summary: string, gaps: Gap[] = [], notes: string[] = []): Plan => ({
-  ok: true,
-  edit: edit(parts),
-  summary,
-  gaps,
-  notes,
-});
+const done = (
+  parts: Partial<Edit>,
+  summary: string,
+  gaps: Gap[] = [],
+  notes: string[] = [],
+  does = summary,
+): Plan => ({ ok: true, edit: edit(parts), summary, does, gaps, notes });
 
 function bookingOn(world: World, staff: Staff, date: IsoDate): Assignment | undefined {
   return world.assignments.find((a) => a.staffId === staff.id && a.date === date);
@@ -284,6 +285,9 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
       ],
     },
     `Swapped ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
+    [],
+    [],
+    `Swaps ${firstName(a)} and ${firstName(b)} on ${formatDay(date)}`,
   );
 }
 
@@ -327,7 +331,13 @@ export function planReplace(
   const [freed] = opened(world, [current]);
   const when = formatShift(date, current.shift);
   if (!freed && !replacement) {
-    return done({ remove: [current] }, `Took ${firstName(staff)} off ${when}`, [], [overNote(current)]);
+    return done(
+      { remove: [current] },
+      `Took ${firstName(staff)} off ${when}`,
+      [],
+      [overNote(current)],
+      `Takes ${firstName(staff)} off ${when}`,
+    );
   }
 
   if (replacement) {
@@ -341,6 +351,9 @@ export function planReplace(
         add: [{ ...post, staffId: replacement.id, reason: `Took over from ${firstName(staff)} by request` }],
       },
       `${firstName(replacement)} took ${firstName(staff)}'s ${when}`,
+      [],
+      [],
+      `${firstName(replacement)} takes ${firstName(staff)}'s ${when}`,
     );
   }
   const post = freed ?? spare(current);
@@ -353,6 +366,9 @@ export function planReplace(
   return done(
     { remove: [current], add: [{ ...post, staffId: taker.id, reason }] },
     `${firstName(taker)} took ${firstName(staff)}'s ${when}`,
+    [],
+    [],
+    `${firstName(taker)} takes ${firstName(staff)}'s ${when}`,
   );
 }
 
@@ -433,6 +449,7 @@ export function planAssign(
       `Moved ${firstName(staff)} to ${formatShift(date, shift)}`,
       [],
       [overNote(current)],
+      `Moves ${firstName(staff)} to ${formatShift(date, shift)}`,
     );
   }
   const bookings = new Bookings(without(world, [current]));
@@ -456,6 +473,9 @@ export function planAssign(
   return done(
     { remove: [current], add: [placed, { ...freed, staffId: taker.id, reason }] },
     `Moved ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
+    [],
+    [],
+    `Moves ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
   );
 }
 
@@ -526,6 +546,8 @@ export function planFill(world: World, dates: readonly IsoDate[], only: Only): P
     { add: added },
     `Filled ${added.length} of ${plural(posts.length, `open ${what}`)}, ${when}`,
     gaps,
+    [],
+    `Fills ${plural(added.length, what)}`,
   );
 }
 
@@ -676,12 +698,14 @@ export function planCoverage(
   if (already) notes.unshift(already);
 
   const { added, gaps } = fill(after, openings);
-  const filled = `filled ${added.length} of ${plural(openings.length, 'opening')}`;
-  const summary = rules.length
-    ? `${describeByDays(rules, (c) => {
-        const [from, to] = describeCounts(c.before, c.after);
-        return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
-      })}, from ${formatDay(options.from)} on${openings.length ? `; ${filled}` : ''}`
-    : `${filled.charAt(0).toUpperCase()}${filled.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
-  return done({ rules, add: added }, summary, gaps, notes);
+  const say = (filled: string) => {
+    const of = `${filled} ${added.length} of ${plural(openings.length, 'opening')}`;
+    return rules.length
+      ? `${describeByDays(rules, (c) => {
+          const [from, to] = describeCounts(c.before, c.after);
+          return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
+        })}, from ${formatDay(options.from)} on${openings.length ? `; ${of}` : ''}`
+      : `${of.charAt(0).toUpperCase()}${of.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
+  };
+  return done({ rules, add: added }, say('filled'), gaps, notes, say('fills'));
 }

@@ -67,7 +67,12 @@ export type Choice = z.infer<typeof choiceSchema>;
  * already on the schedule change. `message` is the command that makes it, sent
  * once those people have agreed.
  */
-const fixSchema = choiceSchema.extend({ text: z.string(), cost: z.string() });
+const fixSchema = choiceSchema.extend({
+  text: z.string(),
+  cost: z.string(),
+  /** Asking someone to stretch, or moving someone already booked. */
+  kind: z.enum(['ask', 'move']),
+});
 export type FixView = z.infer<typeof fixSchema>;
 
 /** Facts a reply carries beyond its text, stored with the message so its card rebuilds after a reload. */
@@ -80,11 +85,13 @@ export const detailsSchema = z.object({
   suggestion: choiceSchema.optional(),
   /** Alternatives offered with a question back, each a complete message. */
   choices: z.array(choiceSchema).optional(),
+  /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
+  notes: z.array(z.string()).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
   fallback: z.string().optional(),
   /**
-   * A change the model read from wording the local grammar doesn't cover, planned
-   * and shown but not written. Only the manager's Apply on this message writes it.
+   * A change planned and shown but not written. Every change starts as one: only
+   * the manager's Apply on this message writes it, and Cancel sets it aside.
    */
   proposal: z
     .object({
@@ -99,6 +106,8 @@ export const detailsSchema = z.object({
       diff: diffSchema,
       /** The change Apply made, once it has. */
       applied: z.number().int().nullable(),
+      /** Set aside by the manager; it can no longer be applied. */
+      cancelled: z.boolean().optional(),
     })
     .optional(),
 });
@@ -142,6 +151,9 @@ export const applyRequestSchema = z.object({
   week: isoDateSchema,
 });
 export type ApplyRequest = z.infer<typeof applyRequestSchema>;
+
+export const cancelRequestSchema = z.object({ proposal: z.number().int() });
+export type CancelRequest = z.infer<typeof cancelRequestSchema>;
 
 export interface ChatResponse {
   /** False when nothing could be done: a refusal, a question back or a stale tab. */

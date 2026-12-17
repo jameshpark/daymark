@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
 import { headChange, loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { inspectView, scheduleView } from '../src/server/views';
 import { MON } from './fixtures';
+import { sendAndApply } from './session';
 
 const TODAY = '2026-12-16';
 const NOW = new Date(2026, 11, 16, 9);
@@ -46,7 +46,7 @@ test('the schedule opens on this week and moves across the seeded weeks', async 
 
 test('a closed week stays as worked after a rule change, and the undo target is named', async () => {
   const store = await seeded();
-  await respond(
+  await sendAndApply(
     store,
     null,
     { message: 'Weekends need 3 CNAs on day shift', head: headChange(store), week: MON },
@@ -66,7 +66,7 @@ test('a closed week stays as worked after a rule change, and the undo target is 
 test('once a week closes, chat reads match the grid and undo leaves its edits alone', async () => {
   const store = await seeded();
   const send = async (message: string, week: string, now: Date) =>
-    (await respond(store, null, { message, head: headChange(store), week }, now)).messages.at(-1)?.text;
+    (await sendAndApply(store, null, { message, head: headChange(store), week }, now)).messages.at(-1)?.text;
   await send('Weekends need 3 CNAs on day shift', MON, NOW);
   await send('Maria called out sick Sunday', MON, NOW);
 
@@ -108,7 +108,7 @@ test('the inspector ranks who could take a post and says why everyone else in th
 
 test('weeks with only leave in them can be reached', async () => {
   const store = await seeded();
-  await respond(store, null, { message: 'Maria is out Jan 5', head: headChange(store), week: MON }, NOW);
+  await sendAndApply(store, null, { message: 'Maria is out Jan 5', head: headChange(store), week: MON }, NOW);
   const view = scheduleView(store, '2027-01-04', TODAY);
   assert.equal(view.week, '2027-01-04');
   assert.deepEqual(
@@ -121,7 +121,7 @@ test('weeks with only leave in them can be reached', async () => {
 test('after the tour fills the week, only the post nobody else could take without asking has no backup', async () => {
   const store = await seeded();
   const send = (message: string) =>
-    respond(store, null, { message, head: headChange(store), week: MON }, NOW);
+    sendAndApply(store, null, { message, head: headChange(store), week: MON }, NOW);
   const thin = () => scheduleView(store, MON, TODAY).cells.flatMap((c) => c.noBackup);
 
   await send('Fill all open shifts');

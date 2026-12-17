@@ -43,7 +43,14 @@ const addOn = (date: string, staffId: string): Edit => ({
   ...blank,
   add: [{ date, shift: 'night', role: 'CNA', skill: null, staffId, reason: 'test' }],
 });
-const write = (summary: string, edit: Edit): Outcome => ({ kind: 'write', summary, edit, text: summary });
+const write = (summary: string, edit: Edit): Outcome => ({
+  kind: 'write',
+  summary,
+  does: summary,
+  edit,
+  text: summary,
+  notes: [],
+});
 const send = (store: Store, message: string, outcome: Outcome | ((w: World) => Outcome)) =>
   runTurn(store, { message, head: repo.headChange(store), handledBy: 'local' }, (world) =>
     typeof outcome === 'function' ? outcome(world) : outcome,

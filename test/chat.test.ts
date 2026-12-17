@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
-import { respond } from '../src/server/chat';
+import { apply, cancel, respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
 import { inspectView } from '../src/server/views';
-import { headChange, loadWorld } from '../src/server/repo';
+import { headChange, listMessages, loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
+import { sendAndApply } from './session';
 
 // The README tour, end to end through the local interpreter, checked against the schedule rather than the reply.
 
@@ -17,7 +18,7 @@ async function demo() {
   const { store } = await Store.open(null);
   seed(store, MON);
   const send = async (message: string, week = MON) => {
-    const response = await respond(store, null, { message, head: headChange(store), week }, NOW);
+    const response = await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
     return { ...response, reply: response.messages.at(-1)?.text ?? '' };
   };
   const world = () => loadWorld(store);
@@ -466,4 +467,42 @@ test('a fill that names no past day starts today, and a rule says which weeks it
     [...new Set(monday.messages.at(-1)?.change?.diff.added.map((a) => a.date))],
     ['2026-12-14'],
   );
+});
+
+test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothing moves', async () => {
+  const { store, world } = await demo();
+  const before = world();
+  const ask = (message: string) => respond(store, null, { message, head: headChange(store), week: MON }, NOW);
+
+  const first = (await ask('Fill all open shifts')).messages.at(-1);
+  assert.equal(first?.text, 'Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move');
+  assert.equal(first?.change, null);
+  // Before anything is written, the preview already carries what the written reply would.
+  assert.deepEqual(
+    [first?.details.gaps?.map((g) => g.reason), first?.details.fixes?.map((f) => f.kind)],
+    [
+      ['3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick'],
+      ['ask', 'ask', 'ask', 'move'],
+    ],
+  );
+  assert.deepEqual(first?.details.notes, [
+    'Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
+  ]);
+  assert.deepEqual(world(), before);
+  const dismissed = await ask('cancel that');
+  assert.equal(
+    dismissed.messages.at(-1)?.text,
+    'Cancelled: Filled 2 of 3 open shifts, Wed Dec 16 – Sun Dec 20. Nothing changed.',
+  );
+  assert.equal(listMessages(store).find((m) => m.id === first?.id)?.details.proposal?.cancelled, true);
+  const late = apply(store, { proposal: first?.id ?? 0, head: headChange(store), week: MON }, NOW);
+  assert.match(late.messages.at(-1)?.text ?? '', /^That change was cancelled\./);
+
+  const second = (await ask('Swap Jordan and Priya on Tuesday')).messages.at(-1);
+  assert.equal(second?.text, 'Swaps Jordan and Priya on Tue Dec 15');
+  cancel(store, { proposal: second?.id ?? 0 });
+  assert.deepEqual(world(), before);
+  assert.equal(headChange(store), 0);
+  // With nothing waiting, "cancel that" changes nothing either.
+  assert.equal((await ask('cancel that')).messages.at(-1)?.text, "OK, I won't change anything.");
 });

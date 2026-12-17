@@ -7,12 +7,24 @@ import * as repo from './repo';
 
 /** What a message comes to once it's been understood and planned against the current schedule. */
 export type Outcome =
-  | { kind: 'reply'; ok: boolean; text: string; details?: Details }
+  | {
+      kind: 'reply';
+      ok: boolean;
+      text: string;
+      details?: Details;
+      /** The message whose proposal the manager set aside; it's marked cancelled in the same transaction. */
+      dismisses?: number;
+    }
   | {
       kind: 'write';
+      /** What it did, for the reply once written and for Undo. */
       summary: string;
+      /** What it would do, for the preview. */
+      does: string;
       edit: Edit;
       text: string;
+      /** Everything else the reply says, kept apart so a preview can show it under its Apply. */
+      notes: string[];
       details?: Details;
       /** The message whose proposal this write applies; it's marked applied in the same transaction. */
       applies?: number;
@@ -65,6 +77,7 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
       if (outcome.kind === 'reply') {
         ok = outcome.ok;
         say(outcome.text, null, outcome.details);
+        if (outcome.dismisses !== undefined) markProposal(store, outcome.dismisses, { cancelled: true });
       } else if (outcome.kind === 'write') {
         const change = isEmptyEdit(outcome.edit)
           ? null
@@ -75,7 +88,8 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
               reverts: null,
             });
         say(outcome.text, change?.id ?? null, outcome.details);
-        if (outcome.applies !== undefined && change) markApplied(store, outcome.applies, change.id);
+        if (outcome.applies !== undefined && change)
+          markProposal(store, outcome.applies, { applied: change.id });
       } else {
         ok = undo(store, outcome.from, say);
       }
@@ -84,10 +98,16 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
   });
 }
 
-function markApplied(store: Store, messageId: number, changeId: number): void {
+type Proposal = NonNullable<Details['proposal']>;
+
+function markProposal(
+  store: Store,
+  messageId: number,
+  mark: Partial<Pick<Proposal, 'applied' | 'cancelled'>>,
+): void {
   const details = repo.messageDetails(store, messageId);
   if (!details?.proposal) throw new Error(`Message ${messageId} has no proposal`);
-  repo.saveDetails(store, messageId, { ...details, proposal: { ...details.proposal, applied: changeId } });
+  repo.saveDetails(store, messageId, { ...details, proposal: { ...details.proposal, ...mark } });
 }
 
 function undo(store: Store, from: IsoDate, say: (text: string, changeId: number | null) => void): boolean {

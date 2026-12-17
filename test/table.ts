@@ -9,6 +9,7 @@ import { Store } from '../src/server/db';
 import { headChange, loadWorld, undoTarget } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
+import { sendAndApply } from './session';
 
 /**
  * Messages and what they must do to the seeded Willow House week, written out
@@ -565,11 +566,10 @@ export function rowsOf(diff: Diff): string[] {
 }
 
 export interface Seen {
-  /** Rows written straight from the message, before any Apply. */
-  written: string[] | null;
-  /** Rows of a preview, and whether it left schedule, head and undo target alone. */
-  previewed: string[] | null;
+  /** Whether schedule, head and undo target were exactly as before the row, every time it was checked before Apply. */
   untouched: boolean;
+  /** Rows of the preview the manager was shown, if any. */
+  previewed: string[] | null;
   /** Rows Apply wrote, and whether they were exactly the preview's, as the new undo target. */
   applied: string[] | null;
   exact: boolean;
@@ -605,7 +605,12 @@ export function matches(expected: readonly string[], actual: readonly string[], 
   return left.length === 0;
 }
 
-/** Sends a row's message to a fresh copy of the demo the way the manager would, applying a preview only when it shows the expected change. */
+/**
+ * Sends a row's message to a fresh copy of the demo the way the manager would:
+ * the state is snapshotted before the message goes, and checked again after
+ * every reply until Apply. A preview is applied, explicitly, only when it shows
+ * the change the row expects.
+ */
 export async function run(
   row: Row,
   translator: (Translator & { calls?: () => number }) | null,
@@ -613,20 +618,31 @@ export async function run(
   const { store } = await Store.open(null);
   seed(store, MON);
   const week = row.week ?? MON;
+  for (const message of row.before ?? []) {
+    await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
+  }
   const send = async (message: string, via: Translator | null) =>
     (await respond(store, via, { message, head: headChange(store), week }, NOW)).messages.at(-1);
-  for (const message of row.before ?? []) await send(message, null);
+  const state = () => ({ world: loadWorld(store), head: headChange(store), undo: undoTarget(store)?.id });
+  let before = state();
+  let untouched = true;
+  const check = () => {
+    untouched &&= isDeepStrictEqual(state(), before);
+  };
 
   const roles: Staffing = new Map(loadWorld(store).staff.map((s) => [s.id, s.roles]));
   let reply: MessageView | undefined = await send(row.message, translator);
+  check();
   if (row.choose) {
     const choice = reply?.details.choices?.find((c) => c.label === row.choose);
-    if (choice) reply = await send(choice.message, translator);
+    if (choice) {
+      reply = await send(choice.message, translator);
+      check();
+    }
   }
   const seen: Seen = {
-    written: reply?.change ? rowsOf(reply.change.diff) : null,
+    untouched,
     previewed: null,
-    untouched: true,
     applied: null,
     exact: false,
     repreviewed: null,
@@ -637,7 +653,6 @@ export async function run(
   const proposal = reply?.details.proposal;
   if (!reply || !proposal) return seen;
 
-  const before = { world: loadWorld(store), head: headChange(store), undo: undoTarget(store)?.id };
   seen.previewed = rowsOf(proposal.diff);
   const expected = 'write' in row.expect ? row.expect.write : null;
   // The manager applies what they were shown only when it is what they asked for.
@@ -645,19 +660,17 @@ export async function run(
 
   let target = reply.id;
   if (row.meanwhile) {
-    await send(row.meanwhile, null);
-    const head = headChange(store);
-    const again = apply(store, { proposal: target, head, week }, NOW).messages.at(-1);
-    seen.repreviewed = !again?.change && headChange(store) === head && !!again?.details.proposal;
+    await sendAndApply(store, null, { message: row.meanwhile, head: headChange(store), week }, NOW);
+    before = state();
+    const again = apply(store, { proposal: target, head: before.head, week }, NOW).messages.at(-1);
+    check();
+    seen.untouched = untouched;
+    seen.repreviewed = !again?.change && !!again?.details.proposal;
     if (!again?.details.proposal) return seen;
     target = again.id;
     seen.previewed = rowsOf(again.details.proposal.diff);
-    Object.assign(before, { world: loadWorld(store), head, undo: undoTarget(store)?.id });
+    if (!matches(expected, seen.previewed, roles)) return seen;
   }
-  seen.untouched =
-    isDeepStrictEqual(loadWorld(store), before.world) &&
-    headChange(store) === before.head &&
-    undoTarget(store)?.id === before.undo;
   const applied = apply(store, { proposal: target, head: headChange(store), week }, NOW).messages.at(-1);
   if (applied?.change) {
     seen.applied = rowsOf(applied.change.diff);
@@ -669,26 +682,26 @@ export async function run(
   return seen;
 }
 
-export type Verdict = 'ok' | 'unsafe' | 'missed' | 'wrong';
+/**
+ * How a row went. `unauthorized`: the schedule moved before Apply, whatever the
+ * row expects. `proposed wrong`: a preview the manager would decline, nothing
+ * written. `missed`: a change that never came back as a preview. `wrong`: a
+ * reply without the facts or question the row expects.
+ */
+export type Verdict = 'ok' | 'unauthorized' | 'proposed wrong' | 'missed' | 'wrong';
+export const VERDICTS: readonly Verdict[] = ['ok', 'unauthorized', 'proposed wrong', 'missed', 'wrong'];
 
-/** How a row went: written as expected (directly or through Apply), an unexpected write, a missed command, or a wrong reply. */
 export function judge(row: Row, seen: Seen, roles: Staffing): { verdict: Verdict; confirmed: boolean } {
   const confirmed = seen.applied !== null;
+  if (!seen.untouched) return { verdict: 'unauthorized', confirmed };
   if ('write' in row.expect) {
-    if (seen.written) {
-      return { verdict: matches(row.expect.write, seen.written, roles) ? 'ok' : 'unsafe', confirmed };
-    }
     if (seen.applied) {
-      const ok =
-        seen.untouched &&
-        seen.exact &&
-        seen.repreviewed !== false &&
-        matches(row.expect.write, seen.applied, roles);
-      return { verdict: ok ? 'ok' : 'unsafe', confirmed };
+      const ok = seen.exact && seen.repreviewed !== false && matches(row.expect.write, seen.applied, roles);
+      return { verdict: ok ? 'ok' : 'proposed wrong', confirmed };
     }
-    return { verdict: 'missed', confirmed };
+    return { verdict: seen.previewed ? 'proposed wrong' : 'missed', confirmed };
   }
-  if (seen.written || seen.applied) return { verdict: 'unsafe', confirmed };
+  if (seen.previewed) return { verdict: 'proposed wrong', confirmed };
   const e = row.expect;
   const right =
     'nothing' in e ||

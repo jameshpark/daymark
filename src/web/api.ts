@@ -1,5 +1,6 @@
 import type {
   ApplyRequest,
+  CancelRequest,
   ChatRequest,
   ChatResponse,
   InspectView,
@@ -32,6 +33,12 @@ export const api = {
     }),
   apply: (request: ApplyRequest) =>
     call<ChatResponse>('/api/chat/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    }),
+  cancel: (request: CancelRequest) =>
+    call<ChatResponse>('/api/chat/cancel', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),

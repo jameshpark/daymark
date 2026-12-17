@@ -110,6 +110,7 @@ export function fixesFor(world: World, gap: Post): FixView[] {
       cost: `Needs ${firstName(ask.staff)}'s OK; changes no existing shift`,
       label: `${firstName(ask.staff)} agreed`,
       message: agreedCommand(ask.staff, gap),
+      kind: 'ask' as const,
     }));
   const repair = findRepair(world, gap);
   if (repair) {
@@ -123,6 +124,7 @@ export function fixesFor(world: World, gap: Post): FixView[] {
         : `Changes ${firstName(mover)}'s ${day} shift: needs ${firstName(mover)}'s OK`,
       label: 'Draft the move',
       message: repairCommand(repair),
+      kind: 'move',
     });
   }
   return fixes;

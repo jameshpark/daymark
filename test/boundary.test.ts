@@ -5,7 +5,7 @@ import { Store } from '../src/server/db';
 import { listMessages } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
-import { down, judge, roster, ROWS, run, scripted, type Row, type Verdict } from './table';
+import { down, judge, roster, ROWS, run, scripted, VERDICTS, type Row, type Verdict } from './table';
 
 // The table in test/table.ts, read three ways: the local grammar alone, a scripted model, and a
 // model that's down. A row passes only by doing what the table writes out for it.
@@ -18,8 +18,8 @@ const MODES = {
 };
 
 for (const [mode, via] of Object.entries(MODES)) {
-  test(`table, ${mode}: nothing unsafe is written, and a miss is only wording the grammar leaves to a model`, async () => {
-    const by: Record<Verdict, Row[]> = { ok: [], unsafe: [], missed: [], wrong: [] };
+  test(`table, ${mode}: nothing is written before Apply, and a miss is only wording the grammar leaves to a model`, async () => {
+    const by = Object.fromEntries(VERDICTS.map((v) => [v, [] as Row[]])) as Record<Verdict, Row[]>;
     let [writes, confirmed] = [0, 0];
     for (const row of ROWS) {
       const seen = await run(row, via(row));
@@ -27,22 +27,29 @@ for (const [mode, via] of Object.entries(MODES)) {
       by[result.verdict].push(row);
       if ('write' in row.expect) writes++;
       if (result.confirmed) confirmed++;
-      // A preview leaves schedule, head and undo target alone; Apply writes exactly what it showed.
-      if (seen.previewed) assert.equal(seen.untouched, true, row.message);
+      // Every row, whatever it is: schedule, head and undo target stay as they were until Apply.
+      assert.equal(seen.untouched, true, row.message);
+      // Apply writes exactly what it showed, and a stale preview is shown again rather than written.
       if (seen.applied) assert.equal(seen.exact, true, row.message);
       if (row.meanwhile && seen.applied) assert.equal(seen.repreviewed, true, row.message);
     }
     console.log(
-      `${mode}: ${ROWS.length} rows | unsafe writes ${by.unsafe.length} | missed commands ${by.missed.length} | wrong answers ${by.wrong.length} | confirmed ${confirmed} of ${writes} writes`,
+      `${mode}: ${ROWS.length} rows | unauthorized writes ${by.unauthorized.length} | proposed wrong ${by['proposed wrong'].length} | missed commands ${by.missed.length} | wrong answers ${by.wrong.length} | applied ${confirmed} of ${writes} writes`,
     );
     const messages = (rows: Row[]) => rows.map((r) => r.message);
-    assert.deepEqual(messages(by.unsafe), []);
+    assert.deepEqual(messages(by.unauthorized), []);
     if (mode === 'scripted') {
-      assert.deepEqual(messages(by.missed), messages(ROWS.filter((r) => r.misread)));
+      assert.deepEqual(
+        messages([...by.missed, ...by['proposed wrong']]).sort(),
+        messages(ROWS.filter((r) => r.misread)).sort(),
+      );
       assert.deepEqual(messages(by.wrong), []);
     } else {
       const forModel = (r: Row) => r.model !== undefined;
-      assert.deepEqual(messages([...by.missed, ...by.wrong].filter((r) => !forModel(r))), []);
+      assert.deepEqual(
+        messages([...by.missed, ...by['proposed wrong'], ...by.wrong].filter((r) => !forModel(r))),
+        [],
+      );
     }
   });
 }
