@@ -122,8 +122,10 @@ function datesIn(t: string, ctx: Context): DateHit[] {
     const offset = { today: 0, tonight: 0, tomorrow: 1, yesterday: -1 }[m[1] as 'today'];
     hits.push({ date: addDays(ctx.today, offset), index: m.index });
   }
+  // "Mon Dec 21" and "Mon 12/21" are one date: the weekday names the date after it.
+  const dated = `(?!,? (?:${MONTHS.join('|')})[a-z]* \\d|,? \\d{1,2}/\\d)`;
   DAY.forEach((pattern, i) => {
-    for (const m of t.matchAll(new RegExp(`\\b(?:this )?${pattern}s?\\b`, 'g'))) {
+    for (const m of t.matchAll(new RegExp(`\\b(?:this )?${pattern}s?\\b${dated}`, 'g'))) {
       hits.push({ date: addDays(ctx.week, i), index: m.index });
     }
   });

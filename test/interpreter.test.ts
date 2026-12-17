@@ -125,6 +125,11 @@ const cases: [string, unknown][] = [
   ],
   ['Zelda called out Dec 19', { name: 'callout', input: { staff: 'Zelda', start: SAT, kind: 'sick' } }],
   [
+    'Zelda called out Mon Dec 21',
+    { name: 'callout', input: { staff: 'Zelda', start: '2026-12-21', kind: 'sick' } },
+  ],
+  ['Take Hannah off Sat, 12/26', { name: 'replace', input: { staff: 'Hannah', date: '2026-12-26' } }],
+  [
     'Swap Jordan and Priya on Tuesday',
     { name: 'swap', input: { first: 'Jordan', second: 'Priya', date: '2026-12-15' } },
   ],
