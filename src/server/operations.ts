@@ -279,40 +279,6 @@ function withOvernight(world: World, outcome: Write, staff: Staff, start: IsoDat
   return { ...outcome, text: `${outcome.text} ${note}`, notes: [...outcome.notes, note] };
 }
 
-/**
- * A fill books by ranking and doesn't know what the manager has asked people.
- * Anyone it books who has an ask out that day, and anyone asked about a post it
- * gives to someone else, is named so the manager can square it with them.
- */
-function withAsksOut(world: World, outcome: Write): Write {
-  const waiting = world.offers.filter((o) => o.status === 'asked');
-  const notes = outcome.edit.add.flatMap((a) => {
-    const name = nameOf(world, a.staffId);
-    return waiting.flatMap((o) => {
-      const asked = nameOf(world, o.staffId);
-      if (o.staffId === a.staffId && o.post.date === a.date) {
-        return [
-          `${name} was asked about ${describePost(o.post)} and hasn't answered; this books them on ${formatShift(a.date, a.shift)}.`,
-        ];
-      }
-      if (
-        o.staffId !== a.staffId &&
-        o.post.date === a.date &&
-        o.post.shift === a.shift &&
-        o.post.role === a.role
-      ) {
-        return [
-          `${asked} was asked about ${describePost(o.post)} and hasn't answered; this gives it to ${name}, so let ${firstNameOf(asked)} know.`,
-        ];
-      }
-      return [];
-    });
-  });
-  return notes.length ? { ...outcome, notes: [...outcome.notes, ...new Set(notes)] } : outcome;
-}
-
-const firstNameOf = (name: string) => name.split(' ')[0] ?? name;
-
 function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
@@ -699,6 +665,58 @@ function decline(world: World, staff: Staff, offer: Offer | null, post: Post): O
 }
 
 /**
+ * A no from someone booked onto the post they were asked about, after the
+ * booking: it's a call-out from that shift, previewed as one, with the no recorded.
+ */
+function lateNo(world: World, staff: Staff, q: Answered, ctx: Context): Outcome | null {
+  const booked = (o: Offer) =>
+    world.assignments.find(
+      (a) =>
+        a.staffId === staff.id &&
+        a.date === o.post.date &&
+        a.shift === o.post.shift &&
+        a.role === o.post.role,
+    );
+  const [offer, ...more] = world.offers.filter(
+    (o) =>
+      o.staffId === staff.id &&
+      o.status === 'asked' &&
+      o.post.date >= ctx.today &&
+      booked(o) &&
+      (!q.date || o.post.date === q.date) &&
+      (!q.shift || o.post.shift === q.shift) &&
+      (!q.role || o.post.role === q.role),
+  );
+  const held = offer && booked(offer);
+  if (!offer || !held || more.length) return null;
+  editable(ctx, [held.date], 'change', held.shift);
+  const no = offerChange(staff, offer.post, offer, 'declined');
+  // Planned with the no recorded, so the cover it finds never reads them as still waiting.
+  const after = afterEdit(world, edit({ offers: [no] }));
+  const outcome = fromPlan(
+    after,
+    planCallout(after, staff, held.date, held.date, 'unavailable', null, false, held.shift),
+  );
+  if (outcome.kind !== 'write') return outcome;
+  const note = `${staff.name} said no to ${describePost(offer.post)} after being booked on it, so this takes them off it.`;
+  return withOffer({ ...outcome, text: `${outcome.text} ${note}`, notes: [note, ...outcome.notes] }, no);
+}
+
+/** Anyone a named booking puts on a day they have an unanswered ask for, so the manager can square it with them. */
+function withAsksOut(world: World, outcome: Outcome): Outcome {
+  if (outcome.kind !== 'write') return outcome;
+  const notes = outcome.edit.add.flatMap((a) =>
+    world.offers
+      .filter((o) => o.status === 'asked' && o.staffId === a.staffId && o.post.date === a.date)
+      .map(
+        (o) =>
+          `${nameOf(world, a.staffId)} was asked about ${describePost(o.post)} and hasn't answered; this books them on ${formatShift(a.date, a.shift)}.`,
+      ),
+  );
+  return notes.length ? { ...outcome, notes: [...outcome.notes, ...new Set(notes)] } : outcome;
+}
+
+/**
  * "Can Lily cover for Maria Saturday?" asks the handoff question the "Give
  * Maria's Saturday to Lily" plan asks, against the post Maria's leaving opens.
  */
@@ -1014,7 +1032,7 @@ export const OPERATIONS = {
         world,
         planFill(world, ahead, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
       );
-      return outcome.kind === 'write' ? withAsksOut(world, outcome) : outcome;
+      return outcome;
     },
   }),
 
@@ -1143,7 +1161,10 @@ export const OPERATIONS = {
       editable(ctx, [input.date], 'change', input.shift);
       const replacement = input.replacement ? person(world, input.replacement) : null;
       const staff = person(world, input.staff);
-      return fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null));
+      return withAsksOut(
+        world,
+        fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null)),
+      );
     },
   }),
 
@@ -1164,7 +1185,10 @@ export const OPERATIONS = {
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
       const staff = person(world, input.staff);
-      return fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null));
+      return withAsksOut(
+        world,
+        fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null)),
+      );
     },
   }),
 
@@ -1269,6 +1293,8 @@ export const OPERATIONS = {
         editable(ctx, [found.post.date]);
         return decline(world, staff, found, found.post);
       }
+      const late = lateNo(world, staff, input, ctx);
+      if (late) return late;
       if (input.date && input.shift && input.role && input.skill !== undefined) {
         editable(ctx, [input.date]);
         const post = { date: input.date, shift: input.shift, role: input.role, skill: input.skill };

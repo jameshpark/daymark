@@ -1,11 +1,16 @@
 import {
+  firstName,
   ROLE_LABEL,
   samePost,
   type AssignmentDraft,
+  type IsoDate,
+  type Offer,
   type Post,
   type Staff,
   type World,
 } from '../domain/model';
+import { formatDay } from '../domain/dates';
+import { describePost } from '../domain/text';
 import { Bookings, summarizeBlockers } from './constraints';
 import { comparePosts } from './coverage';
 import { pickReason, rank, type Ranking } from './rank';
@@ -20,6 +25,8 @@ export interface Gap {
 export interface FillResult {
   added: AssignmentDraft[];
   gaps: Gap[];
+  /** Who it left off because an ask to them that day is still unanswered. */
+  notes: string[];
 }
 
 export function explainGap(staff: readonly Staff[], post: Post, ranking: Ranking): string {
@@ -34,17 +41,29 @@ export function explainGap(staff: readonly Staff[], post: Post, ranking: Ranking
  * Greedy fill, most constrained post first. Each round re-ranks every open post,
  * takes the one with the fewest eligible people and gives it to the best of them.
  * A post nobody can take stays open with the reason; no hard rule is ever bent.
+ * Someone with an unanswered ask that day is left for their answer, never booked
+ * around it.
  */
 export function fill(world: World, posts: readonly Post[]): FillResult {
   const bookings = new Bookings(world);
   const remaining = [...posts].sort(comparePosts);
   const added: AssignmentDraft[] = [];
   const unfilled: Post[] = [];
+  const waiting = (staffId: string, post: Post) => awaiting(world, staffId, post.date);
+  const leftOff = new Set<Offer>();
+  const ranked = (post: Post): Ranking => {
+    const ranking = rank(bookings, world.staff, post);
+    for (const e of ranking.eligible) {
+      const offer = awaiting(world, e.staff.id, post.date);
+      if (offer) leftOff.add(offer);
+    }
+    return { ...ranking, eligible: ranking.eligible.filter((e) => !waiting(e.staff.id, post)) };
+  };
 
   while (remaining.length > 0) {
     let pick: { index: number; ranking: Ranking } | null = null;
     for (const [index, post] of remaining.entries()) {
-      const ranking = rank(bookings, world.staff, post);
+      const ranking = ranked(post);
       if (!pick || ranking.eligible.length < pick.ranking.eligible.length) pick = { index, ranking };
       if (ranking.eligible.length === 0) break;
     }
@@ -68,8 +87,47 @@ export function fill(world: World, posts: readonly Post[]): FillResult {
       same.count += 1;
       continue;
     }
-    const reason = explainGap(world.staff, post, rank(bookings, world.staff, post));
+    const ranking = rank(bookings, world.staff, post);
+    const held = ranking.eligible.filter((e) => waiting(e.staff.id, post)).length;
+    const rest = { ...ranking, eligible: ranking.eligible.filter((e) => !waiting(e.staff.id, post)) };
+    const reason = held
+      ? [
+          `${held} asked and not answered yet`,
+          ...(rest.blocked.length ? [explainGap(world.staff, post, rest)] : []),
+        ].join(', ')
+      : explainGap(world.staff, post, ranking);
     gaps.push({ post, count: 1, reason });
   }
-  return { added, gaps };
+  return { added, gaps, notes: askNotes(world, added, leftOff) };
+}
+
+/** The ask to `staffId` for a post on `date` that's still waiting on their answer. */
+export function awaiting(world: World, staffId: string, date: IsoDate): Offer | undefined {
+  return (world.offers ?? []).find(
+    (o) => o.status === 'asked' && o.staffId === staffId && o.post.date === date,
+  );
+}
+
+/** Who the fill left for their answer, and anyone asked about a post it gave to someone else. */
+function askNotes(world: World, added: readonly AssignmentDraft[], leftOff: ReadonlySet<Offer>): string[] {
+  return (world.offers ?? []).flatMap((o) => {
+    if (o.status !== 'asked') return [];
+    const staff = world.staff.find((x) => x.id === o.staffId);
+    const taker = added.find(
+      (a) =>
+        a.staffId !== o.staffId &&
+        a.date === o.post.date &&
+        a.shift === o.post.shift &&
+        a.role === o.post.role,
+    );
+    const to = world.staff.find((x) => x.id === taker?.staffId);
+    if (!staff) return [];
+    const asked = `${staff.name} was asked about ${describePost(o.post)} and hasn't answered`;
+    const tell = to ? `gives it to ${to.name}, so let ${firstName(staff)} know` : '';
+    if (leftOff.has(o))
+      return [
+        `${asked}, so the fill leaves them off ${formatDay(o.post.date)}${tell ? ` and ${tell}` : ''}.`,
+      ];
+    return to ? [`${asked}; this ${tell}.`] : [];
+  });
 }

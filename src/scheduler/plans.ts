@@ -61,7 +61,7 @@ import {
   type Coverage,
 } from './coverage';
 import { describeShortage, shortages } from './capacity';
-import { fill, type Gap } from './fill';
+import { awaiting, fill, type Gap } from './fill';
 import { describeStretch, pickReason, rank } from './rank';
 
 /**
@@ -265,10 +265,10 @@ export function planCallout(
       does: `${does}; ${firstName(cover)} covers`,
     });
   }
-  const { added, gaps } = fill(after, posts);
+  const { added, gaps, notes: waiting } = fill(after, posts);
   const notes = held.length
-    ? []
-    : [`${firstName(staff)} isn't scheduled ${when}; this keeps them from being booked then.`];
+    ? waiting
+    : [`${firstName(staff)} isn't scheduled ${when}; this keeps them from being booked then.`, ...waiting];
   return done({ absences: [absence], remove: held, add: added }, summary, { gaps, notes, does });
 }
 
@@ -436,7 +436,9 @@ export function planReplace(
   }
   const post = freed ?? spare(current);
   const bookings = new Bookings(without(world, [current]));
-  const eligible = rank(bookings, world.staff, post).eligible.filter((c) => c.staff.id !== staff.id);
+  const eligible = rank(bookings, world.staff, post).eligible.filter(
+    (c) => c.staff.id !== staff.id && !awaiting(world, c.staff.id, post.date),
+  );
   const taker = eligible[0]?.staff;
   if (!taker)
     return refuse(`Nobody else can take ${firstName(staff)}'s ${describePost(post)}, so they stay on.`);
@@ -679,14 +681,14 @@ export function planFill(world: World, dates: readonly IsoDate[], only: Only): P
   const { posts, what } = openOnly(world, dates, only);
   const when = formatDates(dates);
   if (posts.length === 0) return refuse(`No open ${what}s ${when}.`);
-  const { added, gaps } = fill(world, posts);
+  const { added, gaps, notes } = fill(world, posts);
   const open = plural(posts.length, `open ${what}`);
   return done(
     { add: added },
     added.length
       ? `Filled ${added.length} of ${open}, ${when}`
       : `Can't fill ${posts.length === 1 ? 'the' : 'any of the'} ${open}, ${when}, so nothing changed`,
-    { gaps, does: `Fills ${plural(added.length, what)}` },
+    { gaps, notes, does: `Fills ${plural(added.length, what)}` },
   );
 }
 
@@ -852,7 +854,7 @@ export function planCoverage(
         c.role === p.role &&
         (c.every ? weekdayOf(c.date) === weekdayOf(p.date) && p.date >= options.from : c.date === p.date),
     );
-  const { added, gaps } = fill(after, openings);
+  const { added, gaps, notes: waiting } = fill(after, openings);
   const planned = afterEdit(world, edit({ rules, overrides, add: added }));
   const booked = [...new Set(world.assignments.map((a) => a.date))]
     .filter((d) => (only ? only.includes(d) : d >= options.from))
@@ -867,7 +869,7 @@ export function planCoverage(
   });
   if (over.length > 3)
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
-  notes.push(...beyondRoster(after, changes));
+  notes.push(...beyondRoster(after, changes), ...waiting);
   const start = only ? (only.toSorted()[0] ?? options.from) : options.from;
   if (changes.length && only) {
     const dates = changes.map((c) => c.date).toSorted();

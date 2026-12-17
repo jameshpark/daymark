@@ -191,3 +191,17 @@ test('between two people the same in every other way, the one who keeps their sh
     'Best of 2 eligible: same shift type as the days either side, where A would switch',
   );
 });
+
+test('fill: someone with an unanswered ask that day is left for their answer, and the post says why it stays open', () => {
+  const w = world({
+    staff: [person('ann')],
+    offers: [{ id: 1, staffId: 'ann', post: dayCna, status: 'asked' }],
+  });
+  const result = fill(w, [dayCna]);
+  assert.deepEqual(result.added, []);
+  assert.deepEqual(
+    result.gaps.map((g) => g.reason),
+    ['1 asked and not answered yet'],
+  );
+  assert.equal(result.notes.length, 1);
+});

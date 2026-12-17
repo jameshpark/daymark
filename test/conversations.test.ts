@@ -961,23 +961,56 @@ test('cover for a post someone still holds is said in words, and a holder over t
   );
 });
 
-test('a fill names anyone it books who has an ask out that day, and anyone asked about a post it gives away', async () => {
+test('a fill leaves anyone with an unanswered ask that day for their answer, and says so', async () => {
   const c = await conversation();
   await c.press(await c.say('Ask Rose to work Thursday day'), 'Mark as asked');
   c.apply();
   const given = await c.say('Fill Thursday');
   assert.deepEqual(given.details.notes, [
-    "Rose Baker was asked about Thu Dec 17 day CNA and hasn't answered; this gives it to Lily Chen, so let Rose know.",
+    "Rose Baker was asked about Thu Dec 17 day CNA and hasn't answered, so the fill leaves them off Thu Dec 17 and gives it to Lily Chen, so let Rose know.",
   ]);
+  assert.ok(!given.details.proposal?.diff.added.some((a) => a.staffId === 'rose-baker'));
   c.cancel();
   await c.press(await c.say('Ask Lily to work Thursday day'), 'Mark as asked');
   c.apply();
-  const booked = await c.say('Fill Thursday');
-  assert.ok(
-    booked.details.notes?.includes(
-      "Lily Chen was asked about Thu Dec 17 day CNA and hasn't answered; this books them on Thu Dec 17 day.",
-    ),
+  // With both asked, it goes to someone nobody asked.
+  const held = await c.say('Fill Thursday');
+  assert.deepEqual(
+    held.details.proposal?.diff.added.map((a) => a.staffId),
+    ['jordan-park'],
   );
+  assert.equal(held.details.notes?.length, 2);
+  c.cancel();
+  // Taking someone off without naming who covers skips them too.
+  const replaced = await c.say('Take Maria off Thursday');
+  assert.ok(
+    !replaced.details.proposal?.diff.added.some((a) => ['rose-baker', 'lily-chen'].includes(a.staffId)),
+  );
+});
+
+test('a named booking still books someone with an ask out, with a warning, and their late no reads as a call-out', async () => {
+  const c = await conversation();
+  await c.press(await c.say('Ask Lily to work Thursday day'), 'Mark as asked');
+  c.apply();
+  const put = await c.say('Put Lily on Thursday day');
+  assert.equal(put.text, 'Lily on Thu Dec 17 day CNA');
+  assert.deepEqual(put.details.notes, [
+    "Lily Chen was asked about Thu Dec 17 day CNA and hasn't answered; this books them on Thu Dec 17 day.",
+  ]);
+  c.apply();
+  const no = await c.say('Lily said no');
+  assert.match(no.text, /^Lily Chen unavailable Thu Dec 17 day/);
+  assert.equal(
+    no.details.notes?.[0],
+    'Lily Chen said no to Thu Dec 17 day CNA after being booked on it, so this takes them off it.',
+  );
+  assert.deepEqual(
+    no.details.proposal?.diff.removed.map((a) => `${a.staffId} ${a.date} ${a.shift}`),
+    ['lily-chen 2026-12-17 day'],
+  );
+  c.apply();
+  assert.equal((await c.say('Did Lily say no?')).text, 'Lily Chen said no to Thu Dec 17 day CNA.');
+  assert.ok(!c.world().assignments.some((a) => a.staffId === 'lily-chen' && a.date === '2026-12-17'));
 });
 
 test('a certified minimum above who holds it opens a post in the preview, and a new post the fill books is counted booked', async () => {
