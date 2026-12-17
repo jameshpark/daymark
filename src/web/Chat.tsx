@@ -32,7 +32,7 @@ const STARTERS = [
   { icon: WandSparkles, text: 'Fill all open shifts' },
   { icon: ListPlus, text: 'Weekends need 3 CNAs on day shift and 1 RN on nights' },
   { icon: UserRoundMinus, text: 'Maria called out sick Saturday' },
-  { icon: ArrowRightLeft, text: 'Swap Jordan and Priya on Tuesday' },
+  { icon: ArrowRightLeft, text: 'Swap Ava and Jordan on Friday' },
 ];
 
 interface Props {
