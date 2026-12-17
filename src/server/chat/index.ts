@@ -32,6 +32,10 @@ const UNDO =
 const CANCEL =
   /^(ok,? |okay,? |please )?(cancel|never ?mind|scrap|drop|discard|forget)( (that|it|this|the change|that change|the last change|my last change|last change))?(,? please)?[.!]*$/i;
 
+/** A bare yes or no while a preview waits answers the preview, which only its buttons settle. */
+const BARE_ANSWER =
+  /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|sounds good|looks good|no|nope|nah|don't)[.!]*$/i;
+
 /** How many of the manager's earlier messages the model sees, for "her" and "that day". */
 export const HISTORY = 4;
 
@@ -265,6 +269,10 @@ export async function respond(
   }
   if (UNDO.test(message))
     return runTurn(store, turn, () => ({ kind: 'undo', today: ctx.today, hour: ctx.hour }));
+  if (BARE_ANSWER.test(message) && waiting(store) !== null) {
+    const text = 'The preview above is still waiting. Apply writes it; Cancel sets it aside.';
+    return runTurn(store, turn, () => reply(text, false));
+  }
 
   const choice = chosen(store, message, !!request.drafted);
   const call = choice?.call;

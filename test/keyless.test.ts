@@ -137,3 +137,20 @@ test("a question about one person's week answers with their shifts, however it i
     assert.match((await c.say(message)).text, /^Caleb Reed, Dec 14 – 20: Mon Dec 14 day \(CNA\)/, message);
   }
 });
+
+test('a bare yes or no while a preview waits points at its buttons and leaves it waiting', async () => {
+  const c = await conversation();
+  await c.say("Give Leo's Thursday to Noah");
+  const waiting = c.pending();
+  assert.ok(waiting);
+  for (const message of ['no', 'yes', 'ok']) {
+    const reply = await c.say(message);
+    assert.equal(
+      reply.text,
+      'The preview above is still waiting. Apply writes it; Cancel sets it aside.',
+      message,
+    );
+  }
+  assert.equal(c.pending()?.id, waiting.id);
+  assert.match((await c.say('cancel')).text, /^Cancelled: /);
+});
