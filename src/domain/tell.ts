@@ -20,8 +20,10 @@ export interface Notice {
 
 export interface Telling {
   notices: Notice[];
-  /** For a big fill that only adds: "12 people have new shifts next week", shown instead of the lines. */
+  /** For a big change that only adds or only removes: "12 people have new shifts next week", shown instead of the lines. */
   summary: string | null;
+  /** When the change undoes a draft week's first fill: those people were told only if the week went out. */
+  onlyIf: string | null;
 }
 
 const HOURS: Record<Shift, string> = { day: '7a-3p', evening: '3p-11p', night: '11p-7a' };
@@ -63,7 +65,7 @@ export function whoToTell(
   today: IsoDate,
   unannounced: readonly IsoDate[] = [],
 ): Telling {
-  const diff = { ...shown, removed: shown.removed.filter((a) => !unannounced.includes(weekStartOf(a.date))) };
+  const diff = shown;
   const people = [...new Set([...diff.removed, ...diff.added].map((a) => a.staffId))];
   const notices: Notice[] = [];
   for (const staffId of people) {
@@ -87,15 +89,23 @@ export function whoToTell(
       message: `Hi ${firstName(person)}, a change to your schedule: ${parts.join('; ')}.`,
     });
   }
-  const onlyNew = diff.removed.length === 0 && notices.length > SPELLED_OUT;
+  const many = notices.length > SPELLED_OUT;
+  const drafted = diff.removed.filter((a) => unannounced.includes(weekStartOf(a.date))).map((a) => a.date);
   return {
     notices,
-    summary: onlyNew
-      ? `${plural(notices.length, 'person', 'people')} ${notices.length === 1 ? 'has' : 'have'} new shifts ${weekOf(
-          diff.added.map((a) => a.date),
-          today,
-        )}`
-      : null,
+    summary:
+      many && !diff.removed.length
+        ? `${plural(notices.length, 'person', 'people')} ${notices.length === 1 ? 'has' : 'have'} new shifts ${weekOf(
+            diff.added.map((a) => a.date),
+            today,
+          )}`
+        : many && !diff.added.length
+          ? `${plural(notices.length, 'person', 'people')} ${notices.length === 1 ? 'is' : 'are'} off shifts ${weekOf(
+              diff.removed.map((a) => a.date),
+              today,
+            )}`
+          : null,
+    onlyIf: drafted.length ? `If you already sent ${weekOf(drafted, today)} out` : null,
   };
 }
 

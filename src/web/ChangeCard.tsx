@@ -178,6 +178,7 @@ export function ChangeCard({
       {dates && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell
+          title={telling.onlyIf ? `${telling.onlyIf}, tell` : undefined}
           lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
           text={messagesText(telling.notices, staff)}
           blocked={preview ? 'Copy once applied' : outOfDate ? 'Out of date' : null}

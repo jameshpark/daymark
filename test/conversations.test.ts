@@ -613,7 +613,7 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
   assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'callout');
 });
 
-test("undoing a draft week's first fill tells nobody they're off, and the screen stays on the week shown", async () => {
+test("undoing a draft week's first fill tells people they're off only if the week went out, and the screen stays on the week shown", async () => {
   const c = await conversation();
   const staff = c.world().staff;
   c.show('2026-12-21');
@@ -627,7 +627,10 @@ test("undoing a draft week's first fill tells nobody they're off, and the screen
   assert.deepEqual(undone.details.unannounced, ['2026-12-21']);
   const diff = undone.change?.diff;
   assert.ok(diff && diff.removed.length > 20);
-  assert.deepEqual(whoToTell(diff, staff, '2026-12-16', undone.details.unannounced).notices, []);
+  // Nobody hears about a week that was never sent, so the drafts are only for if it was.
+  const telling = whoToTell(diff, staff, '2026-12-16', undone.details.unannounced);
+  assert.equal(telling.onlyIf, 'If you already sent next week out');
+  assert.match(telling.summary ?? '', /^\d+ people are off shifts next week$/);
   assert.equal(weekToShow(undone.change, MON), MON);
   // The card says the dates aren't on screen, once.
   assert.equal(datesLine(diff, MON), 'Dates: Dec 21 – 27, not on screen');
