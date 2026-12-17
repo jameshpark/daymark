@@ -1,4 +1,4 @@
-import type { Diff } from '../domain/api';
+import { diffSchema, type Diff } from '../domain/api';
 import type { Edit, IsoDate, RuleChange } from '../domain/model';
 import type { Store } from './db';
 import * as repo from './repo';
@@ -47,6 +47,17 @@ export function earliestDate(diff: Diff): IsoDate | null {
     ...[...diff.absencesAdded, ...diff.absencesRemoved].map((a) => a.start),
   ];
   return dates.sort()[0] ?? null;
+}
+
+/** What `edit` would write, with placeholder ids for the rows it adds. A preview shows this and Apply compares against it. */
+export function plannedDiff(edit: Edit): Diff {
+  return diffSchema.parse({
+    removed: edit.remove,
+    added: edit.add.map((a, i) => ({ ...a, id: -1 - i })),
+    absencesAdded: edit.absences.map((a, i) => ({ ...a, id: -1 - i })),
+    absencesRemoved: [],
+    rules: edit.rules,
+  });
 }
 
 export function isEmptyEdit(edit: Edit): boolean {

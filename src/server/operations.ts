@@ -450,13 +450,6 @@ export const OPERATIONS = {
     },
   }),
 
-  undo: operation({
-    description: 'Reverse the most recent change that has not been undone.',
-    readOnly: false,
-    input: z.strictObject({}),
-    run: (_world, _input, ctx) => ({ kind: 'undo', from: ctx.from }),
-  }),
-
   who_is_working: operation({
     description:
       'Answer who is working from start to end (omit end for one day), optionally one shift, and who is out.',

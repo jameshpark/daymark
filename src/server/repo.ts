@@ -239,6 +239,20 @@ export function insertMessage(
   );
 }
 
+/** The details stored on one message, or null when there is no such message. */
+export function messageDetails(store: Store, id: number): Details | null {
+  const [row] = store.all(
+    'SELECT details FROM message WHERE id = ?',
+    [id],
+    messageRow.pick({ details: true }),
+  );
+  return row ? detailsSchema.parse(JSON.parse(row.details)) : null;
+}
+
+export function saveDetails(store: Store, id: number, details: Details): void {
+  store.run('UPDATE message SET details = ? WHERE id = ?', [JSON.stringify(details), id]);
+}
+
 /** The manager's last few messages, oldest first. Replies stay out: they name people and shifts. */
 export function recentRequests(store: Store, limit: number): string[] {
   return store

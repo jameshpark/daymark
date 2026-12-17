@@ -1,15 +1,20 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { chatRequestSchema, inspectQuerySchema, type TranscriptView } from '../domain/api';
+import {
+  applyRequestSchema,
+  chatRequestSchema,
+  inspectQuerySchema,
+  type TranscriptView,
+} from '../domain/api';
 import { localIsoDate } from '../domain/dates';
 import { isoDateSchema } from '../domain/model';
-import { respond, type Chat } from './chat';
+import { apply, respond, type Chat } from './chat';
 import type { Store } from './db';
 import { listMessages, loadWorld } from './repo';
 import { inspectView, scheduleView } from './views';
 
 /**
- * The JSON API. Reads are plain GETs; the only write is a chat turn. A turn the
+ * The JSON API. Reads are plain GETs; the only writes are a chat turn and applying a preview. A turn the
  * server declines is still a 200 with `ok: false`, because the reply is the answer.
  * 400 is kept for requests the web app would never send.
  */
@@ -31,6 +36,12 @@ export function api(store: Store, chat: Chat, now = () => new Date()): express.R
     const request = chatRequestSchema.safeParse(req.body);
     if (!request.success) return badRequest(res, request.error);
     res.json(await respond(store, chat.translator, request.data, now()));
+  });
+
+  router.post('/chat/apply', (req, res) => {
+    const request = applyRequestSchema.safeParse(req.body);
+    if (!request.success) return badRequest(res, request.error);
+    res.json(apply(store, request.data, now()));
   });
 
   router.get('/inspect', (req, res) => {

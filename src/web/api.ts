@@ -1,4 +1,11 @@
-import type { ChatRequest, ChatResponse, InspectView, ScheduleView, TranscriptView } from '../domain/api';
+import type {
+  ApplyRequest,
+  ChatRequest,
+  ChatResponse,
+  InspectView,
+  ScheduleView,
+  TranscriptView,
+} from '../domain/api';
 import type { IsoDate, Post } from '../domain/model';
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -12,6 +19,12 @@ export const api = {
   transcript: () => call<TranscriptView>('/api/chat'),
   chat: (request: ChatRequest) =>
     call<ChatResponse>('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    }),
+  apply: (request: ApplyRequest) =>
+    call<ChatResponse>('/api/chat/apply', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),

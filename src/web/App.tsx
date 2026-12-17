@@ -70,17 +70,20 @@ export function App() {
     );
   }
 
-  async function send(message: string) {
+  /** One turn: a message, or Apply on a preview, shown as `label` while it's on its way. */
+  async function turn(label: string, request: (view: ScheduleView) => Promise<ChatResponse>, retry = '') {
     if (!schedule || pending) return;
-    setPending(message);
+    setPending(label);
     setDraft('');
     let response: ChatResponse;
     try {
-      response = await api.chat({ message, head: schedule.head, week: schedule.week });
+      response = await request(schedule);
     } catch {
       setPending(null);
-      setDraft(message);
-      note('Couldn’t reach the server. Your message is back in the box.');
+      setDraft(retry);
+      note(
+        retry ? 'Couldn’t reach the server. Your message is back in the box.' : 'Couldn’t reach the server.',
+      );
       return;
     }
     const change = response.messages.findLast((m) => m.change)?.change ?? null;
@@ -95,6 +98,16 @@ export function App() {
     if (change) setUnseen(true);
     await load((change && weekOf(change, schedule.week)) ?? schedule.week);
     setPending(null);
+  }
+
+  const send = (message: string) =>
+    turn(message, (view) => api.chat({ message, head: view.head, week: view.week }), message);
+
+  async function apply(proposal: number) {
+    await turn('Apply', (view) => api.apply({ proposal, head: view.head, week: view.week }));
+    // The preview it applied now says so; the server marked it in the same write.
+    const transcript = await api.transcript().catch(() => null);
+    if (transcript) setMessages(transcript.messages);
   }
 
   /** Opens the chat (closing any drawer) and puts the cursor in the composer, with `text` drafted if given. */
@@ -163,6 +176,7 @@ export function App() {
           onDraft={setDraft}
           onSuggest={toComposer}
           onSend={(text) => void send(text)}
+          onApply={(id) => void apply(id)}
           shown={chatOpen}
         />
       </main>

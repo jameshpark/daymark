@@ -1760,3 +1760,32 @@ article section h3::before {
     transition-duration: 0.01ms !important;
   }
 }
+.card.preview {
+  border-style: dashed;
+  border-color: #c8dcd2;
+  background: white;
+}
+.card.preview .status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 0 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.card.preview .apply {
+  margin: 6px 0 7px;
+  padding: 7px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: white;
+  background: var(--pine);
+}
+.card.preview .apply:hover:not(:disabled) {
+  background: var(--pine-deep);
+}
+.card.preview .apply:disabled {
+  opacity: 0.55;
+}

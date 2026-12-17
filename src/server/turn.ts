@@ -8,7 +8,15 @@ import * as repo from './repo';
 /** What a message comes to once it's been understood and planned against the current schedule. */
 export type Outcome =
   | { kind: 'reply'; ok: boolean; text: string; details?: Details }
-  | { kind: 'write'; summary: string; edit: Edit; text: string; details?: Details }
+  | {
+      kind: 'write';
+      summary: string;
+      edit: Edit;
+      text: string;
+      details?: Details;
+      /** The message whose proposal this write applies; it's marked applied in the same transaction. */
+      applies?: number;
+    }
   /** `from` is the first editable date; undo leaves closed weeks as worked. */
   | { kind: 'undo'; from: IsoDate };
 
@@ -67,12 +75,19 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
               reverts: null,
             });
         say(outcome.text, change?.id ?? null, outcome.details);
+        if (outcome.applies !== undefined && change) markApplied(store, outcome.applies, change.id);
       } else {
         ok = undo(store, outcome.from, say);
       }
     }
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
   });
+}
+
+function markApplied(store: Store, messageId: number, changeId: number): void {
+  const details = repo.messageDetails(store, messageId);
+  if (!details?.proposal) throw new Error(`Message ${messageId} has no proposal`);
+  repo.saveDetails(store, messageId, { ...details, proposal: { ...details.proposal, applied: changeId } });
 }
 
 function undo(store: Store, from: IsoDate, say: (text: string, changeId: number | null) => void): boolean {

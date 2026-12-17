@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { ChangeView, Details, StaffView } from '../domain/api';
+import { useState, type ReactNode } from 'react';
+import type { Details, Diff, StaffView } from '../domain/api';
 import { formatDates } from '../domain/dates';
 import { ABSENCE_PHRASE, ROLE_LABEL, WEEKDAY_NAMES, type Absence, type Assignment } from '../domain/model';
 import { describePost } from '../domain/text';
@@ -18,15 +18,20 @@ interface Line {
 const COLLAPSED = 8;
 
 interface Props {
-  change: ChangeView | null;
+  diff: Diff | null;
   gaps: NonNullable<Details['gaps']>;
   staff: StaffView[];
   /** False once a later change filled the gap; the line then says so instead of raising it. */
   stillOpen: (gap: Props['gaps'][number]) => boolean;
+  /** Set on a change that hasn't been written: the card says so and carries its Apply. */
+  preview?: { status: ReactNode; action: ReactNode };
 }
 
-/** What one turn left open, then what it wrote, line by line. Undo lives under the composer. */
-export function ChangeCard({ change, gaps, staff, stillOpen }: Props) {
+/**
+ * What one turn left open, then what it wrote, line by line, or for a preview
+ * what it would write. Undo lives under the composer.
+ */
+export function ChangeCard({ diff, gaps, staff, stillOpen, preview }: Props) {
   const [expanded, setExpanded] = useState(false);
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
@@ -34,7 +39,6 @@ export function ChangeCard({ change, gaps, staff, stillOpen }: Props) {
   };
   const away = (a: Absence) =>
     `${name(a.staffId)} ${ABSENCE_PHRASE[a.kind]} ${formatDates([a.start, a.end])}`;
-  const diff = change?.diff;
   const outFor = (a: Assignment) =>
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 
@@ -84,7 +88,8 @@ export function ChangeCard({ change, gaps, staff, stillOpen }: Props) {
   const shown = expanded ? lines : lines.slice(0, COLLAPSED);
 
   return (
-    <div className="card">
+    <div className={preview ? 'card preview' : 'card'}>
+      {preview && <div className="status">{preview.status}</div>}
       {shown.map((line) => (
         <div key={line.key} className={`line ${line.tone}`}>
           <i>{MARK[line.tone]}</i>
@@ -99,6 +104,7 @@ export function ChangeCard({ change, gaps, staff, stillOpen }: Props) {
           {expanded ? 'Show less' : `Show all ${lines.length} lines`}
         </button>
       )}
+      {preview?.action}
     </div>
   );
 }

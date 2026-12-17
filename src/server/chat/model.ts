@@ -9,11 +9,12 @@ import { COMMUNITY } from '../seed';
 import { HINT, type Interpretation } from './local';
 
 /**
- * The model's whole job: one call that turns a message into one operation from
- * the registry, or the `ask` operation for a question back. The prompt carries
- * no roster or schedule, only the manager's last few messages, and the model
- * never executes anything or writes a reply: the server answers reads, writes
- * the change if it stays inside the message, and says what happened.
+ * The model's whole job: one call that turns a message the local grammar
+ * couldn't read into one operation from the registry, or the `ask` operation for
+ * a question back. The prompt carries no roster or schedule, only the manager's
+ * last few messages, and the model never executes anything or writes a reply:
+ * the server answers reads, and a change it picks is only planned and shown for
+ * the manager to apply.
  */
 
 export interface Translator {
@@ -60,7 +61,8 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" ar
 
 - Always call exactly one tool. Never reply in text: the manager doesn't see it.
 - Pass people's names exactly as the manager wrote them. You can't see the team or the schedule; the server looks them up.
-- Use only the dates, shifts, roles and people the message names. Leave out optional fields it doesn't mention. The server refuses any change that reaches past the message.
+- Use only the dates, shifts, roles and people the message names. Leave out optional fields it doesn't mention. The manager sees the change you pick and applies it themselves.
+- To take back a change, use ask with the choice "Undo".
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Questions about the schedule go to a read tool. Never answer them yourself.
 - Coverage rules repeat every week from this week on. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.

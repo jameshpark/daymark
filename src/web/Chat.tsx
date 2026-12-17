@@ -1,5 +1,6 @@
 import {
   ArrowRightLeft,
+  Check,
   ArrowUp,
   ArrowUpRight,
   ListPlus,
@@ -35,6 +36,8 @@ interface Props {
   /** Puts a suggested command in the composer for the manager to check and send. */
   onSuggest: (text: string) => void;
   onSend: (text: string) => void;
+  /** Applies the change a preview reply shows. */
+  onApply: (messageId: number) => void;
   /** Flips when a narrow screen switches to the chat, which was hidden while it updated. */
   shown: boolean;
 }
@@ -49,6 +52,7 @@ export function Chat({
   onDraft,
   onSuggest,
   onSend,
+  onApply,
   shown,
 }: Props) {
   const history = useRef<HTMLDivElement>(null);
@@ -130,7 +134,9 @@ export function Chat({
               newest={m === messages.at(-1)}
               schedule={schedule}
               stillOpen={stillOpen}
+              busy={!!pending}
               onSuggest={onSuggest}
+              onApply={onApply}
             />
           ),
         )}
@@ -227,11 +233,15 @@ interface ReplyProps {
   newest: boolean;
   schedule: ScheduleView;
   stillOpen: (gap: Gap) => boolean;
+  /** A message is on its way, so Apply waits. */
+  busy: boolean;
   onSuggest: (text: string) => void;
+  onApply: (messageId: number) => void;
 }
 
-function Reply({ message: { text, change, details }, newest, schedule, stillOpen, onSuggest }: ReplyProps) {
-  const { gaps = [], suggestion, choices, fallback } = details;
+function Reply({ message, newest, schedule, stillOpen, busy, onSuggest, onApply }: ReplyProps) {
+  const { text, change, details } = message;
+  const { gaps = [], suggestion, choices, fallback, proposal } = details;
   const [gap] = gaps;
   // A fix stays offered while the post it fills is open; any other draft only until the next message.
   const drafts = gap
@@ -251,7 +261,42 @@ function Reply({ message: { text, change, details }, newest, schedule, stillOpen
         </div>
       </div>
       {(change || gaps.length > 0) && (
-        <ChangeCard change={change} gaps={gaps} staff={schedule.staff} stillOpen={stillOpen} />
+        <ChangeCard diff={change?.diff ?? null} gaps={gaps} staff={schedule.staff} stillOpen={stillOpen} />
+      )}
+      {proposal && (
+        <ChangeCard
+          diff={proposal.diff}
+          gaps={[]}
+          staff={schedule.staff}
+          stillOpen={stillOpen}
+          preview={
+            proposal.applied !== null
+              ? {
+                  status: (
+                    <>
+                      <Check size={13} /> Applied
+                    </>
+                  ),
+                  action: null,
+                }
+              : {
+                  status:
+                    proposal.head === schedule.head
+                      ? 'Not applied yet'
+                      : 'Not applied · the schedule has changed since',
+                  action: (
+                    <button
+                      type="button"
+                      className="apply"
+                      disabled={busy}
+                      onClick={() => onApply(message.id)}
+                    >
+                      {proposal.head === schedule.head ? 'Apply' : 'Check again'}
+                    </button>
+                  ),
+                }
+          }
+        />
       )}
       {drafts.length > 0 && (
         <div className="drafts">

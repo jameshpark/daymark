@@ -72,6 +72,25 @@ export const detailsSchema = z.object({
   choices: z.array(choiceSchema).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
   fallback: z.string().optional(),
+  /**
+   * A change the model read from wording the local grammar doesn't cover, planned
+   * and shown but not written. Only the manager's Apply on this message writes it.
+   */
+  proposal: z
+    .object({
+      operation: z.string(),
+      input: z.unknown(),
+      /** Monday of the week on screen when it was proposed, where its weekdays resolve. */
+      week: isoDateSchema,
+      /** The newest change when it was planned. Apply writes only against the same schedule. */
+      head: z.number().int(),
+      summary: z.string(),
+      /** What it would write; rows it would add have placeholder ids. */
+      diff: diffSchema,
+      /** The change Apply made, once it has. */
+      applied: z.number().int().nullable(),
+    })
+    .optional(),
 });
 export type Details = z.infer<typeof detailsSchema>;
 
@@ -105,6 +124,14 @@ export const chatRequestSchema = z.object({
   week: isoDateSchema,
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
+
+export const applyRequestSchema = z.object({
+  /** The assistant message holding the proposal. */
+  proposal: z.number().int(),
+  head: z.number().int().min(0),
+  week: isoDateSchema,
+});
+export type ApplyRequest = z.infer<typeof applyRequestSchema>;
 
 export interface ChatResponse {
   /** False when nothing could be done: a refusal, a question back or a stale tab. */

@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { APICallError } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
-import { respond } from '../src/server/chat';
+import { apply, respond } from '../src/server/chat';
 import { createTranslator, type Translator } from '../src/server/chat/model';
 import { chatConfig } from '../src/server/config';
 import { Store } from '../src/server/db';
 import { OPERATIONS } from '../src/server/operations';
-import { headChange, loadWorld } from '../src/server/repo';
+import { headChange, loadWorld, undoTarget } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { STALE_REPLY } from '../src/server/turn';
 import { MON } from './fixtures';
@@ -46,51 +46,112 @@ function scripted(...turns: (Content[] | (() => Promise<Content[]>))[]) {
 async function demo(translator: Translator) {
   const { store } = await Store.open(null);
   seed(store, MON);
+  const last = (response: { messages: { text: string }[] }) => response.messages.at(-1);
   const send = async (message: string, via: Translator | null = translator) => {
     const response = await respond(store, via, { message, head: headChange(store), week: MON }, NOW);
     const reply = response.messages.at(-1);
     return { ...response, reply: reply?.text ?? '', last: reply };
   };
-  return { store, send, world: () => loadWorld(store) };
+  const applyTo = (proposal: number) => {
+    const response = apply(store, { proposal, head: headChange(store), week: MON }, NOW);
+    const reply = response.messages.at(-1);
+    return { ...response, reply: reply?.text ?? '', last: reply };
+  };
+  return { store, send, applyTo, last, world: () => loadWorld(store) };
 }
 
-test("a model's tool call runs the operation, and the reply is the server's summary, not the model's", async () => {
+test("a model's change is only a preview: nothing moves until Apply, which writes exactly what it showed", async () => {
   const { translator } = scripted([
     text('Done! Bob is covering for Maria.'),
     call('callout', { staff: 'Maria', start: '2026-12-19' }),
   ]);
-  const { send, world } = await demo(translator);
+  const { store, send, applyTo, world } = await demo(translator);
+  const before = world();
 
-  const response = await send('Maria is out Saturday');
-  assert.match(response.reply, /^Maria Garcia out sick Sat Dec 19\./);
-  assert.doesNotMatch(response.reply, /Bob/);
-  assert.equal(response.last?.handledBy, 'model');
-  assert.ok(world().absences.some((a) => a.start === '2026-12-19' && a.kind === 'sick'));
+  const preview = await send('Maria is under the weather Saturday');
+  assert.equal(preview.reply, 'Ready to apply: Maria Garcia out sick Sat Dec 19.');
+  assert.equal(preview.last?.handledBy, 'model');
+  assert.equal(preview.last?.change, null);
+  const proposal = preview.last?.details.proposal;
+  assert.ok(proposal && preview.last);
+  assert.deepEqual(
+    proposal.diff.absencesAdded.map((a) => [a.staffId, a.start, a.end, a.kind]),
+    [['maria-garcia', '2026-12-19', '2026-12-19', 'sick']],
+  );
+  assert.deepEqual(world(), before);
+  assert.equal(headChange(store), 0);
+  assert.equal(undoTarget(store), null);
+
+  const applied = applyTo(preview.last.id);
+  assert.equal(applied.ok, true);
+  assert.match(applied.reply, /^Maria Garcia out sick Sat Dec 19\./);
+  const diff = applied.last?.change?.diff;
+  const ids = (rows: { id: number }[]) => rows.map(({ id: _, ...rest }) => rest);
+  assert.ok(diff);
+  assert.deepEqual(ids(diff.added), ids(proposal.diff.added));
+  assert.deepEqual(diff.removed, proposal.diff.removed);
+  assert.deepEqual(ids(diff.absencesAdded), ids(proposal.diff.absencesAdded));
+  assert.equal(undoTarget(store)?.id, headChange(store));
+
+  const again = applyTo(preview.last.id);
+  assert.equal(again.reply, 'That change is already applied.');
+  assert.equal(headChange(store), 1);
 });
 
-test("the prompt has the week and vocabulary, and later turns carry only the manager's earlier messages", async () => {
-  const { translator, calls } = scripted(
-    [call('fill', { start: MON, end: '2026-12-20' })],
-    [call('who_is_working', { start: '2026-12-19' })],
-    [call('ask', { question: 'Who do you mean?' })],
+test('a preview applied after the schedule moved is planned again and shown, not written', async () => {
+  const { translator } = scripted([call('fill', { start: '2026-12-17', end: '2026-12-18' })]);
+  const { store, send, applyTo, world } = await demo(translator);
+
+  const preview = await send('Sort out Thursday and Friday for me');
+  assert.match(preview.reply, /^Ready to apply: Filled 2 of 2 open shifts, Thu Dec 17 – Fri Dec 18\.$/);
+  await send('Fill Friday', null);
+  const afterFill = world();
+
+  const stale = applyTo(preview.last?.id ?? 0);
+  assert.equal(stale.ok, true);
+  assert.match(
+    stale.reply,
+    /^The schedule changed since that preview, so nothing was applied\. It would now be: Filled 1 of 1 open shift/,
   );
+  assert.deepEqual(world(), afterFill);
+  assert.equal(headChange(store), 1);
+
+  const fresh = stale.last;
+  assert.ok(fresh?.details.proposal);
+  assert.equal(applyTo(fresh.id).ok, true);
+  assert.equal(headChange(store), 2);
+});
+
+test('a command the local grammar reads in full runs without a model call', async () => {
+  const { translator, calls } = scripted();
+  const { send, world } = await demo(translator);
+  const fill = await send('Fill all open shifts');
+  assert.equal(fill.last?.handledBy, 'local');
+  assert.ok(fill.last?.change);
+  assert.equal((await send("Who's working Saturday?")).last?.handledBy, 'local');
+  assert.equal(calls.length, 0);
+  assert.ok(world().assignments.length > 0);
+});
+
+test("the prompt has the week and vocabulary, and carries only the manager's earlier messages", async () => {
+  const { translator, calls } = scripted([call('ask', { question: 'Who do you mean?' })]);
   const { send, world } = await demo(translator);
 
   await send('Fill all open shifts');
   await send("Who's working Saturday?");
   await send('Put her on nights');
-  const [first, , third] = calls;
-  assert.ok(first && third);
+  const [first] = calls;
+  assert.equal(calls.length, 1);
+  assert.ok(first);
 
   const system = first.prompt.find((m) => m.role === 'system')?.content ?? '';
   assert.match(String(system), /Sat = 2026-12-19/);
   assert.match(String(system), /Roles: RN, LPN, CNA, MED_TECH/);
-  assert.equal(third.prompt.find((m) => m.role === 'system')?.content, system);
   // Replies name people and posts, so they never go back to the model; the roster never does either.
   // Earlier messages arrive as one labeled turn: providers merge adjacent user turns into one request.
-  for (const s of world().staff) assert.doesNotMatch(JSON.stringify(third.prompt), new RegExp(s.name));
+  for (const s of world().staff) assert.doesNotMatch(JSON.stringify(first.prompt), new RegExp(s.name));
   assert.deepEqual(
-    third.prompt.filter((m) => m.role !== 'system').map((m) => [m.role, JSON.stringify(m.content)]),
+    first.prompt.filter((m) => m.role !== 'system').map((m) => [m.role, JSON.stringify(m.content)]),
     [
       [
         'user',
@@ -105,9 +166,13 @@ test("the prompt has the week and vocabulary, and later turns carry only the man
   );
 });
 
-test('a question is offered only read operations, and a write returned anyway changes nothing', async () => {
-  const { translator, calls } = scripted([call('callout', { staff: 'Maria', start: '2026-12-19' })]);
+test('a question is offered only read operations, and the model is never offered undo', async () => {
+  const { translator, calls } = scripted(
+    [call('callout', { staff: 'Maria', start: '2026-12-19' })],
+    [call('undo', {})],
+  );
   const { send, world } = await demo(translator);
+  await send('Fill all open shifts', null);
   const before = world();
 
   const response = await send('Is Maria out Saturday?');
@@ -118,6 +183,10 @@ test('a question is offered only read operations, and a write returned anyway ch
     .sort();
   assert.deepEqual(offered, reads);
   assert.equal(response.reply, "That reads like a question, so I haven't changed anything.");
+
+  const undo = await send('Scrap what you did just now');
+  assert.ok(!(calls[1]?.tools ?? []).some((t) => t.name === 'undo'));
+  assert.match(undo.reply, /^No change made\. I didn't catch that\./);
   assert.deepEqual(world(), before);
 });
 
@@ -139,7 +208,7 @@ test('the model asks through the ask operation, and its own text never reaches t
   ]);
   assert.equal(question.ok, false);
 
-  const claim = await send('Fill only Friday');
+  const claim = await send('Could you sort out Friday');
   assert.match(claim.reply, /^No change made\. I didn't catch that\./);
   assert.doesNotMatch(claim.reply, /Done/);
 
@@ -164,12 +233,13 @@ test('a provider error falls back to the local interpreter, and the reply says w
       },
     }),
   };
-  const { send } = await demo(failing);
+  const { store, send } = await demo(failing);
 
-  const response = await send('Fill all open shifts');
-  assert.match(response.reply, /^Filled 2 of 3 open shifts/);
+  const response = await send('Maria is under the weather Saturday');
+  assert.match(response.reply, /^I couldn't read all of that as one change/);
   assert.equal(response.last?.handledBy, 'fallback');
   assert.equal(response.last?.details.fallback, 'Answered by the local interpreter: Anthropic returned 429');
+  assert.equal(headChange(store), 0);
 });
 
 test('a slow model answer that arrives after another change is refused as stale', async () => {
@@ -182,7 +252,7 @@ test('a slow model answer that arrives after another change is refused as stale'
   );
   const { store, send, world } = await demo(translator);
 
-  const slow = send('Swap Jordan and Priya on Tuesday');
+  const slow = send('Jordan and Priya want to trade Tuesday');
   await new Promise((resolve) => setImmediate(resolve));
   await send('Fill all open shifts', null);
   const afterFill = world();
