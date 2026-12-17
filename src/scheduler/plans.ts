@@ -328,12 +328,14 @@ export function planAssign(world: World, staff: Staff, target: Target, backfill:
     const blocker = findBlocker(bookings, backfill, freed);
     if (blocker)
       return refuse(
-        `${describeBlocker(backfill, freed, blocker)}, so I left ${firstName(staff)} where they were.`,
+        `${describeBlocker(backfill, freed, blocker)}, so ${firstName(staff)} stays on ${current.shift}.`,
       );
   }
   const taker = backfill ?? eligible[0]?.staff;
   if (!taker) {
-    return refuse(`Nobody can cover ${firstName(staff)}'s ${describePost(freed)}, so I left them there.`);
+    return refuse(
+      `Nobody can cover ${firstName(staff)}'s ${describePost(freed)}, so ${firstName(staff)} stays on ${current.shift}.`,
+    );
   }
   const reason = backfill ? `Covering for ${firstName(staff)} by request` : pickReason(eligible);
   return done(
@@ -342,18 +344,32 @@ export function planAssign(world: World, staff: Staff, target: Target, backfill:
   );
 }
 
-/** Fills the open posts on `dates`, optionally only some shifts or roles. */
-export function planFill(
+export interface Only {
+  shifts: readonly Shift[] | null;
+  roles: readonly Role[] | null;
+}
+
+/**
+ * The open posts on `dates`, optionally only some shifts or roles, and what to
+ * call them: "evening LPN shift". Filling and listing what's open both use it.
+ */
+export function openOnly(
   world: World,
   dates: readonly IsoDate[],
-  only: { shifts: readonly Shift[] | null; roles: readonly Role[] | null },
-): Plan {
+  only: Only,
+): { posts: Post[]; what: string } {
   const posts = openPosts(world, dates).filter(
     (p) => (!only.shifts || only.shifts.includes(p.shift)) && (!only.roles || only.roles.includes(p.role)),
   );
   const what = [only.shifts?.join('/'), only.roles?.map((r) => ROLE_LABEL[r]).join('/'), 'shift']
     .filter(Boolean)
     .join(' ');
+  return { posts, what };
+}
+
+/** Fills the open posts on `dates`, optionally only some shifts or roles. */
+export function planFill(world: World, dates: readonly IsoDate[], only: Only): Plan {
+  const { posts, what } = openOnly(world, dates, only);
   const when = formatDates(dates);
   if (posts.length === 0) return refuse(`No open ${what}s ${when}.`);
   const { added, gaps } = fill(world, posts);

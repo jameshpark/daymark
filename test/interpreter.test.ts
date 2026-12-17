@@ -265,7 +265,10 @@ const cases: [string, unknown][] = [
     },
   ],
   ['Can you tell me who can fill the open shifts?', { name: 'list_open', input: {} }],
-  ['Why is Sunday day RN open?', { name: 'list_open', input: { start: '2026-12-20' } }],
+  [
+    'Why is Sunday day RN open?',
+    { name: 'list_open', input: { start: '2026-12-20', shifts: ['day'], roles: ['RN'] } },
+  ],
 ];
 
 test('requests and questions map to one operation call', () => {

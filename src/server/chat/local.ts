@@ -406,9 +406,13 @@ function findCover(scope: Scope, g: Groups): Interpretation {
 }
 
 function listOpen(scope: Scope): Interpretation {
-  if (!scope.datesNamed) return call('list_open', {});
+  const only = {
+    ...(scope.shifts ? { shifts: scope.shifts } : {}),
+    ...(scope.roles ? { roles: scope.roles } : {}),
+  };
+  if (!scope.datesNamed) return call('list_open', only);
   const [start = '', end = start] = [scope.dates[0], scope.dates.at(-1)];
-  return call('list_open', { start, ...(end !== start ? { end } : {}) });
+  return call('list_open', { start, ...(end !== start ? { end } : {}), ...only });
 }
 
 // Helpers

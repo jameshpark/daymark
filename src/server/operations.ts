@@ -37,7 +37,7 @@ import { explainGap } from '../scheduler/fill';
 import {
   afterEdit,
   handoff,
-  placement,
+  openOnly,
   planAssign,
   planCallout,
   planCoverage,
@@ -204,9 +204,10 @@ function coverFor(
 }
 
 /**
- * "Can Hana cover Friday evening LPN?" runs the placement search assigning runs.
- * With every matching post taken, it asks the handoff question for each holder
- * and only says yes for a post the candidate could actually take.
+ * "Can Hana cover Friday evening LPN?" plans the same move "Put Hana on Friday
+ * evening as LPN" would, backfill included, and says yes only when that plan
+ * works. With every matching post taken, it asks the handoff question for each
+ * holder and only says yes for a post the candidate could actually take.
  */
 function coverOpen(
   world: World,
@@ -222,23 +223,35 @@ function coverOpen(
     if (!post) throw new Refusal(`Nothing is open ${when}.`);
     return reply(`For ${describePost(post)}: ${whoCould(world, post)}`);
   }
-  for (const shift of q.shift ? [q.shift] : SHIFTS) {
-    const place = placement(world, candidate, { date: q.date, shift, role: q.role ?? null });
-    if ('post' in place) {
-      const command = `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[place.post.role]}`;
-      return {
-        kind: 'reply',
-        ok: true,
-        text: `Yes, ${candidate.name} could take the open ${describePost(place.post)}.`,
-        details: { suggestion: { label: 'Draft it', message: command } },
-      };
+  let refused: string | null = null;
+  for (const shift of SHIFTS.filter((s) => open.some((p) => p.shift === s))) {
+    const plan = planAssign(world, candidate, { date: q.date, shift, role: q.role ?? null }, null);
+    if (!plan.ok) {
+      refused ??= plan.reason;
+      continue;
     }
+    const [placed, backfill] = plan.edit.add;
+    if (!placed) continue;
+    const covers = backfill
+      ? `, and ${nameOf(world, backfill.staffId)} would cover ${firstName(candidate)}'s ${describePost(backfill)}`
+      : '';
+    return {
+      kind: 'reply',
+      ok: true,
+      text: [
+        `Yes, ${candidate.name} could take the open ${describePost(placed)}${covers}.`,
+        ...plan.notes,
+      ].join(' '),
+      details: {
+        suggestion: {
+          label: 'Draft it',
+          message: `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[placed.role]}`,
+        },
+      },
+    };
   }
   const [post] = open;
-  if (post) {
-    const place = placement(world, candidate, { date: q.date, shift: post.shift, role: post.role });
-    return reply(`No: ${'reason' in place ? place.reason : 'that post is taken'}. ${whoCould(world, post)}`);
-  }
+  if (post) return reply(`No: ${refused ?? 'that post is taken.'} ${whoCould(world, post)}`);
   const held = world.assignments.filter((a) => a.date === q.date && fits(a) && a.staffId !== candidate.id);
   if (!held.length)
     throw new Refusal(`Nothing is scheduled ${when}${q.role ? ` for ${ROLE_LABEL[q.role]}` : ''}.`);
@@ -477,24 +490,31 @@ export const OPERATIONS = {
   }),
 
   list_open: operation({
-    description: 'List open shifts with why each is open. Without dates it covers the week on screen.',
+    description:
+      'List open shifts with why each is open. Without dates it covers the week on screen. Optionally only some shifts or roles.',
     readOnly: true,
     input: z
-      .strictObject({ start: date.optional(), end: date.optional() })
+      .strictObject({
+        start: date.optional(),
+        end: date.optional(),
+        shifts: z.array(shiftSchema).min(1).optional(),
+        roles: z.array(roleSchema).min(1).optional(),
+      })
       .refine((i) => !i.end || i.start, 'An end date needs a start date'),
     run: (world, input, ctx) => {
       const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
       const bookings = new Bookings(world);
       // A closed week shows what was worked, as on the grid: nothing in it is open.
-      const posts = openPosts(
+      const { posts, what } = openOnly(
         world,
         dates.filter((d) => d >= ctx.from),
+        { shifts: input.shifts ?? null, roles: input.roles ?? null },
       );
-      if (!posts.length) return reply(`Nothing is open ${formatDates(dates)}.`);
+      if (!posts.length) return reply(`No open ${what}s ${formatDates(dates)}.`);
       const lines = posts.map(
         (p) => `• ${describePost(p)}: ${explainGap(world.staff, p, rank(bookings, world.staff, p))}`,
       );
-      return reply(`${plural(posts.length, 'open shift')} ${formatDates(dates)}:\n${lines.join('\n')}`);
+      return reply(`${plural(posts.length, `open ${what}`)} ${formatDates(dates)}:\n${lines.join('\n')}`);
     },
   }),
 

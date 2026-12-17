@@ -127,7 +127,7 @@ test('moving someone to another shift backfills their old one, or changes nothin
   const refused = planAssign(fayBusy, ed, { date: TUE, shift: 'day', role: 'RN' }, null);
   assert.deepEqual(refused, {
     ok: false,
-    reason: "Nobody can cover Ed's Tue Dec 15 night RN, so I left them there.",
+    reason: "Nobody can cover Ed's Tue Dec 15 night RN, so Ed stays on night.",
   });
 });
 

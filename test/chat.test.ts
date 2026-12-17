@@ -174,6 +174,31 @@ test('a cover answer and the change it recommends come from the same search', as
   assert.ok(world().assignments.some((a) => a.staffId === 'hannah-schmidt' && a.date === next));
 });
 
+test('a cover answer plans the whole move, backfill included, and its draft does the same', async () => {
+  const { send, world } = await demo();
+  const yes = await send('Can Owen cover Sunday day?');
+  assert.equal(
+    yes.reply,
+    "Yes, Owen Brooks could take the open Sun Dec 20 day RN, and Nina Shah would cover Owen's Sun Dec 20 night RN.",
+  );
+  for (const who of ['Nina', 'Elena', 'James Wu']) await send(`${who} called out sick Sunday`);
+  const no = await send('Can Owen cover Sunday day?');
+  assert.match(no.reply, /^No: Nobody can cover Owen's Sun Dec 20 night RN, so Owen stays on night\. /);
+  assert.equal(no.messages.at(-1)?.details.suggestion, undefined);
+  const before = world().assignments;
+  assert.equal((await send('Put Owen Brooks on Sun Dec 20 day as RN')).ok, false);
+  assert.deepEqual(world().assignments, before);
+});
+
+test('what is open honors the shifts and roles asked about, the way fill picks them', async () => {
+  const { send } = await demo();
+  assert.equal(
+    (await send('Which RN shifts are open?')).reply,
+    '1 open RN shift Dec 14 – 20:\n• Sun Dec 20 day RN: 3 not available then, 1 needs rest between shifts, 1 already working that day, 1 out sick',
+  );
+  assert.equal((await send('Any open night shifts?')).reply, 'No open night shifts Dec 14 – 20.');
+});
+
 test('the suggested fix leaves out the backfill when the move frees a post nobody needs', async () => {
   const { send, world } = await demo();
   await send('Sunday night needs 0 RNs');

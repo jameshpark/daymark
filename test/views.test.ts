@@ -71,10 +71,7 @@ test('once a week closes, chat reads match the grid and undo leaves its edits al
   await send('Maria called out sick Sunday', MON, NOW);
 
   const nextMonday = new Date(2026, 11, 21, 9);
-  assert.equal(
-    await send("What's open last week?", '2026-12-21', nextMonday),
-    'Nothing is open Dec 14 – 20.',
-  );
+  assert.equal(await send("What's open last week?", '2026-12-21', nextMonday), 'No open shifts Dec 14 – 20.');
   assert.doesNotMatch((await send("Who's working Saturday?", MON, nextMonday)) ?? '', /open/);
   assert.match(
     (await send('Who could cover Saturday day?', MON, nextMonday)) ?? '',
