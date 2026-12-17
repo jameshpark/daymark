@@ -1284,7 +1284,7 @@ export const OPERATIONS = {
       reply(
         `No change made. ${input.question}`,
         false,
-        choices((input.choices ?? []).map((message) => ({ label: message, message }))),
+        choices((input.choices ?? []).map((message) => ({ label: message, message, model: true as const }))),
       ),
   }),
 };

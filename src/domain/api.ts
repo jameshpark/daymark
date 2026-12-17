@@ -89,7 +89,13 @@ export type Diff = z.infer<typeof diffSchema>;
 const callSchema = z.object({ operation: z.string(), input: z.unknown() });
 export type Call = z.infer<typeof callSchema>;
 
-const choiceSchema = z.object({ label: z.string(), message: z.string(), call: callSchema.optional() });
+const choiceSchema = z.object({
+  label: z.string(),
+  message: z.string(),
+  call: callSchema.optional(),
+  /** The model wrote it, asking back: sent, it goes to the model, not the grammar. */
+  model: z.literal(true).optional(),
+});
 /**
  * A complete message the manager could send next. The web app drafts it; it never
  * runs on click. With `call`, sending the draft unchanged runs that call, so a

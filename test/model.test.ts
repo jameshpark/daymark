@@ -181,6 +181,31 @@ test("a button's own command is read by the grammar, never sent to the model", a
   assert.equal(calls.length, 2);
 });
 
+test('a choice the model wrote goes back to the model, sent as offered or typed', async () => {
+  const which = call('ask', {
+    question: 'Which Saturday?',
+    choices: ['Maria is out Sat Dec 19', 'Maria is out Sat Dec 26'],
+  });
+  const out = [call('callout', { staff: 'Maria Garcia', start: '2026-12-26', kind: 'unavailable' })];
+  const { translator, calls } = scripted([which], out, [which], out);
+  const { store, send } = await demo(translator);
+  await send('Maria is out next Saturday');
+  const drafted = (
+    await respond(
+      store,
+      translator,
+      { message: 'Maria is out Sat Dec 26', head: headChange(store), week: MON, drafted: true },
+      NOW,
+    )
+  ).messages.at(-1);
+  assert.equal(drafted?.handledBy, 'model');
+  await send('Maria is out next Saturday');
+  const typed = await send('Maria is out Sat Dec 26');
+  assert.equal(typed.last?.handledBy, 'model');
+  assert.equal(calls.length, 4);
+  assert.match(JSON.stringify(calls[1]?.prompt), /New message:\\nMaria is out Sat Dec 26"/);
+});
+
 test('Apply, Cancel and Undo never reach the model', async () => {
   const fill = [call('fill', { start: '2026-12-17' })];
   const { translator, calls } = scripted(fill, fill, fill);
@@ -269,7 +294,7 @@ test('the model asks through the ask operation, and its own text never reaches t
   const question = await send('Maria is out the Saturday after this');
   assert.equal(question.reply, 'No change made. Which Saturday, Dec 19 or Dec 26?');
   assert.deepEqual(question.last?.details.choices, [
-    { label: 'Maria is out Sat Dec 19', message: 'Maria is out Sat Dec 19' },
+    { label: 'Maria is out Sat Dec 19', message: 'Maria is out Sat Dec 19', model: true },
   ]);
   assert.equal(question.ok, false);
 

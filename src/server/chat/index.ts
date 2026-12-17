@@ -212,7 +212,8 @@ export async function respond(
     return runTurn(store, turn, propose(local, ctx, request.head));
   }
   const meant = choice?.message ?? message;
-  if (!translator || choice || request.drafted)
+  // The grammar reads what the app wrote itself; a choice the model wrote goes back to the model.
+  if (!translator || ((choice || request.drafted) && !choice?.model))
     return runTurn(store, turn, readLocally(meant, ctx, request.head));
 
   const messages = listMessages(store);
@@ -220,7 +221,7 @@ export async function respond(
   let interpretation: Interpretation;
   try {
     interpretation = await translate(translator, {
-      message,
+      message: meant,
       history: recentRequests(store, HISTORY),
       ctx,
       world,
@@ -233,13 +234,13 @@ export async function respond(
     return runTurn(
       store,
       { ...turn, handledBy: 'fallback', fallback },
-      readLocally(message, ctx, request.head),
+      readLocally(meant, ctx, request.head),
     );
   }
   return runTurn(
     store,
     { ...turn, handledBy: 'model' },
-    propose(interpretation, ctx, request.head, asks(message, ctx, world)),
+    propose(interpretation, ctx, request.head, asks(meant, ctx, world)),
   );
 }
 
