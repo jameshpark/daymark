@@ -13,7 +13,7 @@ export interface Candidate {
 
 export interface Ranking {
   eligible: Candidate[];
-  /** Everyone who holds the role but can't take the post, with the rule that stops them. */
+  /** Everyone who holds the role and isn't already on that shift in it, but can't take the post, with the rule that stops them. */
   blocked: { staff: Staff; blocker: Blocker }[];
 }
 
@@ -49,6 +49,8 @@ export function rank(bookings: Bookings, staff: readonly Staff[], post: Post): R
   const eligible: Candidate[] = [];
   const blocked: Ranking['blocked'] = [];
   for (const person of staff) {
+    const on = bookings.on(person.id, post.date);
+    if (on?.shift === post.shift && on.role === post.role) continue;
     const blocker = findBlocker(bookings, person, post);
     if (blocker?.kind === 'role') continue;
     if (blocker) {

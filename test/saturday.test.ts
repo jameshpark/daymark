@@ -102,12 +102,18 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
   assert.deepEqual(out.details.notes, [
     "No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered. Nobody could take it by agreeing to a stretch either.",
   ]);
+  // The preview and the cover question count the same people: not those already on the shift.
+  const census = '8 not certified for memory care, 1 out sick, 1 on PTO, 1 already working that day';
+  assert.deepEqual(
+    out.details.gaps?.map((g) => g.reason),
+    [census],
+  );
   c.apply();
   const short = { ...full, on: ['caleb-reed', 'rose-baker'], open: ['day CNA memory_care'] };
   assert.deepEqual(state(), short);
   assert.equal(
     (await c.say('Who can cover Saturday day CNA?')).text,
-    "For Sat Dec 19 day CNA · memory care: no direct cover (8 not certified for memory care, 1 out sick, 1 on PTO, 1 already working that day). No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered.",
+    `For Sat Dec 19 day CNA · memory care: no direct cover (${census}). No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered.`,
   );
 
   // 6. Next Saturday keeps the standing rule.

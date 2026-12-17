@@ -26,6 +26,7 @@ export function explainGap(staff: readonly Staff[], post: Post, ranking: Ranking
   if (ranking.eligible.length > 0) return `${ranking.eligible.length} could cover`;
   const holders = staff.filter((s) => s.roles.includes(post.role));
   if (holders.length === 0) return `nobody on the team works as ${ROLE_LABEL[post.role]}`;
+  if (ranking.blocked.length === 0) return `${holders.length} already on that shift`;
   return summarizeBlockers(ranking.blocked.map((b) => b.blocker));
 }
 

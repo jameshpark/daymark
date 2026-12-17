@@ -35,16 +35,7 @@ export function whoCanTake(world: World, of: Assignment | Post): Takeover {
         assignments: world.assignments.filter((a) => a.id !== holder.id),
       }
     : world;
-  const onIt = new Set(
-    open.assignments
-      .filter((a) => a.date === post.date && a.shift === post.shift && a.role === post.role)
-      .map((a) => a.staffId),
-  );
-  const ranking = rank(
-    new Bookings(open),
-    open.staff.filter((s) => !onIt.has(s.id)),
-    post,
-  );
+  const ranking = rank(new Bookings(open), open.staff, post);
   const left = holder ? (world.staff.find((s) => s.id === holder.staffId) ?? null) : null;
   return { post, holder, left, needed, world: open, ranking };
 }
