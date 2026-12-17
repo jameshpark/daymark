@@ -20,6 +20,7 @@ import {
   ROWS,
   rowsOf,
   run,
+  changedRows,
   shownText,
   VERDICTS,
   type Expect,
@@ -130,6 +131,19 @@ const wording: Wording | null = WORDING
     })()
   : null;
 
+/** A row as the earlier table writes it: no start date, offer certification or usual days. */
+const earlierRow = (row: string) =>
+  row
+    .replace(/ from \S+$/, '')
+    .replace(/^(offer \S+ \S+ \S+ \S+) \S+ (\S+->\S+)$/, '$1 $2')
+    .replace(/^(usual \S+ \S+) .*$/, '$1');
+
+const earlierSeen = (seen: Seen): Seen => ({
+  ...seen,
+  previewed: seen.previewed?.map(earlierRow) ?? null,
+  applied: seen.applied?.map(earlierRow) ?? null,
+});
+
 /** The rows a step accepts as its change, if it expects one. */
 const changes = (e: Record<string, unknown>): string[][] =>
   'write' in e
@@ -205,7 +219,7 @@ async function runJob(
       const words = 'reply' in was ? (was.reply as string[]) : null;
       const ok = words
         ? !shown && words.every((w) => text.includes(w))
-        : !!shown && changes(was).some((w) => matches(w, shown, roles));
+        : !!shown && changes(was).some((w) => matches(w, shown.map(earlierRow), roles));
       if (!ok) result.doneByWording = false;
     }
     if (reply?.handledBy === 'fallback') {
@@ -239,11 +253,11 @@ async function runJob(
     }
     result.right++;
     if (step.leave || !reply) continue;
-    const applied = apply(store, { proposal: reply.id, head: headChange(store), week: MON }, NOW).messages.at(
-      -1,
-    );
-    if (!applied?.change) {
-      fail('apply wrote nothing');
+    const prior = loadWorld(store);
+    apply(store, { proposal: reply.id, head: headChange(store), week: MON }, NOW);
+    const applied = changedRows(prior, loadWorld(store));
+    if (!changes(e).some((w) => matches(w, applied, roles))) {
+      fail(`applied ${JSON.stringify(applied)}`);
       return stopped();
     }
     conversation.push({ from: 'app', text: 'Applied.' });
@@ -291,7 +305,7 @@ async function once(arg: string, index: number) {
       translator,
       (shown, r) =>
         ('preview' in row.expect && matches(row.expect.preview, shown, r)) ||
-        (!!was && changes(was.expect).some((w) => matches(w, shown, r))),
+        (!!was && changes(was.expect).some((w) => matches(w, shown.map(earlierRow), r))),
     );
     times.push(seen.ms);
     if (seen.handledBy !== 'local') modelRows++;
@@ -299,7 +313,8 @@ async function once(arg: string, index: number) {
     tally[verdict]++;
     if (seen.handledBy === 'fallback') tally.fallback++;
     if (was) {
-      const old = seen.handledBy === 'fallback' ? 'fallback' : wording.judge(was, seen, roles).verdict;
+      const old =
+        seen.handledBy === 'fallback' ? 'fallback' : wording.judge(was, earlierSeen(seen), roles).verdict;
       byWording[old] = (byWording[old] ?? 0) + 1;
     }
     if ('preview' in seen.expect) {

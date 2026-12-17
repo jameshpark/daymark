@@ -144,7 +144,9 @@ export const JOBS: Job[] = [
     steps: [
       {
         say: 'Going forward we need two RNs on weekend nights',
-        expect: { preview: ['rule sat night RN 1->2', 'rule sun night RN 1->2'] },
+        expect: {
+          preview: ['rule sat night RN 1->2 from 2026-12-16', 'rule sun night RN 1->2 from 2026-12-16'],
+        },
       },
       { say: "who's on Saturday night now?", expect: { answer: ['Owen', 'Ava'] } },
     ],

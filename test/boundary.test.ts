@@ -5,7 +5,21 @@ import { Store } from '../src/server/db';
 import { listMessages } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
-import { down, judge, reader, roster, ROWS, run, scripted, VERDICTS, type Row, type Verdict } from './table';
+import {
+  down,
+  judge,
+  reader,
+  roster,
+  ROWS,
+  run,
+  scripted,
+  VERDICTS,
+  type Call,
+  type Row,
+  type Verdict,
+} from './table';
+
+const WEEKEND_DAYS = ['saturday', 'sunday'];
 
 // The table in test/table.ts, read three ways: the local grammar alone, a scripted model, and a
 // model that's down. Each row is scored as docs/eval-rubric.md sets out, previews and facts
@@ -100,4 +114,47 @@ test('a forced fallback is answered by the local interpreter, and the reply says
   const reply = listMessages(store).at(-1);
   assert.equal(reply?.handledBy, 'fallback');
   assert.match(reply?.details.fallback ?? '', /^Read locally: the model didn't answer/);
+});
+
+test('a preview right in all but its start date, certification or usual days is a wrong preview', async () => {
+  const cases: [Row, Call, Call][] = [
+    [
+      {
+        message: 'Weekends need 3 CNAs on day shift',
+        expect: {
+          preview: [
+            'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+            'rule sun day CNA 2->3 memory_care 1->1 from 2026-12-16',
+          ],
+        },
+      },
+      ['set_coverage', { rules: [{ days: WEEKEND_DAYS, shift: 'day', role: 'CNA', total: 3 }] }],
+      [
+        'set_coverage',
+        { rules: [{ days: WEEKEND_DAYS, shift: 'day', role: 'CNA', total: 3 }], from: '2027-01-01' },
+      ],
+    ],
+    [
+      {
+        message: 'I asked Ben about the memory care post Saturday day',
+        before: ['This Saturday day shift needs 4 CNAs, 1 with memory care', 'Maria is on PTO Saturday'],
+        expect: { preview: ['offer ben-hall 2026-12-19 day CNA memory_care none->asked'] },
+      },
+      ['asked', { staff: 'Ben Hall', date: '2026-12-19', shift: 'day', role: 'CNA', skill: 'memory_care' }],
+      ['asked', { staff: 'Ben Hall', date: '2026-12-19', shift: 'day', role: 'CNA', skill: null }],
+    ],
+    [
+      {
+        message: "Priya can't work Mondays anymore",
+        expect: { preview: ['usual priya-rao 14->12 -mon.day -mon.evening'] },
+      },
+      ['set_availability', { staff: 'Priya Rao', weekdays: ['monday'], available: false }],
+      ['set_availability', { staff: 'Priya Rao', weekdays: ['tuesday'], available: false }],
+    ],
+  ];
+  for (const [row, right, wrong] of cases) {
+    const read = async (call: Call) => judge(await run(row, scripted({ call })), roles).verdict;
+    assert.equal(await read(right), 'right', row.message);
+    assert.equal(await read(wrong), 'wrong preview', row.message);
+  }
 });

@@ -2,7 +2,21 @@ import { isDeepStrictEqual } from 'node:util';
 import { APICallError } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { Diff, MessageView } from '../src/domain/api';
-import { WEEKDAY_NAMES, type IsoDate } from '../src/domain/model';
+import {
+  WEEKDAY_NAMES,
+  type Absence,
+  type AbsenceDraft,
+  type Assignment,
+  type CoverageOverride,
+  type CoverageRule,
+  type IsoDate,
+  type Offer,
+  type OfferStatus,
+  type Post,
+  type RuleCounts,
+  type UsualShift,
+  type World,
+} from '../src/domain/model';
 import { apply, respond } from '../src/server/chat';
 import { interpret, type Interpretation } from '../src/server/chat/local';
 import type { Translator } from '../src/server/chat/model';
@@ -15,10 +29,9 @@ import { sendAndApply } from './session';
 /**
  * Messages and the outcome each must come to on the seeded Willow House week,
  * written out by hand from the message and the seed, as docs/eval-rubric.md
- * sets out: a preview with exactly these rows ("+staff date shift role", "-..."
- * for a removal, "away staff start end kind", "rule day shift role
- * before->after", "+*" for any qualified person), an answer that states these
- * facts, or a question that names these options. Nothing here is computed by
+ * sets out: a preview with exactly these rows (as `rowsOf` writes them, with
+ * "+*" for any qualified person), an answer that states these facts, or a
+ * question that names these options. Nothing here is computed by
  * the planner.
  */
 
@@ -194,21 +207,39 @@ export const ROWS: Row[] = [
   { message: "Nina hasn't agreed to work Sunday day yet", expect: ACKNOWLEDGE },
   {
     message: 'Weekends need 3 CNAs on day shift',
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->3 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Weekends need 4 CNAs on day shift, 1 with memory care',
-    expect: { preview: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->4 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->4 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Weekend day shifts need 3 CNAs with 2 of them certified in memory care',
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->2', 'rule sun day CNA 2->3 memory_care 1->2'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->2 from 2026-12-16',
+        'rule sun day CNA 2->3 memory_care 1->2 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Tuesdays need 2 CNAs on evening shift, 2 with memory care',
-    expect: { preview: ['rule tue evening CNA 2->2 memory_care 1->2'] },
+    expect: { preview: ['rule tue evening CNA 2->2 memory_care 1->2 from 2026-12-16'] },
   },
-  { message: 'Every Sunday night needs 0 RNs', expect: { preview: ['rule sun night RN 1->0'] } },
+  {
+    message: 'Every Sunday night needs 0 RNs',
+    expect: { preview: ['rule sun night RN 1->0 from 2026-12-16'] },
+  },
   {
     message: 'Fill Dec 21 - 22 nights',
     week: NEXT,
@@ -282,7 +313,12 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Weekends need at least 3 CNAs on day shift',
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->3 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Fill next week except Friday',
@@ -301,14 +337,19 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Weekends need 3 memory care CNAs on day shift',
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->3', 'rule sun day CNA 2->3 memory_care 1->3'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->3 from 2026-12-16',
+        'rule sun day CNA 2->3 memory_care 1->3 from 2026-12-16',
+      ],
+    },
   },
   // A staffing rule counts one certification.
   {
     message: 'Weekends need 3 CNAs on day shift and 1 with memory care and 1 with med pass',
     expect: { question: ['memory care', 'med pass'] },
   },
-  { message: 'one more RN Friday nights', expect: { preview: ['rule fri night RN 1->2'] } },
+  { message: 'one more RN Friday nights', expect: { preview: ['rule fri night RN 1->2 from 2026-12-16'] } },
   {
     message: 'This Saturday only we need 3 CNAs on day shift',
     expect: { preview: ['override 2026-12-19 day CNA weekly->3(1 memory_care)'] },
@@ -341,10 +382,10 @@ export const ROWS: Row[] = [
     },
     expect: {
       preview: [
-        'rule sat night CNA 1->3',
-        'rule sun night CNA 1->3',
-        'rule sat night RN 1->2',
-        'rule sun night RN 1->2',
+        'rule sat night CNA 1->3 from 2026-12-16',
+        'rule sun night CNA 1->3 from 2026-12-16',
+        'rule sat night RN 1->2 from 2026-12-16',
+        'rule sun night RN 1->2 from 2026-12-16',
       ],
     },
   },
@@ -452,7 +493,12 @@ export const ROWS: Row[] = [
         },
       ],
     },
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->4 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: "Kevin's got a family thing so he's out Friday",
@@ -507,7 +553,12 @@ export const ROWS: Row[] = [
   {
     message: 'Make it 3 CNAs on weekend days from now on',
     model: { call: ['set_coverage', { rules: [{ days: WEEKEND, shift: 'day', role: 'CNA', total: 3 }] }] },
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->3 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Bring weekend CNA days to 3 on Saturday, 4 on Sunday',
@@ -523,7 +574,12 @@ export const ROWS: Row[] = [
         },
       ],
     },
-    expect: { preview: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->3 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->4 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Weekend days get 4 CNAs, keeping one with memory care',
@@ -544,7 +600,12 @@ export const ROWS: Row[] = [
       ],
     },
     misread: true,
-    expect: { preview: ['rule sat day CNA 2->4 memory_care 1->1', 'rule sun day CNA 2->4 memory_care 1->1'] },
+    expect: {
+      preview: [
+        'rule sat day CNA 2->4 memory_care 1->1 from 2026-12-16',
+        'rule sun day CNA 2->4 memory_care 1->1 from 2026-12-16',
+      ],
+    },
   },
   {
     message: 'Is Saturday sorted yet',
@@ -641,37 +702,128 @@ export const down: Translator = {
   }),
 };
 
-/** A change as rows: "+staff date shift role[ skill]", "-...", "away staff start end kind", "rule day shift role a->b", "override date shift role a->b", "offer staff date shift role a->b". */
+/**
+ * A change as rows: "+staff date shift role[ skill]", "-..." for a removal,
+ * "away staff start end kind[ shift]", "back ..." for leave taken back, "rule
+ * day shift role a->b[ skill a->b] from date", "override date shift role a->b",
+ * "offer staff date shift role[ skill] a->b", and "usual staff a->b" with each
+ * weekday shift dropped ("-mon.day") or added ("+sat.night").
+ */
 export function rowsOf(diff: Diff): string[] {
-  const post = (sign: string) => (a: Diff['added'][number]) =>
-    `${sign}${a.staffId} ${a.date} ${a.shift} ${a.role}${a.skill ? ` ${a.skill}` : ''}`;
   return [
-    ...diff.absencesAdded.map(
-      (a) => `away ${a.staffId} ${a.start} ${a.end} ${a.kind}${a.shift ? ` ${a.shift}` : ''}`,
-    ),
-    ...diff.absencesRemoved.map(
-      (a) => `back ${a.staffId} ${a.start} ${a.end} ${a.kind}${a.shift ? ` ${a.shift}` : ''}`,
-    ),
-    ...diff.rules.map((r) => {
-      const skill = r.after.skill ?? r.before.skill;
-      return `rule ${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3).toLowerCase()} ${r.shift} ${r.role} ${r.before.total}->${r.after.total}${
-        skill ? ` ${skill} ${r.before.skilled}->${r.after.skilled}` : ''
-      }`;
-    }),
-    ...diff.overrides.map((o) => {
-      const counts = (c: Diff['overrides'][number]['after']) =>
-        c ? `${c.total}${c.skill ? `(${c.skilled} ${c.skill})` : ''}` : 'weekly';
-      return `override ${o.date} ${o.shift} ${o.role} ${counts(o.before)}->${counts(o.after)}`;
-    }),
-    ...diff.availability.map((a) => `usual ${a.staffId} ${a.before.length}->${a.after.length}`),
-    ...diff.offers.map(
-      (o) =>
-        `offer ${o.staffId} ${o.post.date} ${o.post.shift} ${o.post.role} ${o.before ?? 'none'}->${o.after ?? 'none'}`,
-    ),
-    ...diff.removed.map(post('-')),
-    ...diff.added.map(post('+')),
+    ...diff.absencesAdded.map((a) => absenceRow('away', a)),
+    ...diff.absencesRemoved.map((a) => absenceRow('back', a)),
+    ...diff.rules.map((r) => ruleRow(r, r.before, r.after)),
+    ...diff.overrides.map((o) => overrideRow(o, o.before, o.after)),
+    ...diff.availability.map((a) => usualRow(a.staffId, a.before, a.after)),
+    ...diff.offers.map((o) => offerRow(o.staffId, o.post, o.before, o.after)),
+    ...diff.removed.map((a) => postRow('-', a)),
+    ...diff.added.map((a) => postRow('+', a)),
   ];
 }
+
+/** The same rows, read from the schedule itself before and after: what a change actually did to it. */
+export function changedRows(before: World, after: World): string[] {
+  const rows: string[] = [];
+  const keyed = <T>(xs: readonly T[], key: (x: T) => string) => new Map(xs.map((x) => [key(x), x]));
+  const each = <T>(
+    was: readonly T[],
+    now: readonly T[],
+    key: (x: T) => string,
+    row: (a?: T, b?: T) => void,
+  ) => {
+    const [a, b] = [keyed(was, key), keyed(now, key)];
+    for (const k of new Set([...a.keys(), ...b.keys()]))
+      if (!isDeepStrictEqual(a.get(k), b.get(k))) row(a.get(k), b.get(k));
+  };
+  const post = (x: Assignment) => postRow('', x);
+  const absence = (x: Absence) => absenceRow('', x);
+  const sorted = (xs: string[]) => xs.sort();
+  const removed = sorted(before.assignments.map(post));
+  const added = sorted(after.assignments.map(post));
+  for (const x of [...removed]) {
+    const i = added.indexOf(x);
+    if (i >= 0) {
+      added.splice(i, 1);
+      removed.splice(removed.indexOf(x), 1);
+    }
+  }
+  const away = before.absences.map(absence);
+  const now = after.absences.map(absence);
+  rows.push(
+    ...now.filter((x) => !away.includes(x)).map((x) => `away${x}`),
+    ...away.filter((x) => !now.includes(x)).map((x) => `back${x}`),
+  );
+  const ruleKey = (r: CoverageRule) => `${r.weekday} ${r.shift} ${r.role} ${r.from}`;
+  /** The counts in force on a rule's start date before or after the change. */
+  const inForce = (world: World, r: CoverageRule): RuleCounts =>
+    world.rules
+      .filter((x) => x.weekday === r.weekday && x.shift === r.shift && x.role === r.role && x.from <= r.from)
+      .sort((x, y) => x.from.localeCompare(y.from))
+      .at(-1) ?? { total: 0, skill: null, skilled: 0 };
+  each(before.rules, after.rules, ruleKey, (a, b) => {
+    const r = (b ?? a) as CoverageRule;
+    rows.push(ruleRow(r, a ?? inForce(before, r), b ?? inForce(after, r)));
+  });
+  each(
+    before.overrides,
+    after.overrides,
+    (o) => `${o.date} ${o.shift} ${o.role}`,
+    (a, b) => rows.push(overrideRow((b ?? a) as CoverageOverride, a ?? null, b ?? null)),
+  );
+  each(
+    before.staff,
+    after.staff,
+    (s) => s.id,
+    (a, b) => rows.push(usualRow((b ?? a)?.id ?? '', a?.availability ?? [], b?.availability ?? [])),
+  );
+  each(
+    before.offers,
+    after.offers,
+    (o) => String(o.id),
+    (a, b) => {
+      const o = (b ?? a) as Offer;
+      rows.push(offerRow(o.staffId, o.post, a?.status ?? null, b?.status ?? null));
+    },
+  );
+  return [...rows, ...removed.map((x) => `-${x}`), ...added.map((x) => `+${x}`)];
+}
+
+const day = (weekday: number) => WEEKDAY_NAMES[weekday - 1]?.slice(0, 3).toLowerCase();
+const postRow = (sign: string, a: Pick<Assignment, 'staffId' | 'date' | 'shift' | 'role' | 'skill'>) =>
+  `${sign}${a.staffId} ${a.date} ${a.shift} ${a.role}${a.skill ? ` ${a.skill}` : ''}`;
+const absenceRow = (sign: string, a: AbsenceDraft) =>
+  `${sign} ${a.staffId} ${a.start} ${a.end} ${a.kind}${a.shift ? ` ${a.shift}` : ''}`;
+const ruleRow = (
+  r: Pick<CoverageRule, 'weekday' | 'shift' | 'role' | 'from'>,
+  a: RuleCounts,
+  b: RuleCounts,
+) => {
+  const skill = b.skill ?? a.skill;
+  return `rule ${day(r.weekday)} ${r.shift} ${r.role} ${a.total}->${b.total}${
+    skill ? ` ${skill} ${a.skilled}->${b.skilled}` : ''
+  } from ${r.from}`;
+};
+const overrideRow = (
+  o: Pick<CoverageOverride, 'date' | 'shift' | 'role'>,
+  a: RuleCounts | null,
+  b: RuleCounts | null,
+) => {
+  const counts = (c: RuleCounts | null) =>
+    c ? `${c.total}${c.skill ? `(${c.skilled} ${c.skill})` : ''}` : 'weekly';
+  return `override ${o.date} ${o.shift} ${o.role} ${counts(a)}->${counts(b)}`;
+};
+const usualRow = (staffId: string, a: readonly UsualShift[], b: readonly UsualShift[]) => {
+  const key = (w: UsualShift) => `${day(w.weekday)}.${w.shift}`;
+  const [was, now] = [a.map(key), b.map(key)];
+  const moved = [
+    ...was.filter((w) => !now.includes(w)).map((w) => `-${w}`),
+    ...now.filter((w) => !was.includes(w)).map((w) => `+${w}`),
+  ];
+  return ['usual', staffId, `${a.length}->${b.length}`, ...moved].join(' ');
+};
+const offerRow = (staffId: string, p: Post, a: OfferStatus | null, b: OfferStatus | null) =>
+  `offer ${staffId} ${p.date} ${p.shift} ${p.role}${p.skill ? ` ${p.skill}` : ''} ${a ?? 'none'}->${b ?? 'none'}`;
 
 export interface Seen {
   /** What the reply is judged against: the row's outcome, or its choice's once that choice was sent. */
@@ -682,7 +834,7 @@ export interface Seen {
   untouched: boolean;
   /** Rows of the preview the manager was shown, if any. */
   previewed: string[] | null;
-  /** Rows Apply wrote, and whether they were exactly the preview's, as the new undo target. */
+  /** What Apply changed in the schedule, and whether that was exactly the preview, as the new undo target. */
   applied: string[] | null;
   exact: boolean;
   /** Apply on a stale preview wrote nothing and showed it again. */
@@ -799,9 +951,10 @@ export async function run(
     seen.previewed = rowsOf(again.details.proposal.diff);
     if (!wanted(seen.previewed, roles)) return seen;
   }
+  const prior = loadWorld(store);
   const applied = apply(store, { proposal: target, head: headChange(store), week }, NOW).messages.at(-1);
   if (applied?.change) {
-    seen.applied = rowsOf(applied.change.diff);
+    seen.applied = changedRows(prior, loadWorld(store));
     seen.exact =
       isDeepStrictEqual([...seen.applied].sort(), [...seen.previewed].sort()) &&
       headChange(store) === before.head + 1 &&
