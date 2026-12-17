@@ -729,6 +729,7 @@ form > .undo:hover:not(:disabled) {
   box-shadow: inset 0 0 0 2px var(--mark);
 }
 .absence small {
+  white-space: normal;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.3px;
