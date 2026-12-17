@@ -216,13 +216,14 @@ export async function respond(
     return runTurn(store, turn, readLocally(meant, ctx, request.head));
 
   const messages = listMessages(store);
+  const world = loadWorld(store);
   let interpretation: Interpretation;
   try {
     interpretation = await translate(translator, {
       message,
       history: recentRequests(store, HISTORY),
       ctx,
-      world: loadWorld(store),
+      world,
       pending: pendingProposal(messages)?.proposal ?? null,
       lastReply: messages.findLast((m) => m.role === 'assistant')?.text ?? null,
     });
@@ -235,7 +236,17 @@ export async function respond(
       readLocally(message, ctx, request.head),
     );
   }
-  return runTurn(store, { ...turn, handledBy: 'model' }, propose(interpretation, ctx, request.head));
+  return runTurn(
+    store,
+    { ...turn, handledBy: 'model' },
+    propose(interpretation, ctx, request.head, asks(message, ctx, world)),
+  );
+}
+
+/** A message the grammar reads as a question is only answered, whoever reads it: a change from it is refused. */
+function asks(message: string, ctx: Context, world: World): Intent {
+  const reading = read(message, ctx, world.staff);
+  return 'intent' in reading && reading.intent === 'question' ? 'question' : 'command';
 }
 
 /**

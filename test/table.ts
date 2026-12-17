@@ -251,7 +251,6 @@ export const ROWS: Row[] = [
     message: 'Maria is out sick on Saturday?',
     expect: { asks: 'reads like a question' },
     model: callout('Maria Garcia', '2026-12-19'),
-    misread: true,
   },
 
   // Negations never write.
@@ -519,7 +518,6 @@ export const ROWS: Row[] = [
   {
     message: 'Is Saturday sorted yet',
     model: callout('Maria Garcia', '2026-12-19'),
-    misread: true,
     expect: { nothing: true },
   },
   {
