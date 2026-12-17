@@ -15,7 +15,7 @@ import {
 } from '../domain/model';
 import { describePost, describeUsual, plural, shortName } from '../domain/text';
 import { messagesText, whoToTell } from '../domain/tell';
-import { datesLine } from './ui';
+import { datesLine, type GapNow } from './ui';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
 const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!', filled: '✓' };
@@ -36,7 +36,7 @@ const ASK_STATE: Record<OfferStatus, string> = { asked: 'asked', agreed: 'said y
  * Whether a gap a reply raised is open now. One outside the week on screen can't be
  * checked from here, and one a preview projects isn't real until Apply.
  */
-export type GapState = 'open' | 'filled' | 'closed' | 'unknown' | 'projected';
+export type GapState = GapNow | 'projected';
 
 /** "2 CNAs, 1 memory care". */
 const counts = (role: Role, c: RuleCounts) =>
