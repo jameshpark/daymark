@@ -201,7 +201,7 @@ test('an operation marked read-only that returns a change throws instead of writ
     },
   });
   try {
-    assert.throws(() => execute('who_is_working', { start: '2026-12-16' }, world, ctx), /read-only/);
+    assert.throws(() => execute('who_is_working', { dates: ['2026-12-16'] }, world, ctx), /read-only/);
   } finally {
     op.run = run;
   }

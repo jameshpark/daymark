@@ -692,29 +692,29 @@ const QUESTIONS: [RegExp, Answer][] = [
   ],
   [
     /^who(?: 's| is| has| have| got)?(?: got)? (?:the )?(?:most|highest|top|biggest|heaviest)(?: (?:hours|load|shifts))?(?: @d\d+| this| next| week)*$/,
-    () => call('hours', { which: 'most' }),
+    (_g, scope) => call('hours', { which: 'most', ...counted(scope) }),
   ],
   [
     new RegExp(
       `^who(?: 's| is| are)? (?:under|below|short on|short of|not at)(?: (?:their|his|her|the))? ${HOURS}(?: @d\\d+| this| next| week)*$`,
     ),
-    () => call('hours', { which: 'under' }),
+    (_g, scope) => call('hours', { which: 'under', ...counted(scope) }),
   ],
   [
     new RegExp(
       `^who(?: 's| is| are)? (?:over|above|past)(?: (?:their|his|her|the))? ${HOURS}(?: @d\\d+| this| next| week)*$`,
     ),
-    () => call('hours', { which: 'over' }),
+    (_g, scope) => call('hours', { which: 'over', ...counted(scope) }),
   ],
   [
     /^(?:who(?: 's| is| are)?|is anyone|is anybody|anyone|anybody)(?: (?:working|on|in|into|going into|getting))? overtime(?: @d\d+| this| next| week)*$/,
-    () => call('hours', { which: 'overtime' }),
+    (_g, scope) => call('hours', { which: 'overtime', ...counted(scope) }),
   ],
   [
     new RegExp(
       `^how many (?:hours|shifts) (?:is|does|has|will|did) (?<who>${N})(?: (?:be|got|been))? (?:working|work|have|booked|scheduled|on|got|worked)(?: @d\\d+| this| next| week| for)*$`,
     ),
-    (g, scope) => call('hours', { which: 'most', staff: nameIn(scope, g.who ?? '') }),
+    (g, scope) => call('hours', { which: 'most', staff: nameIn(scope, g.who ?? ''), ...counted(scope) }),
   ],
   [
     /^(?:do|did|will|are|have) we (?:have |got )?(?:enough|fully staffed|staffed|covered)(?: |$)/,
@@ -741,13 +741,10 @@ const QUESTIONS: [RegExp, Answer][] = [
   [
     /^(?:who|who 's|who is|who are|whos|who all)(?: all)? (?:working|on|scheduled|in|on shift|on duty|booked|here|coming in|on schedule)(?: @[ds]\d+| on| for| in| at| this| that| shift| shifts| schedule| and|,)*$|^who works(?: @[ds]\d+| on| for| in| at| and|,)*$/,
     (_g, scope, ctx) => {
-      const dates = scope.datesNamed ? scope.dates : [ctx.today];
-      const [start = ctx.today, end = start] = [dates[0], dates.at(-1)];
       // "Saturday day and night" shows the whole day rather than drop a shift.
       const [shift, ...more] = scope.shifts ?? [];
       return call('who_is_working', {
-        start,
-        ...(end !== start ? { end } : {}),
+        dates: scope.datesNamed ? scope.dates : [ctx.today],
         ...(shift && !more.length ? { shift } : {}),
       });
     },
@@ -757,6 +754,15 @@ const QUESTIONS: [RegExp, Answer][] = [
     (_g, scope) => (scope.people ? { kind: 'reply', text: READ_HINT } : listOpen(scope)),
   ],
 ];
+
+/** The week an hours question names, and whether it counts shifts rather than hours. */
+function counted(scope: Scope): { week?: IsoDate; count?: 'shifts' } {
+  const [week] = scope.datesNamed ? scope.dates : [];
+  return {
+    ...(week ? { week } : {}),
+    ...(/(?:^| )shifts(?: |$)/.test(scope.text) ? { count: 'shifts' } : {}),
+  };
+}
 
 function findCover(scope: Scope, g: Groups): Interpretation {
   const [date, ...more] = scope.dates;

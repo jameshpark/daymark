@@ -242,10 +242,10 @@ const cases: [string, unknown][] = [
   ],
   [
     "Who's working Friday evening?",
-    { name: 'who_is_working', input: { start: '2026-12-18', shift: 'evening' } },
+    { name: 'who_is_working', input: { dates: ['2026-12-18'], shift: 'evening' } },
   ],
   ["What's still open?", { name: 'list_open', input: {} }],
-  ['Who is working this weekend?', { name: 'who_is_working', input: { start: SAT, end: '2026-12-20' } }],
+  ['Who is working this weekend?', { name: 'who_is_working', input: { dates: [SAT, '2026-12-20'] } }],
   [
     'Maria called out sick next week on Saturday',
     { name: 'callout', input: { staff: 'Maria Garcia', start: '2026-12-26', kind: 'sick' } },

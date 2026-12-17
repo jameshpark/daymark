@@ -432,7 +432,7 @@ export const ROWS: Row[] = [
   },
   {
     message: "Who's on the floor Friday night?",
-    model: { call: ['who_is_working', { start: '2026-12-18', shift: 'night' }] },
+    model: { call: ['who_is_working', { dates: ['2026-12-18'], shift: 'night' }] },
     expect: { answer: ['Kevin'] },
   },
 

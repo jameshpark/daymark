@@ -6,6 +6,7 @@ import {
   formatDay,
   formatShift,
   formatWeek,
+  weekStartOf,
   weekDates,
   weekdayOf,
 } from '../domain/dates';
@@ -1086,14 +1087,19 @@ export const OPERATIONS = {
 
   who_is_working: operation({
     description:
-      'Answer who is working from start to end (omit end for one day), optionally one shift, and who is out.',
+      'Answer who is working on each date asked about (every day of a range, or only the days named), optionally one shift, and who is out.',
     readOnly: true,
-    input: z.strictObject({ start: date, end: date.optional(), shift: shiftSchema.optional() }),
-    run: (world, input, ctx) => {
-      const dates = datesBetween(input.start, input.end);
-      if (dates.length > 7) throw new Refusal('Ask about a week or less at a time.');
-      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.today)).join('\n\n'));
-    },
+    input: z.strictObject({
+      dates: z.array(date).min(1).max(7),
+      shift: shiftSchema.optional(),
+    }),
+    run: (world, input, ctx) =>
+      reply(
+        [...new Set(input.dates)]
+          .sort()
+          .map((d) => working(world, d, input.shift, d < ctx.today))
+          .join('\n\n'),
+      ),
   }),
 
   set_availability: operation({
@@ -1125,26 +1131,47 @@ export const OPERATIONS = {
 
   hours: operation({
     description:
-      "Answer each person's booked hours in the week on screen against their weekly hours: the most booked, " +
+      "Answer each person's booked hours in a week against their weekly hours: the most booked, " +
       'core staff under their hours, anyone over by agreement, or anyone past 40 hours (overtime).',
     readOnly: true,
     input: z.strictObject({
       which: z.enum(['most', 'under', 'over', 'overtime']).default('most'),
       staff: name.optional().describe('One person, for "how many hours is Kevin working"'),
+      week: date.optional().describe('Any date in the week asked about; omit for the week on screen'),
+      count: z
+        .enum(['hours', 'shifts'])
+        .default('hours')
+        .describe('shifts when the manager asks how many shifts'),
     }),
     run: (world, input, ctx) => {
+      const monday = weekStartOf(input.week ?? ctx.week);
       const bookings = new Bookings(world);
-      const rows = world.staff.map((staff) => ({ staff, booked: bookings.hoursInWeek(staff.id, ctx.week) }));
-      const load = (r: (typeof rows)[number]) => `${r.staff.name} ${r.booked}/${r.staff.maxHours}h`;
-      const week = formatWeek(ctx.week);
+      const shifts = (id: string) =>
+        world.assignments.filter((a) => a.staffId === id && weekStartOf(a.date) === monday).length;
+      const rows = world.staff.map((staff) => ({
+        staff,
+        booked: bookings.hoursInWeek(staff.id, monday),
+        shifts: shifts(staff.id),
+      }));
+      const load = (r: (typeof rows)[number]) =>
+        input.count === 'shifts'
+          ? `${r.staff.name} ${plural(r.shifts, 'shift')}`
+          : `${r.staff.name} ${r.booked}/${r.staff.maxHours}h`;
+      const week = formatWeek(monday);
       if (input.staff) {
         const staff = person(world, input.staff);
-        const booked = bookings.hoursInWeek(staff.id, ctx.week);
-        return reply(`${staff.name} is booked ${booked} of ${staff.maxHours} hours ${week}.`);
+        const booked = bookings.hoursInWeek(staff.id, monday);
+        return reply(
+          input.count === 'shifts'
+            ? `${staff.name} is booked ${plural(shifts(staff.id), 'shift')} ${week} (${booked} of ${staff.maxHours} hours).`
+            : `${staff.name} is booked ${booked} of ${staff.maxHours} hours ${week}.`,
+        );
       }
       if (input.which === 'most') {
-        const top = rows.toSorted((a, b) => b.booked - a.booked || a.staff.name.localeCompare(b.staff.name));
-        return reply(`Most hours, ${week}: ${listOf(top.slice(0, 5).map(load))}.`);
+        if (rows.every((r) => !r.shifts)) return reply(`Nobody is booked ${week} yet.`);
+        const by = (r: (typeof rows)[number]) => (input.count === 'shifts' ? r.shifts : r.booked);
+        const top = rows.toSorted((a, b) => by(b) - by(a) || a.staff.name.localeCompare(b.staff.name));
+        return reply(`Most ${input.count}, ${week}: ${listOf(top.slice(0, 5).map(load))}.`);
       }
       if (input.which === 'overtime') {
         const past = rows.filter((r) => r.booked > OVERTIME_HOURS);

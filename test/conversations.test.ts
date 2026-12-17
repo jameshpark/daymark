@@ -821,3 +821,20 @@ test('two dated needs in one message are two changes, never one date list stretc
     [['2026-12-20', 'night', 'RN', 2]],
   );
 });
+
+test('time questions answer for the week and the days asked about, in the unit asked for', async () => {
+  const c = await conversation();
+  assert.equal(
+    (await c.say('How many hours is Kevin working next week?')).text,
+    'Kevin Tran is booked 0 of 40 hours Dec 21 – 27.',
+  );
+  assert.equal(
+    (await c.say('How many shifts is Kevin working?')).text,
+    'Kevin Tran is booked 5 shifts Dec 14 – 20 (40 of 40 hours).',
+  );
+  assert.equal((await c.say('Who has the most hours next week?')).text, 'Nobody is booked Dec 21 – 27 yet.');
+  const days = (await c.say("Who's working Thursday and Saturday?")).text
+    .split('\n')
+    .filter((line) => /^\w{3} Dec \d+$/.test(line));
+  assert.deepEqual(days, ['Thu Dec 17', 'Sat Dec 19']);
+});
