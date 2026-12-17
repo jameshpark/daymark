@@ -749,20 +749,15 @@ export const OPERATIONS = {
         .describe('Only when the manager confirmed a total above everyone who works the role'),
     }),
     run: (world, input, ctx) => {
-      if (ctx.week < ctx.from) {
-        throw new Refusal(
-          `${formatWeek(ctx.week)} is closed. Rules apply from this week on, so change them from this week.`,
-        );
-      }
       const only = input.only?.toSorted();
       const from = only?.[0] ?? input.from ?? ctx.today;
-      if (from < ctx.today) {
-        throw new Refusal(
-          `A rule starts today or later; days before ${formatDay(ctx.today)} keep what they needed.`,
-        );
-      }
+      editable(ctx, [from]);
       if (only && new Set(only.map(weekdayOf)).size < only.length) {
         throw new Refusal('A one-off takes one date per weekday. Send each week on its own.');
+      }
+      // One date list never stretches over rules that name their own days.
+      if (only && new Set(input.rules.map((r) => r.days.toSorted().join())).size > 1) {
+        throw new Refusal('Those are separate changes for different days. Send them one at a time.');
       }
       const weekdays = (days: readonly Weekday[]) => (only ? only.map(weekdayOf) : days);
       const targets = input.rules.flatMap((r) =>

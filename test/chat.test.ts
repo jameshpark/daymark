@@ -254,7 +254,7 @@ test('what is open honors the shifts and roles asked about, the way fill picks t
 
 test('the move leaves out the backfill when it frees a post nobody needs, and still comes after asking', async () => {
   const { send, world } = await demo();
-  await send('Sunday night needs 0 RNs');
+  await send('Every Sunday night needs 0 RNs');
   const fill = await send('Fill Sunday');
   const fixes = fill.messages.at(-1)?.details.fixes ?? [];
   const move = fixes.at(-1);
@@ -342,7 +342,7 @@ test('zero of one certification keeps the other, and a second certification asks
   const before = saturday();
   assert.equal(before?.skill, 'memory_care');
 
-  await send('Saturday day needs 2 CNAs, 0 with med pass');
+  await send('Every Saturday day needs 2 CNAs, 0 with med pass');
   assert.deepEqual(
     { skill: saturday()?.skill, skilled: saturday()?.skilled, total: saturday()?.total },
     { skill: 'memory_care', skilled: before?.skilled, total: 2 },
@@ -352,7 +352,7 @@ test('zero of one certification keeps the other, and a second certification asks
   assert.equal(lily.reply, "Lily isn't certified for memory care, so Maria stays on.");
 
   const head = world();
-  const second = await send('Saturday day needs 2 CNAs, 1 with med pass');
+  const second = await send('Every Saturday day needs 2 CNAs, 1 with med pass');
   assert.equal(second.messages.at(-1)?.change, null);
   assert.deepEqual(world().rules, head.rules);
   assert.equal(
@@ -362,7 +362,7 @@ test('zero of one certification keeps the other, and a second certification asks
   const choices = second.messages.at(-1)?.details.choices ?? [];
   assert.deepEqual(
     choices.map((c) => c.message),
-    ['Saturday day needs 2 CNAs', 'Saturday day needs 2 CNAs, 0 with memory care'],
+    ['Every Saturday day needs 2 CNAs', 'Every Saturday day needs 2 CNAs, 0 with memory care'],
   );
   // Both drafts read back as the rule change they name.
   const dropped = await send(choices[1]?.message ?? '');

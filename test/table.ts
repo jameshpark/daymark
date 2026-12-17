@@ -187,7 +187,7 @@ export const ROWS: Row[] = [
     message: 'Tuesdays need 2 CNAs on evening shift, 2 with memory care',
     expect: { write: ['rule tue evening CNA 2->2 memory_care 1->2'] },
   },
-  { message: 'Sunday night needs 0 RNs', expect: { write: ['rule sun night RN 1->0'] } },
+  { message: 'Every Sunday night needs 0 RNs', expect: { write: ['rule sun night RN 1->0'] } },
   {
     message: 'Fill Dec 21 - 22 nights',
     week: NEXT,
@@ -324,7 +324,11 @@ export const ROWS: Row[] = [
   // Closed weeks, failed backfills and plans that can't happen are refused before anything moves.
   { message: 'Maria is out last weekend', expect: { asks: 'Sat Dec 12 – Sun Dec 13 are past' } },
   { message: 'Fill Wednesday', week: LAST, expect: { asks: 'Wed Dec 9 is past' } },
-  { message: 'Saturday day shift needs 3 CNAs and fill them', week: LAST, expect: { asks: 'closed' } },
+  {
+    message: 'Saturday day shift needs 3 CNAs and fill them',
+    week: LAST,
+    expect: { asks: 'This Saturday (Sat Dec 12) or every Saturday?' },
+  },
   {
     message: 'Move Owen to Sunday day and have Nina cover evening',
     expect: { asks: 'Owen works Sun Dec 20 night, not evening.' },
@@ -457,7 +461,6 @@ export const ROWS: Row[] = [
     model: {
       call: ['set_coverage', { rules: [{ days: WEEKEND, shift: 'day', role: 'CNA', total: 3 }], fill: true }],
     },
-    misread: true,
     expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
   },
   {

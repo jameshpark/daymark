@@ -61,7 +61,7 @@ test('a rule changed on Thursday leaves Monday to Wednesday as they were', async
   const preview = await c.say('Every day needs 3 CNAs on day shift');
   assert.equal(
     preview.text,
-    'Day CNA 2 → 3 every day, from Thu Dec 17 on · this week: adds 4 CNA posts, 4 open',
+    'Day CNA 2 → 3 every day, from Thu Dec 17 on · Dec 14 – 20: adds 4 CNA posts, 4 open',
   );
   assert.deepEqual(preview.details.notes, [
     'Takes effect Thu Dec 17; days before it keep what they needed.',
@@ -89,10 +89,10 @@ test('a rule changed on Thursday leaves Monday to Wednesday as they were', async
 
 test('a rule that drops a post says it removes a requirement, and the week never counts it as filled', async () => {
   const c = await conversation(null, THURSDAY);
-  const preview = await c.say('Sunday day needs 0 RNs');
+  const preview = await c.say('Every Sunday day needs 0 RNs');
   assert.equal(
     preview.text,
-    'Day RN 1 → 0 every Sunday, from Thu Dec 17 on · this week: removes 1 required RN post (1 open)',
+    'Day RN 1 → 0 every Sunday, from Thu Dec 17 on · Dec 14 – 20: removes 1 required RN post (1 open)',
   );
   c.apply();
   const view = scheduleView(c.store, null, '2026-12-17');
@@ -117,7 +117,7 @@ test('a dated need is an override: other weeks keep the rule, a weekly edit leav
   const asked = await c.say('Saturday Dec 19 needs 4 CNAs');
   assert.equal(asked.text, 'Which shift is that for: day, evening or night?');
   const preview = await c.say('Saturday Dec 19 needs 4 CNAs on day shift');
-  assert.equal(preview.text, 'Day CNA 2 → 4 on Sat Dec 19 only · this week: adds 2 CNA posts, 2 open');
+  assert.equal(preview.text, 'Day CNA 2 → 4 on Sat Dec 19 only · Dec 14 – 20: adds 2 CNA posts, 2 open');
   assert.deepEqual(preview.details.notes, [
     'For Sat Dec 19 only; every other week keeps its rule.',
     'Dec 14 – 20: adds 2 CNA posts, 2 open.',
@@ -767,5 +767,57 @@ test('someone who said no comes last, and naming them books them with the no sta
     c.world().offers.map((o) => o.status),
     ['asked'],
     'Undo takes the no back',
+  );
+});
+
+test('a staffing need on a bare weekday asks this one or every one, and each button does what it says', async () => {
+  const c = await conversation();
+  const asked = await c.say('We need 2 RNs on Saturday night');
+  assert.equal(asked.text, 'This Saturday (Sat Dec 19) or every Saturday?');
+  assert.deepEqual(
+    asked.details.choices?.map((x) => x.label),
+    ['This Saturday', 'Every Saturday'],
+  );
+  assert.equal(c.pending(), null);
+  assert.equal(c.head(), 0);
+
+  const once = await c.press(asked, 'This Saturday');
+  assert.equal(once.text, 'Night RN 1 → 2 on Sat Dec 19 only · Dec 14 – 20: adds 1 RN post, 1 open');
+  c.cancel();
+  const weekly = await c.press(asked, 'Every Saturday');
+  assert.match(weekly.text, /^Night RN 1 → 2 every Saturday, from Wed Dec 16 on/);
+  c.apply();
+  const nightRn = (date: string) =>
+    coverageOn(c.world(), date).find((x) => x.shift === 'night' && x.role === 'RN')?.rule.total;
+  assert.deepEqual([nightRn('2026-12-19'), nightRn('2026-12-26')], [2, 2]);
+  assert.deepEqual(c.world().overrides, []);
+  // Dated, "every", plural and "weekends" phrasings go straight to a preview.
+  for (const message of [
+    'Sat Dec 26 night needs 3 RNs',
+    'Every Sunday night needs 2 RNs',
+    'Sunday nights need 2 RNs',
+    'Weekends need 3 CNAs on day shift',
+  ]) {
+    const reply = await c.say(message);
+    assert.ok(reply.details.proposal, `${message}: ${reply.text}`);
+    c.cancel();
+  }
+});
+
+test('two dated needs in one message are two changes, never one date list stretched over both', async () => {
+  const c = await conversation();
+  const asked = await c.say('Sat Dec 19 day needs 3 CNAs and Sun Dec 20 night needs 2 RNs');
+  assert.equal(asked.text, 'Those are separate changes for different days. Send them one at a time:');
+  assert.equal(c.pending(), null);
+  const saturday = await c.press(asked, 'Sat Dec 19 day needs 3 CNAs');
+  assert.deepEqual(
+    saturday.details.proposal?.diff.overrides.map((o) => [o.date, o.shift, o.role, o.after?.total]),
+    [['2026-12-19', 'day', 'CNA', 3]],
+  );
+  c.apply();
+  const sunday = await c.press(asked, 'Sun Dec 20 night needs 2 RNs');
+  assert.deepEqual(
+    sunday.details.proposal?.diff.overrides.map((o) => [o.date, o.shift, o.role, o.after?.total]),
+    [['2026-12-20', 'night', 'RN', 2]],
   );
 });

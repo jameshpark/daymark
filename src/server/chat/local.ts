@@ -421,7 +421,7 @@ command(
 // Coverage rules: "Weekends need 3 CNAs on day shift, 1 with memory care, and 1 RN on nights".
 
 const COVERAGE_WORD =
-  /^(?:need|needs|needed|should|have|has|get|gets|require|requires|required|want|wants|we|us|our|to|on|for|at|of|in|set|make|it|staff|staffing|staffed|shift|shifts|and|plus|then|&|,|total|each|per|with|them|who|certified|holding|hold|be|is|are|all|those|only|just|once|this|time|post|posts|people|a|an|let's|lets|can|you|i|in|cover|covered)$/;
+  /^(?:need|needs|needed|should|have|has|get|gets|require|requires|required|want|wants|we|us|our|to|on|for|at|of|in|set|make|it|staff|staffing|staffed|shift|shifts|and|plus|then|&|,|total|each|per|with|them|who|certified|holding|hold|be|is|are|all|those|only|just|once|this|time|post|posts|people|a|an|let's|lets|can|you|i|in|cover|covered|from|now|always|going|forward|weekly)$/;
 const RELATIVE =
   /(?:^| )(?:more|extra|another|additional|fewer|less|add|increase|decrease|reduce|bump|drop|raise|lower|by)(?= |$)/;
 const FILL_THEM =
@@ -435,6 +435,8 @@ interface Target {
   role: Role | null;
   total: number;
   skilled: { skill: Skill; count: number } | null;
+  /** The days as the manager said them, for a choice that sends this rule alone. */
+  said: string;
 }
 
 /** The message with `words` put in right after `at`. */
@@ -517,6 +519,12 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
       );
     }
     targets.push({
+      said: of('d').length
+        ? listOf(
+            of('d').map((d) => scope.text.slice(d.start, d.end)),
+            'and',
+          )
+        : (previous?.said ?? ''),
       items: [...piece],
       weekdays: weekdays.length ? weekdays : (previous?.weekdays ?? []),
       shifts: shifts.length ? shifts : (previous?.shifts ?? []),
@@ -527,11 +535,37 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
   }
   if (OBSERVED.test(shape)) throw observed(targets);
   if (RELATIVE.test(shape)) throw new Ask('Give the total per shift, like "Friday nights need 2 RNs".');
+  const days = scope.items.filter((i) => i.kind === 'd');
+  const once = ONCE.test(shape);
+  if (
+    !once &&
+    !WEEKLY.test(shape) &&
+    days.length &&
+    days.every(
+      (d) =>
+        d.how === 'weekday' &&
+        !/weekend|(?:day|night|evening|morning)s$/i.test(scope.text.slice(d.start, nextTo(scope, d))),
+    )
+  )
+    throw thisOrEvery(scope, days, ctx);
   const dated = datesIn(scope.items, ctx);
-  const only =
-    dated.specific || /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/.test(shape)
-      ? oneOff(dated)
-      : null;
+  const only = dated.specific || once ? oneOff(dated) : null;
+  // One date list never stretches over clauses that name their own days.
+  if (only && new Set(targets.map((t) => t.weekdays.join())).size > 1) {
+    throw new Ask(
+      'Those are separate changes for different days. Send them one at a time:',
+      targets.map((t) => {
+        const message =
+          t.role && t.shifts.length
+            ? `${t.said} ${t.shifts.join(' and ')} needs ${plural(t.total, ROLE_LABEL[t.role])}${t.skilled ? `, ${t.skilled.count} with ${SKILL_LABEL[t.skilled.skill]}` : ''}`
+            : scope.text.slice(
+                Math.min(...t.items.map((i) => i.start)),
+                Math.max(...t.items.map((i) => i.end)),
+              );
+        return { label: message, message };
+      }),
+    );
+  }
   for (const t of targets) {
     if (only) t.weekdays = only.map(weekdayOf);
     // A choice goes right after the rule it completes, so sending it never asks again.
@@ -569,6 +603,31 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
     })),
   );
   return call('set_coverage', { rules, ...(only ? { only } : {}), fill: fillToo });
+}
+
+const WEEKLY = /(?:^| )(?:from now on|always|going forward|weekly)(?: |$)/;
+const ONCE = /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/;
+
+/** Where a day ends, taking in a shift right after it: "Sunday nights" repeats as "Sundays" does. */
+function nextTo(scope: Scope, d: Item): number {
+  const after = scope.items.find((i) => i.start > d.start);
+  return after?.kind === 's' && /^ ?$/.test(scope.text.slice(d.end, after.start)) ? after.end : d.end;
+}
+
+/** "Saturday needs 3 CNAs" is a one-off for this Saturday as often as a weekly rule, so it asks which. */
+function thisOrEvery(scope: Scope, days: Extract<Item, { kind: 'd' }>[], ctx: Context): Ask {
+  const said = days.map((d) => scope.text.slice(d.start, d.end));
+  const each = (word: string) =>
+    days.reduceRight(
+      (text, d, i) => `${text.slice(0, d.start)}${word} ${said[i] ?? ''}${text.slice(d.end)}`,
+      scope.text,
+    );
+  const phrase = listOf(said, 'and');
+  const dates = days.flatMap((d) => d.weekdays).map((w) => addDays(ctx.week, w - 1));
+  return new Ask(`This ${phrase} (${formatDates(dates)}) or every ${phrase}?`, [
+    { label: `This ${phrase}`, message: each('this') },
+    { label: `Every ${phrase}`, message: each('every') },
+  ]);
 }
 
 /** "We have 3 CNAs on Saturday day" says what's on the schedule, not what a shift needs. */

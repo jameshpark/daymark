@@ -46,9 +46,9 @@ const PROBES = [
   'Saturday day 3 CNAs and Sunday night 2 RNs',
   'Weekends need 3 CNAs on days and 2 on nights',
   'Weekends need 3 CNAs on day shift, 0 with med pass',
-  'Saturday day needs 2 CNAs, 1 with med pass',
-  'Saturday day needs 2 CNAs, 1 with med pass and fill them',
-  'Saturday day needs 2 CNAs, 0 with med pass',
+  'Every Saturday day needs 2 CNAs, 1 with med pass',
+  'Every Saturday day needs 2 CNAs, 1 with med pass and fill them',
+  'Every Saturday day needs 2 CNAs, 0 with med pass',
   'Fill Dec 21 and Dec 30',
   'Fill Dec 21 and Jan 4',
   'What is open Monday and Friday?',
@@ -97,12 +97,15 @@ test('asking, a request and an observation are told apart', async () => {
 
 test('a certified minimum survives a zero for another certification, so the handoff it guarded is refused', async () => {
   const { say, accept } = await demo();
-  assert.match((await say('Saturday day needs 2 CNAs, 0 with med pass')).text, /^Nothing to change/);
+  assert.match((await say('Every Saturday day needs 2 CNAs, 0 with med pass')).text, /^Nothing to change/);
   await accept('Weekends need 3 CNAs on day shift, 0 with med pass');
   const lily = await say("Give Maria's Saturday to Lily");
   assert.equal(lily.details.proposal, undefined);
   assert.match(lily.text, /Lily isn't certified for memory care/);
-  assert.match((await say('Saturday day needs 2 CNAs, 1 with med pass')).text, /holds one certification/);
+  assert.match(
+    (await say('Every Saturday day needs 2 CNAs, 1 with med pass')).text,
+    /holds one certification/,
+  );
 });
 
 test('named dates stay exactly those dates', async () => {
@@ -174,7 +177,7 @@ test('an old draft sent after the schedule moved is planned again at its cost no
   const fill = await accept('Fill all open shifts');
   const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message?.includes('Grace'));
   assert.match(grace?.text ?? '', /32\/40h/);
-  await accept('Friday day needs 2 RNs');
+  await accept('Every Friday day needs 2 RNs');
   await accept('Put Grace on Friday day RN');
   const head = headChange(store);
   const before = world();

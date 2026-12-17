@@ -768,11 +768,12 @@ export function planCoverage(
       const { skill, count } = t.skilled;
       if (rule.skill && rule.skill !== skill && rule.skilled > 0) {
         const held = SKILL_LABEL[rule.skill];
+        const again = only ? day : `Every ${day}`;
         return refuse(
           `${day} ${role} already needs ${rule.skilled} with ${held}, and a rule holds one certification. Keep ${held}, or drop it first and then send ${count} with ${SKILL_LABEL[skill]}?`,
           [
-            { label: `Keep ${held}`, message: `${day} needs ${plural(t.total, role)}` },
-            { label: `Drop ${held}`, message: `${day} needs ${plural(t.total, role)}, 0 with ${held}` },
+            { label: `Keep ${held}`, message: `${again} needs ${plural(t.total, role)}` },
+            { label: `Drop ${held}`, message: `${again} needs ${plural(t.total, role)}, 0 with ${held}` },
           ],
         );
       }
@@ -900,7 +901,7 @@ export function planCoverage(
     say('filled'),
     gaps,
     notes,
-    changes.length ? `${say('fills')} · this week: ${first}` : say('fills'),
+    changes.length ? `${say('fills')} · ${formatWeek(weekStartOf(start))}: ${first}` : say('fills'),
   );
 }
 

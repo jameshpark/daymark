@@ -139,7 +139,7 @@ const cases: [string, unknown][] = [
     },
   ],
   [
-    'Saturday needs 3 CNAs on days and Sunday needs 4',
+    'Every Saturday needs 3 CNAs on days and every Sunday needs 4',
     {
       name: 'set_coverage',
       input: {
@@ -152,7 +152,7 @@ const cases: [string, unknown][] = [
     },
   ],
   [
-    'Saturday and Sunday need 3 CNAs on days and evenings, then fill them',
+    'Saturdays and Sundays need 3 CNAs on days and evenings, then fill them',
     {
       name: 'set_coverage',
       input: {
@@ -307,6 +307,24 @@ test('requests and questions map to one operation call', () => {
 
 const asks: [string, string, string[]][] = [
   [
+    'We need 2 RNs on Saturday night',
+    'This Saturday (Sat Dec 19) or every Saturday?',
+    ['We need 2 RNs on this Saturday night', 'We need 2 RNs on every Saturday night'],
+  ],
+  [
+    'Saturday needs 3 CNAs on days and Sunday needs 4',
+    'This Saturday and Sunday (Sat Dec 19 – Sun Dec 20) or every Saturday and Sunday?',
+    [
+      'this Saturday needs 3 CNAs on days and this Sunday needs 4',
+      'every Saturday needs 3 CNAs on days and every Sunday needs 4',
+    ],
+  ],
+  [
+    'Sat Dec 19 day needs 3 CNAs and Sun Dec 20 night needs 2 RNs',
+    'Those are separate changes for different days. Send them one at a time:',
+    ['Sat Dec 19 day needs 3 CNAs', 'Sun Dec 20 night needs 2 RNs'],
+  ],
+  [
     'Swap Jordan and Priya Tuesday or Thursday',
     'Which do you mean: Tuesday or Thursday?',
     ['Swap Jordan and Priya Tuesday', 'Swap Jordan and Priya Thursday'],
@@ -415,6 +433,12 @@ test('it asks instead of guessing, and every choice it offers reads as the comma
     assert.equal(reply.kind === 'reply' && reply.text, text, message);
     const offered = reply.kind === 'reply' ? (reply.choices ?? []).map((c) => c.message) : [];
     assert.deepEqual(offered, choices, message);
-    for (const choice of offered) assert.equal(interpret(choice, ctx, staff).kind, 'call', choice);
+    // A choice is the command it names, or one more question whose choices are.
+    for (const choice of offered) {
+      const next = interpret(choice, ctx, staff);
+      const then = next.kind === 'reply' ? (next.choices ?? []).map((c) => c.message) : [];
+      assert.ok(next.kind === 'call' || then.length, choice);
+      for (const last of then) assert.equal(interpret(last, ctx, staff).kind, 'call', last);
+    }
   }
 });
