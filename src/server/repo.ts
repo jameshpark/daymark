@@ -29,6 +29,7 @@ import {
   type UsualShift,
   type World,
 } from '../domain/model';
+import type { SqlValue } from 'sql.js';
 import type { Store } from './db';
 
 // Rows in and out. Every row is parsed on the way out, so the rest of the app gets real domain types.
@@ -51,23 +52,15 @@ const absenceRow = z.object({
   kind: absenceKindSchema,
   shift: shiftSchema.nullable(),
 });
+const counts = { total: z.number().int(), skill: skillSchema.nullable(), skilled: z.number().int() };
 const ruleRow = z.object({
   weekday: weekdaySchema,
   shift: shiftSchema,
   role: roleSchema,
   effective_from: isoDateSchema,
-  total: z.number().int(),
-  skill: skillSchema.nullable(),
-  skilled: z.number().int(),
+  ...counts,
 });
-const overrideRow = z.object({
-  date: isoDateSchema,
-  shift: shiftSchema,
-  role: roleSchema,
-  total: z.number().int(),
-  skill: skillSchema.nullable(),
-  skilled: z.number().int(),
-});
+const overrideRow = z.object({ date: isoDateSchema, shift: shiftSchema, role: roleSchema, ...counts });
 const assignmentRow = z.object({
   id: z.number().int(),
   date: isoDateSchema,
@@ -87,6 +80,11 @@ const offerRow = z.object({
   skill: skillSchema.nullable(),
   status: offerStatusSchema,
 });
+
+/** Inserts one row, its values in column order, and returns its id. */
+function insert(store: Store, table: string, values: readonly SqlValue[]): number {
+  return store.run(`INSERT INTO ${table} VALUES (${values.map(() => '?').join(', ')})`, [...values]);
+}
 
 function listStaff(store: Store): Staff[] {
   const roles = store.all(
@@ -149,15 +147,7 @@ export function saveOffer(store: Store, o: OfferChange): number {
     return o.id ?? 0;
   }
   const { post } = o;
-  return store.run('INSERT INTO offer VALUES (?, ?, ?, ?, ?, ?, ?)', [
-    o.id,
-    o.staffId,
-    post.date,
-    post.shift,
-    post.role,
-    post.skill,
-    o.after,
-  ]);
+  return insert(store, 'offer', [o.id, o.staffId, post.date, post.shift, post.role, post.skill, o.after]);
 }
 
 /** The demo's today, when the database was seeded as a demo. */
@@ -171,39 +161,21 @@ export function saveToday(store: Store, today: IsoDate): void {
 }
 
 export function insertStaff(store: Store, staff: Staff): void {
-  store.run('INSERT INTO staff VALUES (?, ?, ?, ?, ?)', [
-    staff.id,
-    staff.name,
-    staff.employment,
-    staff.maxHours,
-    staff.preferredShift,
-  ]);
-  staff.roles.forEach((role, i) =>
-    store.run('INSERT INTO staff_role VALUES (?, ?, ?)', [staff.id, role, i === 0 ? 1 : 0]),
-  );
-  for (const skill of staff.skills) store.run('INSERT INTO staff_skill VALUES (?, ?)', [staff.id, skill]);
-  for (const w of staff.availability) {
-    store.run('INSERT INTO availability VALUES (?, ?, ?)', [staff.id, w.weekday, w.shift]);
-  }
+  const { id } = staff;
+  insert(store, 'staff', [id, staff.name, staff.employment, staff.maxHours, staff.preferredShift]);
+  staff.roles.forEach((role, i) => insert(store, 'staff_role', [id, role, i === 0 ? 1 : 0]));
+  for (const skill of staff.skills) insert(store, 'staff_skill', [id, skill]);
+  for (const w of staff.availability) insert(store, 'availability', [id, w.weekday, w.shift]);
 }
 
 /** Replaces someone's usual availability. */
 export function replaceAvailability(store: Store, staffId: string, windows: readonly UsualShift[]): void {
   store.run('DELETE FROM availability WHERE staff_id = ?', [staffId]);
-  for (const w of windows)
-    store.run('INSERT INTO availability VALUES (?, ?, ?)', [staffId, w.weekday, w.shift]);
+  for (const w of windows) insert(store, 'availability', [staffId, w.weekday, w.shift]);
 }
 
 export function saveRule(store: Store, r: CoverageRule): void {
-  store.run('INSERT INTO coverage_rule VALUES (?, ?, ?, ?, ?, ?, ?)', [
-    r.weekday,
-    r.shift,
-    r.role,
-    r.from,
-    r.total,
-    r.skill,
-    r.skilled,
-  ]);
+  insert(store, 'coverage_rule', [r.weekday, r.shift, r.role, r.from, r.total, r.skill, r.skilled]);
 }
 
 /** Replaces every row for one weekday shift and role. */
@@ -227,27 +199,14 @@ export function saveOverride(store: Store, o: OverrideChange): void {
     o.shift,
     o.role,
   ]);
-  if (!o.after) return;
-  store.run('INSERT INTO coverage_override VALUES (?, ?, ?, ?, ?, ?)', [
-    o.date,
-    o.shift,
-    o.role,
-    o.after.total,
-    o.after.skill,
-    o.after.skilled,
-  ]);
+  const { after } = o;
+  if (after)
+    insert(store, 'coverage_override', [o.date, o.shift, o.role, after.total, after.skill, after.skilled]);
 }
 
 /** Inserts an absence, or restores a deleted one under its old id. */
 export function insertAbsence(store: Store, a: AbsenceDraft & { id?: number }): Absence {
-  const id = store.run('INSERT INTO absence VALUES (?, ?, ?, ?, ?, ?)', [
-    a.id ?? null,
-    a.staffId,
-    a.start,
-    a.end,
-    a.kind,
-    a.shift,
-  ]);
+  const id = insert(store, 'absence', [a.id ?? null, a.staffId, a.start, a.end, a.kind, a.shift]);
   return { ...a, id };
 }
 
@@ -257,16 +216,8 @@ export function deleteAbsence(store: Store, id: number): void {
 
 /** Inserts an assignment, or restores a deleted one under its old id. */
 export function insertAssignment(store: Store, a: AssignmentDraft & { id?: number }): Assignment {
-  const id = store.run('INSERT INTO assignment VALUES (?, ?, ?, ?, ?, ?, ?)', [
-    a.id ?? null,
-    a.date,
-    a.shift,
-    a.role,
-    a.skill,
-    a.staffId,
-    a.reason,
-  ]);
-  return { ...a, id };
+  const values = [a.id ?? null, a.date, a.shift, a.role, a.skill, a.staffId, a.reason];
+  return { ...a, id: insert(store, 'assignment', values) };
 }
 
 export function deleteAssignment(store: Store, id: number): void {
