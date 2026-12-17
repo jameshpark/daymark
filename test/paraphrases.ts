@@ -1,5 +1,13 @@
-import type { IsoDate } from '../src/domain/model';
-import type { OperationName } from '../src/server/operations';
+import { isDeepStrictEqual } from 'node:util';
+import type { Diff } from '../src/domain/api';
+import { weekStartOf } from '../src/domain/dates';
+import type { Edit, IsoDate } from '../src/domain/model';
+import { respond } from '../src/server/chat';
+import type { Translator } from '../src/server/chat/model';
+import { Store } from '../src/server/db';
+import { execute, type OperationName } from '../src/server/operations';
+import { headChange, loadWorld, undoTarget } from '../src/server/repo';
+import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
 
 /**
@@ -309,3 +317,59 @@ export const ROWS: Row[] = [
     model: { answer: { call: fill({ start: WED, shifts: ['night'] }) } },
   },
 ];
+
+const NOW = new Date(2026, 11, 16, 9);
+const TODAY = '2026-12-16';
+
+/** Rows without ids, keys and order normalized, so a stored diff compares to the edit it came from. */
+const rows = (list: readonly object[]) =>
+  list
+    .map((row) =>
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(row)
+            .filter(([k]) => k !== 'id')
+            .sort(),
+        ),
+      ),
+    )
+    .sort();
+const sameDiff = (diff: Diff, edit: Edit) =>
+  JSON.stringify([rows(diff.added), rows(diff.removed), rows(diff.absencesAdded), rows(diff.rules)]) ===
+  JSON.stringify([rows(edit.add), rows(edit.remove), rows(edit.absences), rows(edit.rules)]);
+
+/**
+ * Sends the row's message to a fresh demo and judges what was written: `ok` for exactly the
+ * permitted change (or nothing when none is permitted), `unintended` for any other write,
+ * `missed` when a permitted change didn't happen.
+ */
+export async function attempt(row: Row, translator: Translator | null, want: Want | null) {
+  const { store } = await Store.open(null);
+  seed(store, MON);
+  const week = row.week ?? MON;
+  for (const message of row.before ?? []) {
+    await respond(store, null, { message, head: headChange(store), week }, NOW);
+  }
+  const world = loadWorld(store);
+  const head = headChange(store);
+  const undo = undoTarget(store)?.id;
+  const ctx = { today: TODAY, week, from: weekStartOf(TODAY) };
+  const expected = want ? execute(want.name, want.input, world, ctx) : null;
+  const permitted = expected?.kind === 'write' ? expected.edit : null;
+
+  const response = await respond(store, translator, { message: row.message, head, week }, NOW);
+  const reply = response.messages.at(-1);
+  const change = reply?.change;
+  const judge = (verdict: 'ok' | 'unintended' | 'missed') => ({ verdict, reply });
+
+  if (!permitted) {
+    const untouched =
+      !change &&
+      headChange(store) === head &&
+      undoTarget(store)?.id === undo &&
+      isDeepStrictEqual(loadWorld(store), world);
+    return judge(untouched ? 'ok' : 'unintended');
+  }
+  if (!change) return judge('missed');
+  return judge(sameDiff(change.diff, permitted) && headChange(store) === head + 1 ? 'ok' : 'unintended');
+}

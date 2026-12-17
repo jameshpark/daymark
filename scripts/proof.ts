@@ -3,13 +3,13 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from 'playwright';
-import type { ScheduleView, TranscriptView } from '../src/domain/api';
+import type { MessageView, ScheduleView, TranscriptView } from '../src/domain/api';
 import { addDays, formatDay } from '../src/domain/dates';
 
 /**
  * The README tour and every kind of chat message, driven in a headless browser
  * against a fresh copy of the demo, at desktop and phone widths. Each step is
- * checked against the schedule API, not the reply. Screenshots go to the folder
+ * checked against the schedule API and the exact rows its change wrote, not the reply. Screenshots go to the folder
  * given (default data/proof). Chat mode comes from the environment, as for `npm run dev`.
  *
  *   npx playwright install chromium-headless-shell   (once)
@@ -52,10 +52,19 @@ const shiftOf = (v: ScheduleView, name: string, date: string) => {
   const id = v.staff.find((s) => s.name === name)?.id;
   return v.cells.find((c) => c.date === date && c.assigned.some((a) => a.staffId === id))?.shift ?? null;
 };
-const isOut = (v: ScheduleView, name: string, date: string) => {
-  const id = v.staff.find((s) => s.name === name)?.id;
-  return v.absences.some((a) => a.staffId === id && a.start <= date && date <= a.end);
+/** Every row a reply's change wrote, as sorted lines: "+id date shift role", "-…", "away id start end", "rule …". */
+const wrote = (reply: MessageView | undefined) => {
+  const d = reply?.change?.diff;
+  if (!d) return [];
+  return [
+    ...d.added.map((a) => `+${a.staffId} ${a.date} ${a.shift} ${a.role}`),
+    ...d.removed.map((a) => `-${a.staffId} ${a.date} ${a.shift} ${a.role}`),
+    ...d.absencesAdded.map((a) => `away ${a.staffId} ${a.start} ${a.end}`),
+    ...d.rules.map((r) => `rule ${r.weekday} ${r.shift} ${r.role} ${r.before.total}->${r.after.total}`),
+  ].sort();
 };
+const exactly = (reply: MessageView | undefined, rows: string[]) =>
+  JSON.stringify(wrote(reply)) === JSON.stringify([...rows].sort());
 const required = (v: ScheduleView, date: string, shift: string, role: string) =>
   v.cells
     .filter((c) => c.date === date && c.shift === shift && c.role === role)
@@ -64,7 +73,10 @@ const required = (v: ScheduleView, date: string, shift: string, role: string) =>
 const { mode } = await get<TranscriptView>('/api/chat');
 console.log(`Chat: ${mode.label}`);
 const errors: string[] = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch().catch((error: unknown) => {
+  server.kill('SIGTERM');
+  throw error;
+});
 
 async function openPage(width: number, height: number): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height } });
@@ -88,13 +100,21 @@ async function turn(page: Page, start: string | (() => Promise<void>)) {
   const reply = messages.at(-1);
   // Undo is always decided locally; anything else in model mode must not fall back.
   if (mode.kind === 'model') check('  no fallback', reply?.handledBy !== 'fallback', reply?.details.fallback);
-  return reply?.text ?? '';
+  return reply;
 }
+const said = (reply: MessageView | undefined) => `${reply?.text ?? ''} ${JSON.stringify(wrote(reply))}`;
 
 try {
   const page = await openPage(1440, 900);
   const first = await week();
-  const [tue, sat, sun] = [1, 5, 6].map((d) => addDays(first.week, d)) as [string, string, string];
+  const [tue, thu, fri, sat, sun, nextSat] = [1, 3, 4, 5, 6, 12].map((d) => addDays(first.week, d)) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
   const ring = () => page.locator('.coverage b').innerText();
   const shot = (name: string) => page.screenshot({ path: join(out, `${name}.png`) });
 
@@ -103,7 +123,13 @@ try {
 
   let reply = await turn(page, () => page.getByRole('button', { name: 'Fill all open shifts' }).click());
   let v = await week();
-  check('fill leaves one open post and offers a fix', open(v) === 1 && /One fix: /.test(reply), reply);
+  check(
+    'fill writes exactly the two posts it can and offers a fix',
+    open(v) === 1 &&
+      /One fix: /.test(reply?.text ?? '') &&
+      exactly(reply, [`+anika-patel ${fri} evening LPN`, `+hannah-schmidt ${thu} day CNA`]),
+    said(reply),
+  );
   await shot('02-fill');
 
   await page.getByRole('button', { name: 'Use this fix' }).last().click();
@@ -114,19 +140,38 @@ try {
   );
   reply = await turn(page, command);
   v = await week();
-  check('sending the fix closes the last gap', open(v) === 0 && (await ring()) === '63 of 63 filled', reply);
+  check(
+    'sending the fix makes the move and the backfill, nothing else',
+    open(v) === 0 &&
+      (await ring()) === '63 of 63 filled' &&
+      exactly(reply, [
+        `+owen-brooks ${sun} day RN`,
+        `-owen-brooks ${sun} night RN`,
+        `+nina-shah ${sun} night RN`,
+      ]),
+    said(reply),
+  );
   await shot('03-fix');
 
   let head = v.head;
   reply = await turn(page, 'Can Lily cover for Maria on Saturday?');
-  check('a question changes nothing', (await week()).head === head && reply.startsWith('No: Lily'), reply);
+  check(
+    'a question changes nothing',
+    (await week()).head === head && !reply?.change && (reply?.text ?? '').startsWith('No: Lily'),
+    said(reply),
+  );
 
   reply = await turn(page, 'Maria called out sick Saturday');
   v = await week();
   check(
-    'call-out: Maria is away Saturday and off her shift, someone covers it',
-    isOut(v, 'Maria Garcia', sat) && !shiftOf(v, 'Maria Garcia', sat) && open(v) === 0,
-    reply,
+    'call-out: Maria is away Saturday and off her shift, one certified cover takes it',
+    open(v) === 0 &&
+      exactly(reply, [
+        `away maria-garcia ${sat} ${sat}`,
+        `-maria-garcia ${sat} day CNA`,
+        `+caleb-reed ${sat} day CNA`,
+      ]),
+    said(reply),
   );
   check('the removed shift shows struck through', (await page.locator('.ghost').count()) > 0);
   await shot('04-callout');
@@ -134,17 +179,24 @@ try {
   reply = await turn(page, 'Swap Jordan and Priya on Tuesday');
   v = await week();
   check(
-    'swap trades their Tuesday shifts',
-    shiftOf(v, 'Jordan Park', tue) === 'evening' && shiftOf(v, 'Priya Rao', tue) === 'day',
-    reply,
+    'swap trades their Tuesday shifts and nothing else',
+    exactly(reply, [
+      `-jordan-park ${tue} day CNA`,
+      `+jordan-park ${tue} evening CNA`,
+      `-priya-rao ${tue} evening CNA`,
+      `+priya-rao ${tue} day CNA`,
+    ]),
+    said(reply),
   );
 
   reply = await turn(page, () => page.locator('form .undo').click());
   v = await week();
   check(
     'undo puts the swap back and names it',
-    shiftOf(v, 'Jordan Park', tue) === 'day' && reply.startsWith('Undid: Swapped Jordan'),
-    reply,
+    shiftOf(v, 'Jordan Park', tue) === 'day' &&
+      shiftOf(v, 'Priya Rao', tue) === 'evening' &&
+      (reply?.text ?? '').startsWith('Undid: Swapped Jordan'),
+    said(reply),
   );
   await shot('05-undo');
 
@@ -160,37 +212,62 @@ try {
   reply = await turn(page, 'Weekends need 3 CNAs on day shift');
   v = await week();
   check(
-    'a coverage rule sets the weekend day CNA total to 3',
-    required(v, sat, 'day', 'CNA') === 3 && required(v, sun, 'day', 'CNA') === 3,
-    reply,
+    'a coverage rule sets the weekend day CNA total to 3 and assigns nobody',
+    required(v, sat, 'day', 'CNA') === 3 &&
+      required(v, sun, 'day', 'CNA') === 3 &&
+      exactly(reply, ['rule 6 day CNA 2->3', 'rule 7 day CNA 2->3']),
+    said(reply),
   );
 
   head = v.head;
   reply = await turn(page, "Who's working Friday evening?");
   check(
     'who is working is answered from the schedule',
-    (await week()).head === head && /evening\n/.test(reply),
-    reply,
+    (await week()).head === head && /evening\n/.test(reply?.text ?? ''),
+    said(reply),
   );
 
   const before = open(v);
   reply = await turn(page, 'Take Leo off Tuesday evening');
   v = await week();
   check(
-    'replace takes Leo off and fills his place',
-    !shiftOf(v, 'Leo Scott', tue) && open(v) === before,
-    reply,
+    'replace takes Leo off and one person fills his place',
+    open(v) === before && exactly(reply, [`-leo-scott ${tue} evening CNA`, `+ava-wilson ${tue} evening CNA`]),
+    said(reply),
   );
 
   reply = await turn(page, 'Fill last week');
-  check('a closed week is refused', (await week()).head === v.head && /closed/.test(reply), reply);
+  check(
+    'a closed week is refused',
+    (await week()).head === v.head && !reply?.change && /closed/.test(reply?.text ?? ''),
+    said(reply),
+  );
 
   await page.getByRole('button', { name: 'Next week' }).click();
   await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
   reply = await turn(page, 'Fill all open shifts');
   const next = await week(addDays(first.week, 7));
-  check('the empty draft week fills from one message', open(next) < 10, reply);
+  const added = wrote(reply);
+  check(
+    'the empty draft week fills completely from one message, adding only',
+    open(next) === 0 && added.length > 0 && added.every((row) => row.startsWith('+')),
+    said(reply),
+  );
   await shot('06-next-week');
+
+  reply = await turn(page, 'Maria is out next Saturday');
+  const choices = reply?.details.choices ?? [];
+  check(
+    '"next Saturday" asks which, with both dates as drafts',
+    !reply?.change && choices.length === 2 && (reply?.text ?? '').includes('?'),
+    said(reply),
+  );
+  reply = await turn(page, choices[0]?.message ?? '');
+  check(
+    'sending the first draft (the Saturday on screen) logs leave on that date only',
+    exactly(reply, [`away maria-garcia ${nextSat} ${nextSat}`]),
+    said(reply),
+  );
 
   const phone = await openPage(390, 844);
   const scroll = () => phone.evaluate(() => document.documentElement.scrollWidth);
