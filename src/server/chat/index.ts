@@ -102,10 +102,11 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
 
 /**
  * One chat message in, one committed turn out. The local grammar reads every
- * message first: a command it reads in full runs, and so does a question it
- * can answer, with no model call. Undo, negations and, with no model, everything
- * else are decided locally too. Otherwise the model reads it, and any change it
- * picks comes back as a preview the manager applies. A model failure falls back
+ * message first, with no model call: a command it reads in full runs, a question
+ * it reads is answered, and one it reads but can't settle ("Monday or Tuesday",
+ * "at least 3") gets its question back. Undo, negations and, with no model,
+ * everything else are decided locally too. Otherwise the model reads it, and any
+ * change it picks comes back as a preview the manager applies. A model failure falls back
  * to the local interpreter and says so on the reply. The model call happens
  * before the turn opens, so a slow answer meets the head check like any other
  * stale tab.
@@ -133,10 +134,8 @@ export async function respond(
 
   const reading = read(message, ctx, loadWorld(store).staff);
   if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
-  const { local } = reading;
-  const complete = local.kind === 'call' && (reading.intent === 'command' || OPERATIONS[local.name].readOnly);
-  if (complete || reading.intent === 'negated' || !translator) {
-    return runTurn(store, turn, decide(local, reading, ctx));
+  if (reading.read || !translator) {
+    return runTurn(store, turn, decide(reading.local, reading, ctx));
   }
 
   let interpretation: Interpretation;
@@ -150,7 +149,7 @@ export async function respond(
   } catch (error) {
     const fallback = `Answered by the local interpreter: ${describeFailure(translator.vendor, error)}`;
     console.warn(`${translator.label}: ${error instanceof Error ? error.message : String(error)}`);
-    return runTurn(store, { ...turn, handledBy: 'fallback', fallback }, decide(local, reading, ctx));
+    return runTurn(store, { ...turn, handledBy: 'fallback', fallback }, decide(reading.local, reading, ctx));
   }
   return runTurn(store, { ...turn, handledBy: 'model' }, propose(interpretation, reading, ctx, request.head));
 }

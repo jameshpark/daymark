@@ -36,6 +36,8 @@ export interface Reading {
   intent: Intent;
   /** What the local interpreter makes of the message. */
   local: Interpretation;
+  /** The grammar read the message, so its call or its question back stands. Otherwise the model may read it. */
+  read: boolean;
 }
 
 export const HINT =
@@ -697,24 +699,28 @@ export function read(
     QUESTION_START.test(shape) ||
     (polite !== undefined && (QUESTION_START.test(polite) || TELL_ME.test(polite)));
 
-  if (HYPOTHETICAL.test(shape)) return { intent: 'question', local: question(shape, scope, ctx) };
+  const asking = (q: string): Reading => {
+    const local = question(q, scope, ctx);
+    return { intent: 'question', local: local ?? { kind: 'reply', text: READ_HINT }, read: !!local };
+  };
+  if (HYPOTHETICAL.test(shape)) return asking(shape);
   if (NEGATION.test(shape.replace(IDIOMS, ' '))) {
-    if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) {
-      return { intent: 'question', local: question(shape, scope, ctx) };
-    }
-    return { intent: 'negated', local: { kind: 'reply', text: "OK, I won't change anything." } };
+    if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) return asking(shape);
+    return { intent: 'negated', local: { kind: 'reply', text: "OK, I won't change anything." }, read: true };
   }
   const politeCommand = polite ? commandIn(polite, scope, ctx) : null;
-  if (politeCommand) return { intent: 'command', local: politeCommand };
-  if (looksLikeQuestion) return { intent: 'question', local: question(polite ?? shape, scope, ctx) };
-  return { intent: 'command', local: commandIn(shape, scope, ctx) ?? leftover(scope) };
+  if (politeCommand) return { intent: 'command', local: politeCommand, read: true };
+  if (looksLikeQuestion) return asking(polite ?? shape);
+  const command = commandIn(shape, scope, ctx);
+  return { intent: 'command', local: command ?? leftover(scope), read: !!command };
 }
 
-function question(shape: string, scope: Scope, ctx: Context): Interpretation {
+/** A question's answer, a question back about it, or null when the grammar can't read it. */
+function question(shape: string, scope: Scope, ctx: Context): Interpretation | null {
   const q = shape.replace(TELL_ME, '');
   for (const [pattern, build] of QUESTIONS) {
     const m = pattern.exec(q);
-    if (m) return attempt(() => build(m.groups ?? {}, scope, ctx)) ?? { kind: 'reply', text: READ_HINT };
+    if (m) return attempt(() => build(m.groups ?? {}, scope, ctx));
   }
   // "Maria is out sick Saturday?" is a change with a question mark: the same words as a statement make it.
   const statement = QUESTION_START.test(shape) ? null : commandIn(shape, scope, ctx);
@@ -725,7 +731,7 @@ function question(shape: string, scope: Scope, ctx: Context): Interpretation {
       choices: [{ label: 'Draft it', message: scope.text }],
     };
   }
-  return { kind: 'reply', text: READ_HINT };
+  return null;
 }
 
 /** Nothing read the whole message: say what got in the way. */

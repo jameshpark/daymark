@@ -133,6 +133,18 @@ test('a command the local grammar reads in full runs without a model call', asyn
   assert.ok(world().assignments.length > 0);
 });
 
+test("the grammar's own question back isn't handed to the model", async () => {
+  const { translator, calls } = scripted([call('callout', { staff: 'Maria', start: '2026-12-17' })]);
+  const { send } = await demo(translator);
+  const asked = await send('Maria is out Thursday evening');
+  assert.equal(asked.reply, 'Is Maria Garcia out all day, or only off the evening shift?');
+  assert.deepEqual(
+    asked.last?.details.choices?.map((c) => c.message),
+    ['Maria Garcia called out sick Thu Dec 17', 'Take Maria Garcia off Thu Dec 17 evening'],
+  );
+  assert.equal(calls.length, 0);
+});
+
 test("the prompt has the week and vocabulary, and carries only the manager's earlier messages", async () => {
   const { translator, calls } = scripted([call('ask', { question: 'Who do you mean?' })]);
   const { send, world } = await demo(translator);
