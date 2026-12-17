@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import type { Diff } from '../src/domain/api';
 import { addDays, dayNumber, daysFrom, weekdayOf } from '../src/domain/dates';
 import { ROLES, SHIFTS, type RuleCounts, type World } from '../src/domain/model';
-import { ruleFor } from '../src/scheduler/coverage';
+import { coverageOn, ruleFor } from '../src/scheduler/coverage';
 import { WEEKDAYS } from '../src/server/operations';
 import { undoTarget } from '../src/server/repo';
 import { conversation } from './conversation';
@@ -20,7 +20,8 @@ import { scripted, type Call } from './table';
 //   4. nobody works outside their role or certification, while away, twice a day or without rest;
 //   5. every date's demand is what a reference model of the rule and override edits says;
 //   6. leave stays until the person's own leave changes; an ask or a no moves nobody, a yes books
-//      exactly the post agreed to, and a fill books no one onto a post they said no to or past demand.
+//      exactly the post agreed to, and a fill books nobody past demand, outside their usual days or
+//      onto a post they said no to.
 // Fixed seed and run count, so `npm run check` is reproducible. A failure prints the seed and the
 // shrunk sequence; PROPERTY_SEED, PROPERTY_RUNS and PROPERTY_STEPS rerun or widen it.
 
@@ -93,6 +94,16 @@ const call: fc.Arbitrary<Call> = fc.oneof(
         ['agreed', { staff, ...p }],
         ['declined', { staff, ...p, ...(p && { skill: null }) }],
       ),
+    ),
+  fc
+    .record({ staff: person, weekday: fc.constantFrom(5, 6, 7), available: fc.boolean() })
+    .chain(({ staff, weekday, available }) =>
+      fc
+        .option(shift)
+        .map((one): Call => [
+          'set_availability',
+          { staff, weekdays: [WEEKDAYS[weekday - 1]], available, ...(one && { shifts: [one] }) },
+        ]),
     ),
   fc
     .record({ weekday: fc.constantFrom(5, 6), shift, counts })
@@ -369,17 +380,23 @@ class Turn implements fc.AsyncCommand<Model, Real> {
           .filter((o) => o.status === 'declined')
           .map((o) => `${o.staffId} ${o.post.date} ${o.post.shift} ${o.post.role}`),
       );
-      for (const b of now.filter((b) => !was.includes(b)))
-        assert.ok(!noes.has(b), `fill booked ${b}, who said no`);
-      for (const date of WINDOW) {
-        for (const s of SHIFTS) {
-          for (const role of ROLES) {
-            const count = (w: World) =>
-              w.assignments.filter((a) => a.date === date && a.shift === s && a.role === role).length;
-            const need = ruleFor(after, date, s, role).total;
-            assert.ok(count(after) <= Math.max(need, count(world)), `fill overbooked ${date} ${s} ${role}`);
-          }
-        }
+      const open = (date: string, s: string, role: string) => {
+        const slot = coverageOn(world, date).find((x) => x.shift === s && x.role === role);
+        return (slot?.openSkilled ?? 0) + (slot?.openGeneral ?? 0);
+      };
+      const added = after.assignments.filter(
+        (a) => !was.includes(`${a.staffId} ${a.date} ${a.shift} ${a.role}`),
+      );
+      for (const a of added) {
+        const key = `${a.staffId} ${a.date} ${a.shift} ${a.role}`;
+        assert.ok(!noes.has(key), `fill booked ${key}, who said no`);
+        const usual = after.staff.find((x) => x.id === a.staffId)?.availability ?? [];
+        assert.ok(
+          usual.some((w) => w.weekday === weekdayOf(a.date) && w.shift === a.shift),
+          `fill booked ${key} outside their usual days`,
+        );
+        const here = added.filter((b) => b.date === a.date && b.shift === a.shift && b.role === a.role);
+        assert.ok(here.length <= open(a.date, a.shift, a.role), `fill booked past the open posts: ${key}`);
       }
     }
   }
@@ -412,34 +429,75 @@ function holds(m: Model, after: World) {
   }
 }
 
+async function setup() {
+  const real: Real = { c: undefined as never, next: null, sent: 0, shown: null };
+  real.c = await conversation(scripted(() => ({ call: real.next ?? ['ask', { question: 'Which?' }] })));
+  const world = real.c.world();
+  const model: Model = {
+    demand: {
+      weekly: world.rules.map((r) => ({
+        key: `${r.weekday} ${r.shift} ${r.role}`,
+        from: r.from,
+        counts: { total: r.total, skill: r.skill, skilled: r.skilled },
+      })),
+      overrides: new Map(
+        world.overrides.map((o) => [
+          `${o.date} ${o.shift} ${o.role}`,
+          { total: o.total, skill: o.skill, skilled: o.skilled },
+        ]),
+      ),
+    },
+    leave: {},
+    undo: [],
+  };
+  return { model, real };
+}
+
 test('random conversations keep every fact where the rules put it', async () => {
   await fc.assert(
     fc.asyncProperty(
       fc.commands([step.map((s) => new Turn(s))], { maxCommands: Number(process.env.PROPERTY_STEPS ?? 20) }),
       async (cmds) => {
-        const real: Real = { c: undefined as never, next: null, sent: 0, shown: null };
-        real.c = await conversation(scripted(() => ({ call: real.next ?? ['ask', { question: 'Which?' }] })));
-        const world = real.c.world();
-        const model: Model = {
-          demand: {
-            weekly: world.rules.map((r) => ({
-              key: `${r.weekday} ${r.shift} ${r.role}`,
-              from: r.from,
-              counts: { total: r.total, skill: r.skill, skilled: r.skilled },
-            })),
-            overrides: new Map(
-              world.overrides.map((o) => [
-                `${o.date} ${o.shift} ${o.role}`,
-                { total: o.total, skill: o.skill, skilled: o.skilled },
-              ]),
-            ),
-          },
-          leave: {},
-          undo: [],
-        };
-        await fc.asyncModelRun(() => ({ model, real }), cmds);
+        const started = await setup();
+        await fc.asyncModelRun(() => started, cmds);
       },
     ),
     { seed: SEED, numRuns: RUNS },
   );
+});
+
+// Sequences the property test shrank to, kept by name.
+
+test('regression: a certified minimum over an uncertified holder is filled, and they show as over the rule', async () => {
+  const { model, real } = await setup();
+  await fc.asyncModelRun(
+    () => ({ model, real }),
+    [
+      new Turn({
+        calls: [
+          [
+            'set_coverage',
+            {
+              rules: [
+                {
+                  days: ['friday'],
+                  shift: 'evening',
+                  role: 'CNA',
+                  total: 2,
+                  skilled: { skill: 'memory_care', count: 2 },
+                },
+              ],
+            },
+          ],
+        ],
+        then: 'apply',
+      }),
+      new Turn({ calls: [['fill', { start: '2026-12-14', end: '2026-12-20' }]], then: 'apply' }),
+    ],
+  );
+  assert.deepEqual(real.c.holders('2026-12-18', 'evening', 'CNA'), ['ben-hall', 'jordan-park', 'priya-rao']);
+  const friday = coverageOn(real.c.world(), '2026-12-18').find(
+    (x) => x.shift === 'evening' && x.role === 'CNA',
+  );
+  assert.deepEqual([friday?.openSkilled, friday?.over], [0, 1]);
 });
