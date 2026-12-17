@@ -1,9 +1,8 @@
 import type { FixView } from '../domain/api';
-import { weekStartOf } from '../domain/dates';
 import type { Assignment, Post, Staff, World } from '../domain/model';
 import { Bookings } from './constraints';
 import { postLeftBy } from './plans';
-import { rank, type Candidate, type Ranking } from './rank';
+import { rank, type Ranking } from './rank';
 import { fixesFor, noRepair } from './repair';
 
 /**
@@ -64,45 +63,4 @@ export function waysToClose(t: Takeover): { fixes: FixView[]; noFix: string | nu
   if (!noDirectCover(t)) return { fixes: [], noFix: null };
   const fixes = fixesFor(t.world, t.post, t.holder && t.left ? { held: t.holder, staff: t.left } : null);
   return { fixes, noFix: fixes.length ? null : noRepair(t.world, t.post) };
-}
-
-/**
- * One trade that gives a post with no backup someone who could take it: a shift
- * that keeps a would-be backup busy (same day, too little rest, or their hours)
- * goes to someone who can simply take it. Every post stays covered; the cost is
- * the new person's hours and two people's shifts changing.
- */
-export interface Trade {
-  thin: Assignment;
-  move: Assignment;
-  from: Staff;
-  to: Candidate;
-}
-
-const FREEABLE = new Set(['same_day', 'rest', 'hours']);
-
-export function backupTrade(world: World, thin: Assignment): Trade | null {
-  const t = whoCanTake(world, thin);
-  if (!noDirectCover(t)) return null;
-  const week = weekStartOf(thin.date);
-  const inWeek = (a: Assignment) => weekStartOf(a.date) === week;
-  const thinCount = (w: World) =>
-    w.assignments.filter((a) => inWeek(a) && noDirectCover(whoCanTake(w, a))).length;
-  const before = thinCount(world);
-  for (const { staff: from, blocker } of t.ranking.blocked) {
-    if (!FREEABLE.has(blocker.kind)) continue;
-    for (const move of world.assignments.filter((a) => a.staffId === from.id && inWeek(a))) {
-      for (const to of whoCanTake(world, move).ranking.eligible.slice(0, 3)) {
-        if (to.staff.id === thin.staffId) continue;
-        const after: World = {
-          ...world,
-          assignments: world.assignments.map((a) => (a.id === move.id ? { ...a, staffId: to.staff.id } : a)),
-        };
-        const still = after.assignments.find((a) => a.id === thin.id);
-        if (!still || noDirectCover(whoCanTake(after, still))) continue;
-        if (thinCount(after) < before) return { thin, move, from, to };
-      }
-    }
-  }
-  return null;
 }

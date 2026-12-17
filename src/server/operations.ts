@@ -14,7 +14,6 @@ import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
   SKILL_LABEL,
-  SHIFT_HOURS as SHIFT_HOURS_EACH,
   SHIFT_INFO,
   SHIFTS,
   absenceKindSchema,
@@ -60,7 +59,7 @@ import {
   planSwap,
   type Plan,
 } from '../scheduler/plans';
-import { backupTrade, waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
+import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, OVERTIME_HOURS, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
@@ -203,39 +202,6 @@ function withOvernight(world: World, outcome: Write, staff: Staff, start: IsoDat
   const first = firstName(staff);
   const note = `${first}'s ${formatShift(eve, 'night')} ends at 7am ${formatDay(start)} and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?`;
   return { ...outcome, text: `${outcome.text} ${note}`, notes: [...outcome.notes, note] };
-}
-
-/**
- * A post this change books that nobody else could take is the next call-out
- * nobody can cover. When one trade elsewhere in the week fixes that, the reply
- * says so with what it costs, and once applied offers to draft it.
- */
-export function withTrade(world: World, outcome: Write): Write {
-  const after = afterEdit(world, outcome.edit);
-  for (const thin of after.assignments.filter((a) => a.id < 0)) {
-    const trade = backupTrade(after, thin);
-    if (!trade) continue;
-    const { move, from, to } = trade;
-    const holder = firstName(after.staff.find((s) => s.id === thin.staffId) ?? from);
-    const [mover, taker] = [firstName(from), firstName(to.staff)];
-    const note =
-      `${holder}'s ${formatShift(thin.date, thin.shift)} would have no backup. One trade gives it one: ` +
-      `${to.staff.name} takes ${mover}'s ${formatShift(move.date, move.shift)} (${taker} ${to.hours} → ${to.hours + SHIFT_HOURS_EACH}h of ${to.staff.maxHours}h), ` +
-      `so ${mover} could cover ${holder}. It changes ${mover}'s and ${taker}'s shifts.`;
-    return {
-      ...outcome,
-      text: `${outcome.text} ${note}`,
-      notes: [...outcome.notes, note],
-      details: {
-        ...outcome.details,
-        suggestion: {
-          label: `Give ${mover}'s ${move.shift} to ${taker}`,
-          message: `Give ${from.name}'s ${formatDay(move.date)} to ${to.staff.name}`,
-        },
-      },
-    };
-  }
-  return outcome;
 }
 
 function nameOf(world: World, staffId: string): string {

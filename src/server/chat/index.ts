@@ -13,15 +13,7 @@ import type { World } from '../../domain/model';
 import type { ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
-import {
-  choices,
-  execute,
-  isOperation,
-  OPERATIONS,
-  withTrade,
-  type Context,
-  type OperationName,
-} from '../operations';
+import { choices, execute, isOperation, OPERATIONS, type Context, type OperationName } from '../operations';
 import { headChange, listMessages, loadWorld, messageDetails, recentRequests, undoTarget } from '../repo';
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
@@ -148,7 +140,7 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
   return (world: World): Outcome => {
     const outcome = decide(interpretation, reading, ctx)(world);
     if (outcome.kind !== 'write' || interpretation.kind !== 'call') return outcome;
-    return preview(interpretation, withTrade(world, outcome), ctx.week, head);
+    return preview(interpretation, outcome, ctx.week, head);
   };
 }
 
@@ -294,7 +286,7 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
         'The schedule changed since that preview, so nothing was applied. Planned again: ',
       );
     }
-    return { ...withTrade(world, outcome), applies: request.proposal };
+    return { ...outcome, applies: request.proposal };
   });
 }
 

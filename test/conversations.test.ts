@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
 import { outOfDate, whoToTell } from '../src/domain/tell';
-import { coverageOn, openPosts } from '../src/scheduler/coverage';
+import { coverageOn } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
 import { datesLine, weekToShow } from '../src/web/ui';
@@ -356,27 +356,15 @@ test('a held post has no ask to draft: its holder is off it first', async () => 
   assert.match(ask?.cost ?? '', new RegExp(`takes ${holder?.name.split(' ')[0]} off it$`));
 });
 
-test('a preview that leaves a post with no backup offers one trade that gives it one, drafted once applied', async () => {
+test('a booking that leaves a post with no backup is flagged on the grid once applied', async () => {
   const c = await conversation();
   await c.say('Fill all open shifts');
   c.apply();
-  const preview = await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
-  assert.match(
-    preview.details.notes?.at(-1) ?? '',
-    /^Nina's Sun Dec 20 day would have no backup\. One trade gives it one:/,
-  );
-  assert.equal(preview.details.suggestion, undefined, 'the preview only offers Apply');
-  const applied = c.apply();
-  const trade = applied.details.suggestion?.message ?? '';
-  assert.equal(trade, "Give Elena Cruz's Sat Dec 19 to Owen Brooks");
   const thin = () => scheduleView(c.store, MON, '2026-12-16').cells.flatMap((x) => x.noBackup).length;
-  assert.equal(thin(), 1);
-
-  await c.say(trade);
-  c.apply();
   assert.equal(thin(), 0);
-  assert.deepEqual(openPosts(c.world(), weekDates(MON)), []);
-  assert.deepEqual(c.holders('2026-12-19', 'night', 'RN'), ['owen-brooks']);
+  await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
+  c.apply();
+  assert.equal(thin(), 1);
 });
 
 test("a who-to-tell draft goes out of date once a later change rewrites the same person's day, or undoes it", async () => {
