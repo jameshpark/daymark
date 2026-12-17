@@ -230,7 +230,7 @@ export function Chat({
         </div>
         <div className="hint">
           One change per message · Enter to send
-          {messages.length > 0 && (
+          {(messages.length > 0 || pending) && (
             <details
               className="examples"
               onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.removeAttribute('open')}
