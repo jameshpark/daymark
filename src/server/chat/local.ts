@@ -1,4 +1,4 @@
-import { addDays, dayNumber, formatDates, formatDay, runsOf, weekdayOf } from '../../domain/dates';
+import { addDays, daysFrom, formatDates, formatDay, runsOf, weekdayOf } from '../../domain/dates';
 import {
   ABSENCE_SENTENCE,
   ROLE_LABEL,
@@ -15,7 +15,7 @@ import {
   type Weekday,
 } from '../../domain/model';
 import { listOf, plural } from '../../domain/text';
-import { WEEKDAYS, type Context, type OperationName } from '../operations';
+import { WEEKDAYS, weekdayName, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
 
@@ -98,9 +98,13 @@ class Parts {
   name(group: string): string | null {
     const piece = this.groups[group];
     if (piece === undefined) return null;
-    const [term] = this.take(group);
-    if (term?.kind === 'n') return term.staff[0]?.name ?? '';
-    return piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    this.take(group);
+    return nameIn(this.scope, piece);
+  }
+
+  /** The roles the groups name. */
+  roles(...groups: string[]): Role[] {
+    return groups.flatMap((g) => this.take(g).flatMap((t) => (t.kind === 'r' ? [t.role] : [])));
   }
 
   /** The group took part in the match. */
@@ -171,6 +175,19 @@ function when(p: Parts, group: string): When {
   };
 }
 
+/** The first and last of one run of days, or a question whose choices are `draft` for each run. */
+function oneRun(dates: readonly IsoDate[], draft: (days: string) => string) {
+  const runs = runsOf(dates);
+  if (runs.length > 1) {
+    throw new Ask(
+      'Send one run of days at a time.',
+      runs.length <= 4 ? runs.map((r) => ({ label: formatDates(r), message: draft(formatDates(r)) })) : [],
+    );
+  }
+  const [start = '', end = start] = [dates[0], dates.at(-1)];
+  return { start, ...(end !== start ? { end } : {}) };
+}
+
 /** The one date named, or a question whose choices are `draft` for each date it could be. */
 function oneDate(w: When, question: string, draft: (day: string) => string): IsoDate {
   const [only, ...more] = w.dates;
@@ -215,9 +232,11 @@ command(
   },
 );
 
+const wordsIn = (scope: Scope) => new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+
 /** The kind of leave the message says, and unavailable when it gives no reason: sick is never assumed. */
 function absenceKind(scope: Scope): AbsenceKind {
-  const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+  const words = wordsIn(scope);
   if (words.has('personal')) return 'personal';
   if (words.has('sick') || words.has('ill')) return 'sick';
   // "Called off" is a call-out, not time off.
@@ -247,18 +266,9 @@ function callout(p: Parts): Interpretation | null {
       options.map((o) => ({ label: o, message: say(o) })),
     );
   }
-  const runs = runsOf(w.dates);
-  if (runs.length > 1) {
-    throw new Ask(
-      'Send one run of days at a time.',
-      runs.length <= 4 ? runs.map((r) => ({ label: formatDates(r), message: say(formatDates(r)) })) : [],
-    );
-  }
-  const [start = '', end] = [w.dates[0], w.dates.at(-1)];
   return call('callout', {
     staff,
-    start,
-    ...(end !== start ? { end } : {}),
+    ...oneRun(w.dates, say),
     ...(shift ? { shift } : {}),
     kind,
     ...(cover ? { cover } : {}),
@@ -324,9 +334,7 @@ command(
   `^(?:put|assign|schedule|book|move|place|add|slot|switch) (?<who>${N}) (?:on|to|for|onto|into|in|at)(?: (?<when>${WHEN}))?(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?:${BACKFILL})?$`,
   (p) => {
     const [staff, w, backfill] = [p.name('who'), when(p, 'when'), p.name('backfill')];
-    const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
-      t.kind === 'r' ? [t.role] : [],
-    );
+    const [role, ...moreRoles] = p.roles('role', 'role2');
     const [backfillShift] = p.take('bshift').flatMap((t) => (t.kind === 's' ? [t.shift] : []));
     if (moreRoles.length || w.roles.length) return null;
     const put = (day: string, shift?: Shift) =>
@@ -362,9 +370,7 @@ command(
   (p) => {
     if (!p.matched('when')) return call('agreed', { staff: p.name('who') });
     const [staff, w] = [p.name('who'), when(p, 'when')];
-    const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
-      t.kind === 'r' ? [t.role] : [],
-    );
+    const [role, ...moreRoles] = p.roles('role', 'role2');
     if (moreRoles.length || w.roles.length || w.shifts.length > 1) return null;
     const [shift] = w.shifts;
     const say = (day: string) =>
@@ -382,9 +388,9 @@ command(
  */
 function exactDates(dates: readonly IsoDate[], draft: (days: string) => string) {
   const [start = '', end = start] = [dates[0], dates.at(-1)];
-  const weekdays = [...new Set(dates.map((d) => WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'))];
-  const between = Array.from({ length: dayNumber(end) - dayNumber(start) + 1 }, (_, i) => addDays(start, i));
-  const back = between.filter((d) => weekdays.includes(WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'));
+  const weekdays = [...new Set(dates.map(weekdayName))];
+  const between = daysFrom(start, end);
+  const back = between.filter((d) => weekdays.includes(weekdayName(d)));
   if (back.length !== dates.length) {
     const runs = runsOf(dates).map((run) =>
       run.length === 1
@@ -819,17 +825,9 @@ function endLeave(p: Parts): Interpretation | null {
   const [staff, w] = [p.name('who'), when(p, 'when')];
   if (w.shifts.length || w.roles.length) return null;
   if (!w.named) throw new Ask(`Which day isn't ${staff} out after all?`);
-  const runs = runsOf(w.dates);
-  if (runs.length > 1) {
-    const say = (days: string) => `${staff} isn't out ${days} after all`;
-    throw new Ask(
-      'Send one run of days at a time.',
-      runs.length <= 4 ? runs.map((r) => ({ label: formatDates(r), message: say(formatDates(r)) })) : [],
-    );
-  }
-  const [start = '', end = start] = [w.dates[0], w.dates.at(-1)];
+  const run = oneRun(w.dates, (days) => `${staff} isn't out ${days} after all`);
   const kind = namedKind(p.scope);
-  return call('end_leave', { staff, start, ...(end !== start ? { end } : {}), ...(kind ? { kind } : {}) });
+  return call('end_leave', { staff, ...run, ...(kind ? { kind } : {}) });
 }
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [
@@ -848,7 +846,7 @@ for (const pattern of [
 const OUTREACH: [RegExp, Build][] = [];
 /** The kind of leave, only when the message says it: "Maria's PTO", "Maria is out sick". */
 function namedKind(scope: Scope): AbsenceKind | null {
-  const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+  const words = wordsIn(scope);
   if (words.has('personal')) return 'personal';
   if (words.has('sick') || words.has('ill')) return 'sick';
   return words.has('pto') || words.has('vacation') ? 'pto' : null;
@@ -856,8 +854,7 @@ function namedKind(scope: Scope): AbsenceKind | null {
 function askStaff(p: Parts): Interpretation | null {
   const [to, w] = [p.name('to'), when(p, 'when')];
   const absent = p.name('who') ?? p.name('whose') ?? p.name('who2') ?? p.name('who3');
-  const roles = [...p.take('role'), ...p.take('role2')].flatMap((t) => (t.kind === 'r' ? [t.role] : []));
-  const [role, ...moreRoles] = [...new Set([...roles, ...w.roles])];
+  const [role, ...moreRoles] = [...new Set([...p.roles('role', 'role2'), ...w.roles])];
   const [shift, ...moreShifts] = w.shifts;
   if (moreRoles.length || moreShifts.length) return null;
   const what = (d: string) =>
@@ -891,8 +888,7 @@ OUTREACH.push([
   ),
   (p) => {
     const [to, w] = [p.name('to'), when(p, 'when')];
-    const roles = [...p.take('role'), ...p.take('role2')].flatMap((t) => (t.kind === 'r' ? [t.role] : []));
-    const [role, ...moreRoles] = [...new Set([...roles, ...w.roles])];
+    const [role, ...moreRoles] = [...new Set([...p.roles('role', 'role2'), ...w.roles])];
     const [shift, ...moreShifts] = w.shifts;
     if (moreRoles.length || moreShifts.length) return null;
     const date = oneDate(w, `Which day did you ask ${to} about?`, (d) => `I asked ${to} about ${d}`);
@@ -928,9 +924,7 @@ function declined(p: Parts, out: boolean): Interpretation | null {
   const [staff, w] = [p.name('who'), when(p, 'when')];
   if (out && w.named && /(?:can't|cannot|can not|won't|will not) work(?: |$)/.test(p.scope.shape))
     return callout(p);
-  const [role, ...moreRoles] = [
-    ...new Set([...p.take('role').flatMap((t) => (t.kind === 'r' ? [t.role] : [])), ...w.roles]),
-  ];
+  const [role, ...moreRoles] = [...new Set([...p.roles('role'), ...w.roles])];
   const [shift, ...moreShifts] = w.shifts;
   if (moreRoles.length || moreShifts.length) return null;
   const date = w.named
@@ -1125,7 +1119,7 @@ function question(shape: string, scope: Scope, ctx: Context): Interpretation | n
 
 /** Nothing read the whole message: say what got in the way. */
 function leftover(scope: Scope): Interpretation {
-  const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+  const words = wordsIn(scope);
   const pronoun = ['her', 'him', 'them', 'she', 'he', 'they'].find((p) => words.has(p));
   if (pronoun) {
     return {

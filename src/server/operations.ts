@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   addDays,
   dayNumber,
+  daysFrom,
   formatDates,
   formatDay,
   formatShift,
@@ -95,7 +96,7 @@ export const WEEKDAYS = [
   'saturday',
   'sunday',
 ] as const;
-const weekdayName = (d: IsoDate) => WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday';
+export const weekdayName = (d: IsoDate) => WEEKDAYS[weekdayOf(d) - 1] ?? 'monday';
 const name = z.string().min(1).describe("A team member's name as the manager wrote it, e.g. 'Maria'");
 const date = isoDateSchema.describe('YYYY-MM-DD');
 
@@ -151,7 +152,7 @@ function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
   const days = dayNumber(end ?? start) - dayNumber(start) + 1;
   if (days < 1) throw new Refusal(`${formatDay(end ?? start)} comes before ${formatDay(start)}.`);
   if (days > 28) throw new Refusal('Pick four weeks or less at a time.');
-  return Array.from({ length: days }, (_, i) => addDays(start, i));
+  return daysFrom(start, end ?? start);
 }
 
 type Reply = Extract<Outcome, { kind: 'reply' }>;
