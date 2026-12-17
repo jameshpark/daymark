@@ -462,7 +462,10 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
     return { ...fromPlan(world, plan), offers: [{ id: offer.id, status: 'agreed' }] };
   }
   const asked = `${describePost(post)}${holder ? ` for ${firstName(holder)}` : ''}`;
-  const why = plan.ok ? "that post isn't open anymore." : plan.reason;
+  // The reply already leads with "Nothing changed".
+  const why = plan.ok
+    ? "that post isn't open anymore."
+    : plan.reason.replace(/,? so nothing changed\.$/, '.');
   return {
     kind: 'reply',
     ok: false,

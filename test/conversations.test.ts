@@ -253,7 +253,7 @@ test('a yes after the post was filled another way books nothing and asks again',
   const stale = await c.say('Rose agreed');
   assert.equal(
     stale.text,
-    "Nothing changed. Rose was asked about Thu Dec 17 day CNA, and it's changed since: Thu Dec 17 day has no open CNA post, so nothing changed. Ask Rose again about what's open now?",
+    "Nothing changed. Rose was asked about Thu Dec 17 day CNA, and it's changed since: Thu Dec 17 day has no open CNA post. Ask Rose again about what's open now?",
   );
   assert.equal(stale.details.proposal, undefined);
   assert.equal(c.pending(), null);
@@ -592,4 +592,27 @@ test("undoing a draft week's first fill tells nobody they're off, and the screen
   const back = await c.say('Undo');
   assert.equal(back.details.unannounced, undefined);
   assert.equal(back.change && whoToTell(back.change.diff, staff, '2026-12-16').notices.length, 2);
+});
+
+test('a yes to an ask whose post has moved since books nothing and offers to ask again', async () => {
+  const c = await conversation(null, new Date(2026, 11, 14, 9));
+  const ask = await c.say('Ask Rose to cover for Jordan Tuesday');
+  assert.deepEqual(ask.details.suggestion, {
+    label: 'Rose agreed',
+    message: 'Rose Baker agreed to work Tue Dec 15 day CNA',
+  });
+  await c.say('Swap Jordan and Priya Tuesday');
+  c.apply();
+  const head = c.head();
+  const yes = await c.say('Rose Baker agreed to work Tue Dec 15 day CNA');
+  assert.equal(
+    yes.text,
+    "Nothing changed. Rose was asked about Tue Dec 15 day CNA for Jordan, and it's changed since: Tue Dec 15 day has no open CNA post. Ask Rose again about what's open now?",
+  );
+  assert.equal(yes.details.proposal, undefined);
+  assert.equal(c.head(), head);
+  assert.deepEqual(
+    c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-15')),
+    [],
+  );
 });
