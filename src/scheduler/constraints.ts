@@ -84,10 +84,8 @@ export class Bookings {
   }
 
   release(staffId: string, date: IsoDate): void {
-    this.shifts.set(
-      staffId,
-      this.of(staffId).filter((s) => s.date !== date),
-    );
+    const kept = this.of(staffId).filter((s) => s.date !== date);
+    this.shifts.set(staffId, kept);
   }
 }
 

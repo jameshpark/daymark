@@ -1,6 +1,7 @@
 import { addDays, weekDates } from '../domain/dates';
 import {
   type AbsenceDraft,
+  type AbsenceKind,
   type AssignmentDraft,
   type CoverageRule,
   type Employment,
@@ -159,22 +160,17 @@ export const demoToday = (monday: IsoDate): IsoDate => addDays(monday, 2);
 /** Seeds an empty database around the week starting `monday`. */
 export function seed(store: Store, monday: IsoDate): void {
   const lastWeek = addDays(monday, -7);
-  const absences: AbsenceDraft[] = [
-    {
-      staffId: 'kevin-tran',
-      start: addDays(lastWeek, 2),
-      end: addDays(lastWeek, 3),
-      kind: 'sick',
-      shift: null,
-    },
-    {
-      staffId: 'tessa-martin',
-      start: addDays(monday, 5),
-      end: addDays(monday, 6),
-      kind: 'sick',
-      shift: null,
-    },
-    { staffId: 'lily-chen', start: addDays(monday, 7), end: addDays(monday, 9), kind: 'pto', shift: null },
+  const out = (staffId: string, start: IsoDate, end: IsoDate, kind: AbsenceKind): AbsenceDraft => ({
+    staffId,
+    start,
+    end,
+    kind,
+    shift: null,
+  });
+  const absences = [
+    out('kevin-tran', addDays(lastWeek, 2), addDays(lastWeek, 3), 'sick'),
+    out('tessa-martin', addDays(monday, 5), addDays(monday, 6), 'sick'),
+    out('lily-chen', addDays(monday, 7), addDays(monday, 9), 'pto'),
   ];
   store.transaction(() => {
     repo.saveToday(store, demoToday(monday));
