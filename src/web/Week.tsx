@@ -81,7 +81,12 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
   const [range, year] = period(schedule.week);
-  const added = new Set(lastChange?.diff.added.map((a) => a.id));
+  // New assignments land one after another, in calendar order.
+  const landing = new Map(
+    [...(lastChange?.diff.added ?? [])]
+      .sort((a, b) => a.date.localeCompare(b.date) || SHIFTS.indexOf(a.shift) - SHIFTS.indexOf(b.shift))
+      .map((a, i) => [a.id, i]),
+  );
   const newAbsences = new Set(lastChange?.diff.absencesAdded.map((a) => a.id));
   const working = new Set(
     schedule.cells.flatMap((c) => c.assigned.map((a) => `${a.staffId} ${a.date} ${a.shift}`)),
@@ -228,7 +233,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
                             post={p.post}
                             holder={p.holder}
                             name={p.holder && nameOf(p.holder.staffId)}
-                            changed={!!p.holder && added.has(p.holder.id)}
+                            landing={p.holder ? landing.get(p.holder.id) : undefined}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
                         ))}
@@ -321,15 +326,17 @@ interface PositionProps {
   post: Post;
   holder: Assignment | null;
   name: string | null;
-  changed: boolean;
+  /** Set when the last change put this person here: their place in the order the change lands. */
+  landing: number | undefined;
   onClick: () => void;
 }
 
-function Position({ post, holder, name, changed, onClick }: PositionProps) {
+function Position({ post, holder, name, landing, onClick }: PositionProps) {
   return (
     <button
       type="button"
-      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${changed ? 'changed' : ''}`}
+      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'}`}
+      style={landing === undefined ? undefined : { animationDelay: `${Math.min(landing, 40) * 18}ms` }}
       title={`${postLabel(post)} · ${name ?? 'Open'}`}
       onClick={onClick}
     >
