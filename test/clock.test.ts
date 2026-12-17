@@ -87,6 +87,15 @@ test('changing a day whose shift has ended names that shift, whatever else would
   for (const message of ['Take Ava off Friday and find cover', 'Swap Ava and Jordan on Friday']) {
     assert.equal((await c.say(message)).text, ENDED, message);
   }
+  // Nobody free to take Maria's certified post, and Priya never works Thursday evenings: the ended shift is still the reason.
+  const evening = await conversation(null, new Date(2026, 11, 17, 18, 34));
+  for (const message of ['Take Maria off Thursday and find cover', 'Swap Maria and Priya on Thursday']) {
+    assert.equal(
+      (await evening.say(message)).text,
+      'Thu Dec 17 day ended at 3pm, so it stays as worked. I can change shifts still to come.',
+      message,
+    );
+  }
 });
 
 test("last night is underway before 7am: it isn't the record yet, and Undo can still reach it", async () => {
