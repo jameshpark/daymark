@@ -438,7 +438,6 @@ select:hover {
 }
 .draft-note button,
 .options button,
-.fix button,
 .choice {
   display: inline-flex;
   align-items: center;
@@ -454,7 +453,6 @@ select:hover {
 }
 .draft-note button:hover,
 .options button:hover,
-.fix button:hover,
 .choice:hover {
   border-color: var(--pine-bright);
   background: #f1f9f5;
@@ -1379,19 +1377,6 @@ article small,
 }
 .options b {
   font-weight: 650;
-}
-.fix {
-  margin-top: 16px;
-  padding: 11px 13px;
-  border: 1px solid #f3d6c0;
-  border-radius: 10px;
-  background: var(--warn-wash);
-}
-.fix p {
-  color: #68452d;
-}
-.fix button {
-  margin-top: 8px;
 }
 details {
   margin-top: 18px;
