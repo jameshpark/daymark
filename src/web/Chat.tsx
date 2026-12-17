@@ -72,18 +72,14 @@ export function Chat({
   const when =
     schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
   const days = weekDates(schedule.week);
-  const gapState = (g: Gap): GapState =>
-    !days.includes(g.date)
-      ? 'unknown'
-      : schedule.cells.some(
-            (c) =>
-              c.date === g.date &&
-              c.shift === g.shift &&
-              c.role === g.role &&
-              c.openSkilled + c.openGeneral > 0,
-          )
-        ? 'open'
-        : 'filled';
+  const gapState = (g: Gap): GapState => {
+    if (!days.includes(g.date)) return 'unknown';
+    const cell = schedule.cells.find((c) => c.date === g.date && c.shift === g.shift && c.role === g.role);
+    const open = cell ? cell.openSkilled + cell.openGeneral : 0;
+    // A gap can close because someone took it or because the rule no longer asks for it.
+    if (!cell || cell.assigned.length - cell.over + open === 0) return 'removed';
+    return open > 0 ? 'open' : 'filled';
+  };
 
   return (
     <aside>

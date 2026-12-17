@@ -28,7 +28,7 @@ interface Line {
 const COLLAPSED = 8;
 
 /** Whether a gap a reply raised is open now. One outside the week on screen can't be checked from here. */
-export type GapState = 'open' | 'filled' | 'unknown';
+export type GapState = 'open' | 'filled' | 'removed' | 'unknown';
 
 /** "2 CNAs, 1 memory care". */
 const counts = (role: Role, c: RuleCounts) =>
@@ -66,6 +66,8 @@ export function ChangeCard({ diff, gaps, staff, today, gapState, preview }: Prop
       const key = `o${g.date}${g.shift}${g.role}${g.skill}`;
       const state = gapState(g);
       if (state === 'filled') return { key, tone: 'filled' as const, text: `Filled since: ${post}` };
+      if (state === 'removed')
+        return { key, tone: 'filled' as const, text: `Requirement removed since: ${post}` };
       return {
         key,
         tone: 'open' as const,

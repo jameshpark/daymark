@@ -1,3 +1,4 @@
+import type { Choice } from '../domain/api';
 import { formatDates, formatDay, formatShift, weekdayOf } from '../domain/dates';
 import { describePost, listOf, plural } from '../domain/text';
 import {
@@ -40,9 +41,14 @@ import { describeStretch, pickReason, rank } from './rank';
  * are anything else the manager should know.
  */
 export type Plan =
-  { ok: true; edit: Edit; summary: string; gaps: Gap[]; notes: string[] } | { ok: false; reason: string };
+  | { ok: true; edit: Edit; summary: string; gaps: Gap[]; notes: string[] }
+  | { ok: false; reason: string; choices?: Choice[] };
 
-const refuse = (reason: string): Plan => ({ ok: false, reason });
+const refuse = (reason: string, choices?: Choice[]): Plan => ({
+  ok: false,
+  reason,
+  ...(choices && { choices }),
+});
 const edit = (parts: Partial<Edit>): Edit => ({ add: [], remove: [], absences: [], rules: [], ...parts });
 const done = (parts: Partial<Edit>, summary: string, gaps: Gap[] = [], notes: string[] = []): Plan => ({
   ok: true,
@@ -98,6 +104,36 @@ export function opened(world: World, removed: readonly Assignment[]): Post[] {
 
 const span = (start: IsoDate, end: IsoDate) =>
   start === end ? formatDay(start) : `${formatDay(start)} – ${formatDay(end)}`;
+
+/**
+ * Each rule is checked against the roster on its own; a day's shifts together can
+ * still ask for more distinct people than hold the role or certification. Those
+ * posts stay open, visibly, rather than being refused: it may be the reason to
+ * call an agency.
+ */
+function beyondRoster(world: World, changed: readonly RuleChange[]): string[] {
+  const days = [...new Set(changed.map((c) => `${c.weekday}|${c.role}`))];
+  return days.flatMap((key) => {
+    const [weekday, role] = [Number(key.split('|')[0]), key.split('|')[1] as Role];
+    const rules = world.rules.filter((r) => r.weekday === weekday && r.role === role);
+    const label = ROLE_LABEL[role];
+    const holders = world.staff.filter((s) => s.roles.includes(role));
+    const demand = [{ need: rules.reduce((n, r) => n + r.total, 0), have: holders.length, with: '' }];
+    for (const skill of new Set(rules.flatMap((r) => (r.skill ? [r.skill] : [])))) {
+      demand.push({
+        need: rules.reduce((n, r) => n + (r.skill === skill ? r.skilled : 0), 0),
+        have: holders.filter((s) => s.skills.includes(skill)).length,
+        with: ` with ${SKILL_LABEL[skill]}`,
+      });
+    }
+    return demand
+      .filter((d) => d.need > d.have)
+      .map(
+        (d) =>
+          `${WEEKDAY_NAMES[weekday - 1]}'s shifts together need ${plural(d.need, label)}${d.with}, but the roster has ${d.have}: at least ${d.need - d.have} will stay open every ${WEEKDAY_NAMES[weekday - 1]}.`,
+      );
+  });
+}
 
 /**
  * Records the absence even when the person has no shift, then backfills only the
@@ -514,9 +550,22 @@ export function planCoverage(
     }
     const rule = world.rules.find((r) => ruleKey(r) === ruleKey(t)) ?? { total: 0, skill: null, skilled: 0 };
     const before = { total: rule.total, skill: rule.skill, skilled: rule.skilled };
+    const day = `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift}`;
+    // A count of zero for some other certification leaves this one as it is.
+    const keeps = !t.skilled || (t.skilled.count === 0 && t.skilled.skill !== rule.skill);
     let after: RuleCounts;
-    if (t.skilled) {
+    if (t.skilled && !keeps) {
       const { skill, count } = t.skilled;
+      if (rule.skill && rule.skill !== skill && rule.skilled > 0) {
+        const held = SKILL_LABEL[rule.skill];
+        return refuse(
+          `${day} ${role} already needs ${rule.skilled} with ${held}, and a rule holds one certification. Keep ${held}, or drop it first and then send ${count} with ${SKILL_LABEL[skill]}?`,
+          [
+            { label: `Keep ${held}`, message: `${day} needs ${plural(t.total, role)}` },
+            { label: `Drop ${held}`, message: `${day} needs ${plural(t.total, role)}, 0 with ${held}` },
+          ],
+        );
+      }
       const certified = holders.filter((s) => s.skills.includes(skill)).length;
       if (count > t.total) {
         return refuse(`${count} with ${SKILL_LABEL[skill]} is more than the ${t.total} ${role}s in all.`);
@@ -529,9 +578,8 @@ export function planCoverage(
       after = { total: t.total, skill: count ? skill : null, skilled: count };
     } else {
       if (rule.skill && t.total < rule.skilled) {
-        const day = `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift} ${role}`;
         return refuse(
-          `${day} has ${plural(rule.skilled, 'post')} that ${rule.skilled === 1 ? 'needs' : 'need'} ${SKILL_LABEL[rule.skill]}. To go below that, also say how many still need it, like "…${t.total} ${role}s, ${t.total} with ${SKILL_LABEL[rule.skill]}".`,
+          `${day} ${role} has ${plural(rule.skilled, 'post')} that ${rule.skilled === 1 ? 'needs' : 'need'} ${SKILL_LABEL[rule.skill]}. To go below that, also say how many still need it, like "…${t.total} ${role}s, ${t.total} with ${SKILL_LABEL[rule.skill]}".`,
         );
       }
       after = { total: t.total, skill: rule.skill, skilled: rule.skilled };
@@ -567,6 +615,7 @@ export function planCoverage(
   });
   if (over.length > 3)
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
+  notes.push(...beyondRoster(after, rules));
   if (already) notes.unshift(already);
 
   const { added, gaps } = fill(after, openings);

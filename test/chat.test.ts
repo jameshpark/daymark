@@ -311,3 +311,48 @@ test('a certified minimum counts who holds the certification, not how their post
   await send('Undo');
   assert.equal(cell()?.openGeneral, 1);
 });
+
+test('zero of one certification keeps the other, and a second certification asks which', async () => {
+  const { send, world } = await demo();
+  const saturday = () => world().rules.find((r) => r.weekday === 6 && r.shift === 'day' && r.role === 'CNA');
+  const before = saturday();
+  assert.equal(before?.skill, 'memory_care');
+
+  await send('Saturday day needs 2 CNAs, 0 with med pass');
+  assert.deepEqual(
+    { skill: saturday()?.skill, skilled: saturday()?.skilled, total: saturday()?.total },
+    { skill: 'memory_care', skilled: before?.skilled, total: 2 },
+  );
+  const lily = await send("Give Maria's Saturday to Lily");
+  assert.equal(lily.messages.at(-1)?.change, null);
+  assert.equal(lily.reply, "Lily isn't certified for memory care, so Maria stays on.");
+
+  const head = world();
+  const second = await send('Saturday day needs 2 CNAs, 1 with med pass');
+  assert.equal(second.messages.at(-1)?.change, null);
+  assert.deepEqual(world().rules, head.rules);
+  assert.equal(
+    second.reply,
+    'Saturday day CNA already needs 1 with memory care, and a rule holds one certification. Keep memory care, or drop it first and then send 1 with med pass?',
+  );
+  const choices = second.messages.at(-1)?.details.choices ?? [];
+  assert.deepEqual(
+    choices.map((c) => c.message),
+    ['Saturday day needs 2 CNAs', 'Saturday day needs 2 CNAs, 0 with memory care'],
+  );
+  // Both drafts read back as the rule change they name.
+  const dropped = await send(choices[1]?.message ?? '');
+  assert.deepEqual(
+    dropped.messages.at(-1)?.change?.diff.rules.map((r) => [r.weekday, r.after]),
+    [[6, { total: 2, skill: null, skilled: 0 }]],
+  );
+});
+
+test('a day whose shifts need more people than hold the role says so', async () => {
+  const { send } = await demo();
+  const rn = await send('Weekends need 6 RNs on day shift');
+  assert.match(
+    rn.reply,
+    /Saturday's shifts together need 7 RNs, but the roster has 6: at least 1 will stay open every Saturday\./,
+  );
+});

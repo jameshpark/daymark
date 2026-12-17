@@ -139,7 +139,7 @@ const reply = (text: string, ok = true): Reply => ({ kind: 'reply', ok, text });
  * fewest people first: who could be asked, and one same-day move.
  */
 function fromPlan(world: World, plan: Plan): Outcome {
-  if (!plan.ok) return reply(plan.reason, false);
+  if (!plan.ok) return { ...reply(plan.reason, false), details: choices(plan.choices ?? []) };
   const text = [`${plan.summary}.`, ...plan.notes];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
