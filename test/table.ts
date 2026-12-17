@@ -286,7 +286,7 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Maria is out Saturday day',
-    choose: 'Only the day shift',
+    choose: 'Only the day shift, Maria stays bookable',
     expect: {
       write: ['-maria-garcia 2026-12-19 day CNA memory_care', '+caleb-reed 2026-12-19 day CNA memory_care'],
     },

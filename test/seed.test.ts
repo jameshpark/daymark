@@ -60,7 +60,7 @@ for (const monday of [MON, '2026-12-28']) {
     const world = await seeded(monday);
     const { added, gaps } = fill(world, openPosts(world, weekDates(monday)));
     assert.equal(added.length, 2);
-    const after = afterEdit(world, { add: added, remove: [], absences: [], rules: [] });
+    const after = afterEdit(world, { add: added, remove: [], absences: [], absencesRemoved: [], rules: [] });
     const gap = gaps[0]?.post;
     assert.ok(gap);
     const repair = findRepair(after, gap);

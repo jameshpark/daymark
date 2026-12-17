@@ -8,12 +8,13 @@ import * as repo from './repo';
 /** Writes a plan's edit. Removals go first so a swap never trips the one-shift-a-day constraint. */
 export function applyEdit(store: Store, edit: Edit): Diff {
   for (const a of edit.remove) repo.deleteAssignment(store, a.id);
+  for (const a of edit.absencesRemoved) repo.deleteAbsence(store, a.id);
   for (const r of edit.rules) saveAfter(store, r);
   return {
     removed: edit.remove,
     added: edit.add.map((a) => repo.insertAssignment(store, a)),
     absencesAdded: edit.absences.map((a) => repo.insertAbsence(store, a)),
-    absencesRemoved: [],
+    absencesRemoved: edit.absencesRemoved,
     rules: edit.rules,
   };
 }
@@ -55,11 +56,17 @@ export function plannedDiff(edit: Edit): Diff {
     removed: edit.remove,
     added: edit.add.map((a, i) => ({ ...a, id: -1 - i })),
     absencesAdded: edit.absences.map((a, i) => ({ ...a, id: -1 - i })),
-    absencesRemoved: [],
+    absencesRemoved: edit.absencesRemoved,
     rules: edit.rules,
   });
 }
 
 export function isEmptyEdit(edit: Edit): boolean {
-  return !edit.add.length && !edit.remove.length && !edit.absences.length && !edit.rules.length;
+  return (
+    !edit.add.length &&
+    !edit.remove.length &&
+    !edit.absences.length &&
+    !edit.absencesRemoved.length &&
+    !edit.rules.length
+  );
 }

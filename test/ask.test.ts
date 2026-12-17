@@ -123,7 +123,10 @@ test('"agreed" books past availability and hours, with the reason, and never pas
     assert.equal(refused.ok, false, id);
     assert.ok(!refused.ok && refused.reason.startsWith(`${says}. Agreeing stretches`), id);
   }
-  const full = afterEdit(w, plan.ok ? plan.edit : { add: [], remove: [], absences: [], rules: [] });
+  const full = afterEdit(
+    w,
+    plan.ok ? plan.edit : { add: [], remove: [], absences: [], absencesRemoved: [], rules: [] },
+  );
   assert.deepEqual(planAgreed(full, staff('tired'), target), {
     ok: false,
     reason: 'Tue Dec 15 day has no open post, so nothing changed.',

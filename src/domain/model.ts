@@ -47,6 +47,13 @@ export const absenceKindSchema = z.enum(ABSENCE_KINDS);
 export type AbsenceKind = z.infer<typeof absenceKindSchema>;
 export const ABSENCE_LABEL: Record<AbsenceKind, string> = { sick: 'Sick', pto: 'PTO', personal: 'Personal' };
 /** Reads after a name: "Maria is out sick". */
+/** How a manager says it, so a drafted message reads back as the same absence: "Maria called out sick Sat Dec 19". */
+export const ABSENCE_SENTENCE: Record<AbsenceKind, string> = {
+  sick: 'called out sick',
+  pto: 'is off',
+  personal: 'is taking a personal day',
+};
+
 export const ABSENCE_PHRASE: Record<AbsenceKind, string> = {
   sick: 'out sick',
   pto: 'on PTO',
@@ -143,5 +150,7 @@ export interface Edit {
   add: AssignmentDraft[];
   remove: Assignment[];
   absences: AbsenceDraft[];
+  /** Leave taken back, whole rows; what remains of a longer stretch comes back in `absences`. */
+  absencesRemoved: Absence[];
   rules: RuleChange[];
 }

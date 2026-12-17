@@ -395,3 +395,49 @@ test('named dates are exactly the dates filled or listed, or it asks which stret
     open.reply,
   );
 });
+
+test('a refused cover still offers to log the absence, and leave logged by mistake can be taken back', async () => {
+  const { send, world } = await demo();
+  const out = () =>
+    world()
+      .absences.filter((a) => a.staffId === 'maria-garcia')
+      .map((a) => [a.start, a.end]);
+
+  const shift = await send('Maria is out Saturday day');
+  assert.deepEqual(
+    shift.messages.at(-1)?.details.choices?.map((c) => c.label),
+    ['Out Sat Dec 19', 'Only the day shift, Maria stays bookable'],
+  );
+
+  const lily = await send('Maria is out Saturday, Lily will cover');
+  assert.deepEqual(out(), []);
+  const [draft] = lily.messages.at(-1)?.details.choices ?? [];
+  assert.equal(draft?.message, 'Maria Garcia called out sick Sat Dec 19');
+  const logged = await send(draft?.message ?? '');
+  assert.deepEqual(out(), [['2026-12-19', '2026-12-19']]);
+  const cover = logged.messages.at(-1)?.change?.diff.added[0];
+  assert.ok(cover && cover.staffId !== 'lily-chen');
+
+  await send('Swap Jordan and Priya Tuesday');
+  const back = await send("Maria isn't out Saturday after all");
+  assert.deepEqual(out(), []);
+  assert.deepEqual(back.messages.at(-1)?.change?.diff.removed, []);
+  assert.ok(
+    world().assignments.some((a) => a.id === cover.id),
+    'the cover keeps the shift',
+  );
+  await send('Undo');
+  assert.deepEqual(out(), [['2026-12-19', '2026-12-19']]);
+
+  // Part of a longer stretch: the days around it stay logged.
+  await send('Undo');
+  await send('Undo');
+  await send('Maria is off Dec 21 through Dec 23');
+  await send("Cancel Maria's leave on Dec 22");
+  assert.deepEqual(out(), [
+    ['2026-12-21', '2026-12-21'],
+    ['2026-12-23', '2026-12-23'],
+  ]);
+  const none = await send("Maria isn't out Dec 24 after all");
+  assert.equal(none.reply, "Maria Garcia isn't logged out Thu Dec 24.");
+});

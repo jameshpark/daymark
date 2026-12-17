@@ -40,6 +40,7 @@ import {
   planAgreed,
   planAssign,
   planCallout,
+  planEndLeave,
   planCoverage,
   planFill,
   planReplace,
@@ -426,6 +427,19 @@ export const OPERATIONS = {
       const staff = person(world, input.staff);
       const end = dates.at(-1) ?? input.start;
       return fromPlan(world, planCallout(world, staff, input.start, end, input.kind, cover));
+    },
+  }),
+
+  end_leave: operation({
+    description:
+      'Take back leave logged by mistake ("Maria isn\'t out Saturday after all"). Keeps whoever covered; the person is bookable again.',
+    readOnly: false,
+    input: z.strictObject({ staff: name, start: date, end: date.optional() }),
+    run: (world, input, ctx) => {
+      const dates = datesBetween(input.start, input.end);
+      editable(ctx, dates);
+      const end = dates.at(-1) ?? input.start;
+      return fromPlan(world, planEndLeave(world, person(world, input.staff), input.start, end));
     },
   }),
 

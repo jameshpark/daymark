@@ -1,5 +1,6 @@
 import { addDays, dayNumber, formatDates, formatDay, formatShift, runsOf } from '../../domain/dates';
 import {
+  ABSENCE_SENTENCE,
   ROLE_LABEL,
   ROLES,
   SHIFTS,
@@ -207,11 +208,7 @@ function absenceKind(scope: Scope): AbsenceKind {
   }
   return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'sick';
 }
-const ABSENT: Record<AbsenceKind, string> = {
-  sick: 'called out sick',
-  pto: 'is off',
-  personal: 'is taking a personal day',
-};
+const ABSENT = ABSENCE_SENTENCE;
 
 function callout(p: Parts): Interpretation | null {
   const [staff, w, cover, forWho] = [p.name('who'), when(p, 'when'), p.name('cover'), p.name('for')];
@@ -233,7 +230,7 @@ function callout(p: Parts): Interpretation | null {
             ...(only
               ? [
                   {
-                    label: `Only the ${shift} shift`,
+                    label: `Only the ${shift} shift, ${staff?.split(' ')[0]} stays bookable`,
                     message: `Take ${staff} off ${formatShift(date, shift)}${cover ? ` and have ${cover} cover` : ''}`,
                   },
                 ]
@@ -686,15 +683,51 @@ function attempt(build: () => Interpretation | null): Interpretation | null {
  * The one command a message reads as, a question back about it, or null when
  * no production reads every term in it.
  */
-function commandIn(shape: string, scope: Scope, ctx: Context): Interpretation | null {
+// Taking leave back reads as a negation ("isn't out", "cancel"), so it is matched before negations are.
+const CORRECTIONS: [RegExp, Build][] = [];
+function endLeave(p: Parts): Interpretation | null {
+  const [staff, w] = [p.name('who'), when(p, 'when')];
+  if (w.shifts.length || w.roles.length) return null;
+  if (!w.named) throw new Ask(`Which day isn't ${staff} out after all?`);
+  const runs = runsOf(w.dates);
+  if (runs.length > 1) {
+    const say = (days: string) => `${staff} isn't out ${days} after all`;
+    throw new Ask(
+      'Send one run of days at a time.',
+      runs.length <= 4 ? runs.map((r) => ({ label: formatDates(r), message: say(formatDates(r)) })) : [],
+    );
+  }
+  const [start = '', end = start] = [w.dates[0], w.dates.at(-1)];
+  return call('end_leave', { staff, start, ...(end !== start ? { end } : {}) });
+}
+const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
+for (const pattern of [
+  `^(?<who>${N}) (?:isn't|is not|wasn't|was not|won't be|will not be|'s not) (?:out|off|sick|away)(?: sick| on (?:pto|vacation|leave))?${AFTER_ALL}(?: (?:on|for))? (?<when>${WHEN})${AFTER_ALL}$`,
+  `^(?:cancel|clear|remove|drop|delete|take back|undo) (?<who>${N}) 's (?:leave|pto|time off|sick day|sick leave|absence|day off|days off|vacation|call ?out|call-out|personal day)(?: (?:on|for|from))? (?<when>${WHEN})$`,
+]) {
+  CORRECTIONS.push([new RegExp(pattern), endLeave]);
+}
+
+function matchIn(
+  list: readonly [RegExp, Build][],
+  shape: string,
+  scope: Scope,
+  ctx: Context,
+): Interpretation | null | undefined {
   const flat = shape.replace(/ ?, ?/g, ' ').trim();
-  for (const [pattern, build] of COMMANDS) {
+  for (const [pattern, build] of list) {
     const m = pattern.exec(flat);
     if (!m) continue;
     const parts = new Parts(scope, m.groups ?? {}, ctx);
     const reading = attempt(() => build(parts));
     return parts.complete() ? reading : null;
   }
+  return undefined;
+}
+
+function commandIn(shape: string, scope: Scope, ctx: Context): Interpretation | null {
+  const matched = matchIn(COMMANDS, shape, scope, ctx);
+  if (matched !== undefined) return matched;
   return attempt(() => coverage({ ...scope, shape }, ctx));
 }
 
@@ -739,6 +772,8 @@ export function read(
     return { intent: 'question', local: local ?? { kind: 'reply', text: READ_HINT }, read: !!local };
   };
   if (HYPOTHETICAL.test(shape)) return asking(shape);
+  const correction = looksLikeQuestion ? undefined : matchIn(CORRECTIONS, polite ?? shape, scope, ctx);
+  if (correction) return { intent: 'command', local: correction, read: true };
   if (NEGATION.test(shape.replace(IDIOMS, ' '))) {
     if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) return asking(shape);
     return { intent: 'negated', local: { kind: 'reply', text: "OK, I won't change anything." }, read: true };

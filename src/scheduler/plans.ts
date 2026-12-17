@@ -1,8 +1,9 @@
 import type { Choice } from '../domain/api';
-import { formatDates, formatDay, formatShift, weekdayOf } from '../domain/dates';
+import { addDays, formatDates, formatDay, formatShift, weekdayOf } from '../domain/dates';
 import { describePost, listOf, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
+  ABSENCE_SENTENCE,
   ROLE_LABEL,
   SKILL_LABEL,
   WEEKDAY_NAMES,
@@ -49,7 +50,14 @@ const refuse = (reason: string, choices?: Choice[]): Plan => ({
   reason,
   ...(choices && { choices }),
 });
-const edit = (parts: Partial<Edit>): Edit => ({ add: [], remove: [], absences: [], rules: [], ...parts });
+const edit = (parts: Partial<Edit>): Edit => ({
+  add: [],
+  remove: [],
+  absences: [],
+  absencesRemoved: [],
+  rules: [],
+  ...parts,
+});
 const done = (parts: Partial<Edit>, summary: string, gaps: Gap[] = [], notes: string[] = []): Plan => ({
   ok: true,
   edit: edit(parts),
@@ -67,6 +75,7 @@ const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.week
 /** The schedule as it will be once `edit` commits. New rows get placeholder ids; planning never reads them. */
 export function afterEdit(world: World, edit: Edit): World {
   const removed = new Set(edit.remove.map((a) => a.id));
+  const ended = new Set(edit.absencesRemoved.map((a) => a.id));
   const changed = new Set(edit.rules.map(ruleKey));
   return {
     staff: world.staff,
@@ -74,7 +83,10 @@ export function afterEdit(world: World, edit: Edit): World {
       ...world.rules.filter((r) => !changed.has(ruleKey(r))),
       ...edit.rules.map((c) => ({ weekday: c.weekday, shift: c.shift, role: c.role, ...c.after })),
     ],
-    absences: [...world.absences, ...edit.absences.map((a, i) => ({ ...a, id: -1 - i }))],
+    absences: [
+      ...world.absences.filter((a) => !ended.has(a.id)),
+      ...edit.absences.map((a, i) => ({ ...a, id: -1 - i })),
+    ],
     assignments: [
       ...world.assignments.filter((a) => !removed.has(a.id)),
       ...edit.add.map((a, i) => ({ ...a, id: -1 - i })),
@@ -174,7 +186,13 @@ export function planCallout(
     const added = [];
     for (const post of posts) {
       const blocker = findBlocker(bookings, cover, post);
-      if (blocker) return refuse(`${describeBlocker(cover, post, blocker)}, so nothing changed.`);
+      if (blocker) {
+        const draft = `${staff.name} ${ABSENCE_SENTENCE[kind]} ${when}`;
+        return refuse(
+          `${describeBlocker(cover, post, blocker)}, so nothing changed and ${firstName(staff)} isn't logged out.`,
+          [{ label: `Log ${firstName(staff)} out, find cover`, message: draft }],
+        );
+      }
       const assignment = {
         ...post,
         staffId: cover.id,
@@ -190,6 +208,33 @@ export function planCallout(
     ? []
     : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
   return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes);
+}
+
+/**
+ * Takes back leave logged by mistake for `start`..`end`, keeping the days of a
+ * longer stretch outside it. Nothing else moves: whoever covered keeps the shift,
+ * and the person is simply bookable again.
+ */
+export function planEndLeave(world: World, staff: Staff, start: IsoDate, end: IsoDate): Plan {
+  const when = span(start, end);
+  const logged = world.absences.filter((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
+  if (!logged.length) return refuse(`${staff.name} isn't logged out ${when}.`);
+  const kept = logged.flatMap((a) => [
+    ...(a.start < start
+      ? [{ staffId: a.staffId, start: a.start, end: addDays(start, -1), kind: a.kind }]
+      : []),
+    ...(a.end > end ? [{ staffId: a.staffId, start: addDays(end, 1), end: a.end, kind: a.kind }] : []),
+  ]);
+  const freed = logged.map((a) => span(a.start < start ? start : a.start, a.end > end ? end : a.end));
+  const notes = [
+    `Nobody else's shift changes. ${firstName(staff)} can be booked ${listOf(freed)} again; say "Put ${staff.name} on …" to do it.`,
+  ];
+  return done(
+    { absencesRemoved: logged, absences: kept },
+    `${staff.name} is no longer out ${listOf(freed)}`,
+    [],
+    notes,
+  );
 }
 
 /** Trades two people's shifts on one date. Both destinations are checked with both original shifts released. */
