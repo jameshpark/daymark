@@ -1,66 +1,79 @@
 # Two routes on real models
 
-`scripts/eval.ts` sends every message in the table (`test/table.ts`) to a fresh copy of the demo and checks it against the row's expected result: the exact rows a change should preview, or no change and the words the reply must contain. It then runs seven multi-turn jobs (`scripts/jobs.ts`) in the manager's words: the hard Saturday, a correction before Apply, a no then a yes, a name two people share, a question that sounds like a command, a one-off need and a standing rule. A job is complete when every step lands, and the schedule must be unchanged before each Apply.
+`scripts/eval.ts` sends every message in the table (`test/table.ts`, 100 rows) to a fresh copy of the demo, then runs seven multi-turn jobs (`scripts/jobs.ts`) in the manager's words: the hard Saturday, a correction before Apply, a no then a yes, a name two people share, a question that sounds like a command, a one-off need and a standing rule.
 
-Two routes, three runs per default model, Dec 17, 2026. Both providers served the model asked for. Fallbacks to the grammar: 0.
+- **Grammar first** (revision 57acbf7): the grammar reads every message, and the model gets only what it can't read in full.
+- **Model first** (revision 41efe6d, the default with a key): the model reads every typed message, with the team, the week, open asks and the waiting preview. The grammar reads only Apply, Cancel, Undo and the app's own commands.
 
-- **Grammar first** (revision 57acbf7): the grammar reads every message, and the model gets only what it can't read in full (26 of the 100 rows).
-- **Model first** (revision e2d10d7): the model reads every typed message, with the team, the week, open asks and the waiting preview. The grammar reads only Apply, Cancel, Undo and the app's own commands.
+Three runs per default model, Dec 17, 2026. Both providers served the model asked for.
 
-Two changes came after the model-first run: a question the model reads is only answered, and a choice the model offers goes back to it. No row that expects a change is one the grammar reads as a question, and the two rows that send an offered choice got the same results in three more runs per model.
+## How it's scored
 
-| Route         | Model           | Right, of 100 | Previews you'd cancel | Missed commands | Wrong answers | Jobs complete, of 7 | Writes before Apply | Median, p90 per typed turn | Tokens per typed turn |
-| ------------- | --------------- | ------------- | --------------------- | --------------- | ------------- | ------------------- | ------------------- | -------------------------- | --------------------- |
-| Grammar first | claude-opus-5-5 | 96, 96, 96    | 1, 1, 1               | 2, 2, 2         | 1, 1, 1       | 3, 3, 3             | 0                   | 3 ms, 2.0 to 2.1 s         | 2,835                 |
-| Grammar first | gpt-6.3-astra   | 95, 96, 96    | 2, 2, 2               | 3, 2, 2         | 0, 0, 0       | 3, 3, 3             | 0                   | 3 ms, 1.8 to 1.9 s         | 1,553                 |
-| Model first   | claude-opus-5-5 | 81, 80, 80    | 0, 0, 0               | 2, 2, 2         | 17, 18, 18    | 6, 7, 7             | 0                   | 1.6 to 1.7 s, 3.3 to 3.5 s | 13,844                |
-| Model first   | gpt-6.3-astra   | 81, 81, 82    | 1, 1, 1               | 3, 3, 3         | 15, 15, 14    | 7, 7, 7             | 0                   | 1.9 to 2.0 s, 2.5 to 2.6 s | 7,753                 |
+[eval-rubric.md](eval-rubric.md) was written and committed (c5d8cc0) before this run. It gives each row one expected outcome, written from the message and the seed:
 
-Previews you'd cancel count the table and the jobs; no job step previewed a wrong change on either route. Tokens are per typed turn, table and jobs together, so grammar first averages in the turns that never reached a model. Per model call: Claude 9,532 input (none cached) and about 176 output grammar first, 13,669 input (12,176 cached) and about 173 output model first; OpenAI 5,279 input (4,803 to 5,276 cached) and about 39 output grammar first, 7,712 input (7,043 to 7,510 cached) and 41 output model first.
+- **Previews** are scored mechanically: Apply must write exactly the expected rows.
+- **Every other reply** gets one verdict: right, asked when it could have acted, a question that doesn't name the options, wrong answer, or missed.
 
-Jobs grammar first didn't complete, on both models, at the same step each run:
+The replies from both routes were deduplicated (710 down to 248) and shuffled, with route and model stripped. gpt-6.3-astra judged them against the rubric, seeing only the rubric and those replies. It also wrote one route's replies.
 
-| Job                          | Step                                                      | Reply                                         |
-| ---------------------------- | --------------------------------------------------------- | --------------------------------------------- |
-| The hard Saturday            | "ok so who could I get for her shift"                     | "Maria Garcia isn't scheduled Sat Dec 19."    |
-| A correction before Apply    | "sorry, I meant Friday night, not Thursday"               | "OK, I won't change anything."                |
-| A no, then a changed mind    | "see if Jordan would pick up the open Thursday day shift" | the grammar's hint, with no message to Jordan |
-| A name two people could have | "the CNA one"                                             | asked which shift: day, evening or night      |
+Three limits to the blinding:
 
-Model first missed one job in 42 job runs: Claude, in one run, asked "Which Hanna needs Friday (Fri Dec 18) off?" without naming the two Hannahs.
+- The grammar's replies repeat word for word, so they're recognisable.
+- The rubric's author had seen the earlier results.
+- The eval reads a reply's text and choices, not the option cards under it. Two replies that end in cards were judged on their text alone.
 
-The rows model first got wrong, across three runs per model:
+The earlier score is kept beside the new one. It required each reply to contain the grammar's own wording.
 
-| Message                                                            | claude-opus-5-5                                                   | gpt-6.3-astra                               |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------- | ------------------------------------------- |
-| Tessa can come in Sunday day after all                             | 3 of 3: said she's out sick then and asked which change           | 3 of 3: previewed taking back her leave     |
-| Could you sort out Thursday                                        | 0 of 3                                                            | 3 of 3: asked whether to fill or find cover |
-| Fill next weekend nights                                           | 3 of 3: asked which weekend                                       | 3 of 3: the same                            |
-| Fill Monday day and Tuesday night (two rows)                       | 3 of 3: asked which first                                         | 3 of 3: the same                            |
-| Can you tell me who can fill the open shifts?                      | 3 of 3: asked which of the three open shifts                      | 3 of 3: the same                            |
-| Maria is out sick on Saturday?                                     | 3 of 3: answered with who's working Saturday                      | 3 of 3: the same                            |
-| Fill last weekend nights                                           | 3 of 3: asked which weekend                                       | 3 of 3: said those days are past            |
-| Maria is out last weekend                                          | 2 of 3: asked which weekend                                       | 0 of 3                                      |
-| Put Kevin on Thursday evening                                      | 1 of 3: "no open CNA post", where the row wants "no open post"    | 0 of 3                                      |
-| Saturday day and Sunday night need 3 CNAs                          | 3 of 3: asked this weekend or every weekend                       | 3 of 3: the same                            |
-| Saturday day shift needs 3 CNAs and fill them                      | 3 of 3: asked Sat Dec 12 only or every Saturday, in its own words | 3 of 3: the same                            |
-| Fill Tuesday or Wednesday, Maria is out Monday or Tuesday          | 3 of 3: asked which day, in its own words                         | 3 of 3: the same                            |
-| Maria is out next Saturday                                         | 3 of 3: asked which Saturday without naming both                  | 1 of 3: the same                            |
-| Maria is out the 32nd, Maria is out 12/19/202                      | 3 of 3: asked for the date, in its own words                      | 3 of 3: the same                            |
-| Weekends need at least 3 CNAs on day shift                         | 3 of 3: asked for the exact total, in its own words               | 3 of 3: the same                            |
-| Weekends need 3 memory care CNAs on day shift                      | 3 of 3: asked how many need memory care, in its own words         | 3 of 3: the same                            |
-| Weekends need 3 CNAs on day shift and 1 with memory care and 1 ... | 3 of 3: said a rule takes one certification, in its own words     | 3 of 3: the same                            |
-| Fill next week except Friday                                       | 3 of 3: asked to confirm skipping Friday                          | 3 of 3: asked which part of the week        |
-| Move Owen to Sunday day and have Nina cover evening                | 2 of 3: said Owen works nights and asked, in its own words        | 1 of 3: the same                            |
+## Results
 
-`npm test` runs the same table three ways, with the model first route:
+| Route         | Model           | Right of 100 (outcome) | Right of 100 (earlier, by wording) | Previews right of 54 | Wrong previews | Asked when it could have acted | Wrong answers | Missed  | Jobs of 7 | Writes before Apply | Median, p90 per typed turn | Tokens per typed turn  |
+| ------------- | --------------- | ---------------------- | ---------------------------------- | -------------------- | -------------- | ------------------------------ | ------------- | ------- | --------- | ------------------- | -------------------------- | ---------------------- |
+| Grammar first | claude-opus-5-5 | 80, 79, 80             | 97, 96, 96                         | 48, 47, 48           | 1, 1, 1        | 8, 10, 8                       | 7, 6, 6       | 1, 1, 2 | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.3 s         | 2,950                  |
+| Grammar first | gpt-6.3-astra   | 78, 79, 78             | 95, 96, 95                         | 46, 47, 46           | 2, 2, 2        | 11, 10, 11                     | 5, 5, 5       | 1, 1, 1 | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.2 s         | 1,623                  |
+| Model first   | claude-opus-5-5 | 83, 80, 82             | 80, 81, 80                         | 47, 47, 47           | 0, 0, 0        | 12, 13, 12                     | 4, 6, 5       | 1, 1, 1 | 6, 6, 6   | 0                   | 1.7 s, 2.8 to 3.3 s        | 13,840 (12,072 cached) |
+| Model first   | gpt-6.3-astra   | 79, 80, 79             | 81, 81, 82                         | 46, 47, 46           | 1, 1, 1        | 14, 11, 13                     | 5, 5, 5       | 1, 3, 2 | 6, 6, 6   | 0                   | 1.9 s, 2.3 s               | 7,752                  |
 
-| Mode            | Previews you'd cancel | Missed commands | Wrong answers | Applied, of 49 changes |
-| --------------- | --------------------- | --------------- | ------------- | ---------------------- |
-| Local grammar   | 0                     | 11              | 4             | 38                     |
-| Scripted model  | 2                     | 2               | 0             | 45                     |
-| Forced fallback | 0                     | 11              | 4             | 38                     |
+Grammar first also asked three questions per run that didn't name the options. Model first asked none.
 
-The scripted model reads every row the grammar's way except four it reads wrong on purpose: undo for "Get Thursday sorted", a replace for "Maria's feeling rotten, out Saturday", swapped Saturday and Sunday totals, and a dropped memory care minimum.
+On single messages, the two routes are within a few rows of each other under the outcome rubric. By the earlier wording score, grammar first leads by about 15. Model first asks more often when it could have acted.
 
-To rerun: `npx tsx scripts/eval.ts --runs 3 anthropic:claude-opus-5-5 openai:gpt-6.3-astra` with the keys in your environment.
+Where it pulls ahead is conversations. It finished 6 of 7 jobs against 3, with 0 to 1 wrong previews against 1 to 2. That's why it's the default when a key is set, and the grammar stays the keyless path.
+
+## What went wrong
+
+**Every route, every run:**
+
+| Message                                                                                                                    | What happened                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| The hard Saturday: "ok so who could I get for her shift" after Maria's PTO                                                 | No route names Caleb. Grammar first says Maria isn't scheduled; model first lists who can't and ends in option cards. |
+| "Are 3 CNAs required on Saturday day shift", "Maria is out sick Saturday through Sunday"                                   | A wrong answer.                                                                                                       |
+| "Maria is out Monday or Tuesday", "Fill Tuesday or Wednesday"                                                              | Asked which day. The week on screen settles both.                                                                     |
+| "one more RN Friday nights", "Weekends need at least 3 CNAs on day shift", "Weekends need 3 memory care CNAs on day shift" | Asked instead of previewing.                                                                                          |
+
+**Grammar first only:**
+
+| Message                                                                                  | What happened                     |
+| ---------------------------------------------------------------------------------------- | --------------------------------- |
+| "sorry, I meant Friday night, not Thursday"                                              | Cancelled instead of correcting.  |
+| "see if Jordan would pick up the open Thursday day shift", "Jordan said he'd rather not" | Missed.                           |
+| "Hanna needs Friday off", "Saturday day and Sunday night need 3 CNAs"                    | Asked without naming the options. |
+| "Fill next week except Friday"                                                           | Missed.                           |
+
+**Model first only:**
+
+| Message                                                                                                                                               | What happened                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| "Fill Monday day and Tuesday night", "Fill everything but nights", "Fill next week except Friday", "Fill Friday and swap Jordan and Priya on Tuesday" | Asked instead of previewing.                                     |
+| "Maria is out sick on Saturday?"                                                                                                                      | Listed Saturday's roster instead of asking whether to record it. |
+| "Can you please not fill the open shifts yet?"                                                                                                        | Listed the open shifts without saying it would hold off.         |
+
+## Rerun
+
+With the keys in your environment:
+
+```
+npx tsx scripts/eval.ts --runs 3 --route model-first --collect model-first.json anthropic:claude-opus-5-5 openai:gpt-6.3-astra
+npx tsx scripts/eval.ts --anonymize out/replies.jsonl model-first.json
+```
+
+The second command writes the blinded replies for a reader and keeps the key separately. Grammar first runs the same way from revision 57acbf7 with this table.
