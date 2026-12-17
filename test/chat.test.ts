@@ -90,7 +90,10 @@ async function tour(wall: Date) {
 
   await click(await send('Ask Caleb Reed to work Sat Dec 19 day CNA'), 'Caleb said no');
   const ben = await click(await send('Ask Ben Hall to work Sat Dec 19 day CNA'), 'Ben agreed');
-  assert.equal(ben.reply, 'Ben agreed to work Sat Dec 19 day CNA · memory care.');
+  assert.equal(
+    ben.reply,
+    'Ben agreed to work Sat Dec 19 day CNA · memory care. Sat Dec 19 still has 1 memory care CNA open.',
+  );
   const caleb = await send('Caleb agreed');
   assert.equal(caleb.reply, 'Caleb agreed to work Sat Dec 19 day CNA · memory care.');
   assert.deepEqual(holder(sat, 'day', 'CNA'), ['ben-hall', 'caleb-reed', 'rose-baker']);
@@ -201,7 +204,7 @@ test('a cover answer and the change it recommends come from the same search', as
   const draft = can.messages.at(-1)?.details.suggestion?.message ?? '';
   assert.equal(draft, 'Put Hannah Schmidt on Mon Dec 21 day as CNA');
   const put = await send(draft, next);
-  assert.equal(put.reply, 'Hannah on Mon Dec 21 day CNA.');
+  assert.equal(put.reply, 'Hannah on Mon Dec 21 day CNA. Mon Dec 21 still has 8 posts open.');
   assert.ok(world().assignments.some((a) => a.staffId === 'hannah-schmidt' && a.date === next));
 });
 

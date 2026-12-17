@@ -35,7 +35,7 @@ const ASK_STATE: Record<OfferStatus, string> = { asked: 'asked', agreed: 'said y
  * Whether a gap a reply raised is open now. One outside the week on screen can't be
  * checked from here, and one a preview projects isn't real until Apply.
  */
-export type GapState = 'open' | 'filled' | 'removed' | 'unknown' | 'projected';
+export type GapState = 'open' | 'filled' | 'closed' | 'unknown' | 'projected';
 
 /** "2 CNAs, 1 memory care". */
 const counts = (role: Role, c: RuleCounts) =>
@@ -96,8 +96,7 @@ export function ChangeCard({
       const key = `o${g.date}${g.shift}${g.role}${g.skill}`;
       const state = gapState(g);
       if (state === 'filled') return { key, tone: 'filled' as const, text: `Filled since: ${post}` };
-      if (state === 'removed')
-        return { key, tone: 'filled' as const, text: `Requirement removed since: ${post}` };
+      if (state === 'closed') return { key, tone: 'filled' as const, text: `No longer open: ${post}` };
       const label = { open: 'Still open', unknown: 'Left open', projected: 'Would stay open' }[state];
       return { key, tone: 'open' as const, text: `${label}: ${post}`, why: g.reason };
     }),

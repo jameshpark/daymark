@@ -76,8 +76,8 @@ function decide(interpretation: Interpretation, intent: Intent, ctx: Context) {
  * what it leaves for them. "Fills 2 shifts · 1 RN still open · 3 people to ask · 1 possible move".
  */
 function headline(outcome: Write): string {
-  const { gaps = [], fixes = [] } = outcome.details ?? {};
-  const open = gaps.reduce((n, g) => n + g.count, 0);
+  const { gaps = [], fixes = [], open } = outcome.details ?? {};
+  const still = gaps.reduce((n, g) => n + g.count, 0);
   const [first] = gaps;
   const alike = first && gaps.every((g) => g.role === first.role && g.skill === first.skill);
   const post = alike
@@ -85,9 +85,17 @@ function headline(outcome: Write): string {
     : 'post';
   const asks = fixes.filter((f) => f.kind === 'ask').length;
   const moves = fixes.filter((f) => f.kind === 'move').length;
+  // Counted on the days it touches, as they'd be once it's made: what it opens, and what's open there in all.
+  const total = (shown: number) => (open && open.total > shown ? `, ${open.total} open in total` : '');
+  const counts =
+    open && open.newly > 0
+      ? `${plural(open.newly, open.label)} newly open${total(open.newly)}`
+      : still
+        ? `${plural(still, post)} still open${total(still)}`
+        : open?.total && `${plural(open.total, open.label)} still open ${open.on}`;
   return [
     outcome.does,
-    open && `${plural(open, post)} still open`,
+    counts,
     asks && `${plural(asks, 'person', 'people')} to ask`,
     moves && plural(moves, 'possible move'),
   ]

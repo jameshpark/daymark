@@ -161,9 +161,44 @@ function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
  * When it leaves a post nobody can take, the reply lists the ways to close it,
  * fewest people first: who could be asked, and one same-day move.
  */
+/** The days a staffing change books, frees or takes someone off; none for a change to the rules. */
+function staffedDays(e: Edit): IsoDate[] {
+  if (e.rules.length || e.overrides.length) return [];
+  return [
+    ...new Set([
+      ...e.add.map((a) => a.date),
+      ...e.remove.map((a) => a.date),
+      ...[...e.absences, ...e.absencesRemoved].flatMap((a) => daysFrom(a.start, a.end)),
+    ]),
+  ].sort();
+}
+
+/** What's open on the days a change touches once it's made, when it opens or fills any. */
+function openAfter(world: World, e: Edit): Details['open'] {
+  const days = staffedDays(e);
+  const after = openPosts(afterEdit(world, e), days);
+  const newly = after.length - openPosts(world, days).length;
+  // A change that leaves coverage as it was has nothing to count.
+  if (!newly) return undefined;
+  const [first] = after;
+  const alike = first && after.every((p) => p.role === first.role && p.skill === first.skill);
+  const on = [...new Set(after.map((p) => p.date))];
+  return {
+    newly,
+    total: after.length,
+    on: formatDates(on.length ? on : days),
+    label: alike ? `${first.skill ? `${SKILL_LABEL[first.skill]} ` : ''}${ROLE_LABEL[first.role]}` : 'post',
+  };
+}
+
 function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> {
   if (!plan.ok) return reply(plan.reason, false, choices(plan.choices ?? []));
-  const notes = [...plan.notes];
+  const open = openAfter(world, plan.edit);
+  const listed = plan.gaps.reduce((n, g) => n + g.count, 0);
+  // Once made, the reply says what's still open there beyond the gaps it lists.
+  const remaining =
+    open && open.total > listed ? [`${open.on} still has ${plural(open.total, open.label)} open.`] : [];
+  const notes = [...plan.notes, ...remaining];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
   const fixes = after ? fixesFor(after, gap.post) : [];
@@ -184,6 +219,7 @@ function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> 
     details: {
       gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })),
       ...(fixes.length && { fixes }),
+      ...(open && { open }),
     },
   };
 }

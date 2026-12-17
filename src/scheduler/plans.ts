@@ -176,7 +176,10 @@ function beyondRoster(
     const key = `${every ? weekdayOf(date) : date} ${role}`;
     if (seen.has(key)) return [];
     seen.add(key);
-    const rules = SHIFTS.map((shift) => ruleFor(world, date, shift, role));
+    // A standing need is checked on the weekly rules alone; a date's own exception is checked on that date.
+    const rules = SHIFTS.map((shift) =>
+      every ? weeklyRule(world.rules, date, shift, role) : ruleFor(world, date, shift, role),
+    );
     const label = ROLE_LABEL[role];
     const holders = world.staff.filter((s) => s.roles.includes(role));
     const demand = [{ need: rules.reduce((n, r) => n + r.total, 0), have: holders.length, with: '' }];

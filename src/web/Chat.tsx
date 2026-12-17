@@ -20,11 +20,12 @@ import {
   type ModeView,
   type ScheduleView,
 } from '../domain/api';
-import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
+import { formatWeek, weekStartOf } from '../domain/dates';
 import { outOfDate } from '../domain/tell';
 import { plural } from '../domain/text';
 import { ChangeCard, Tell, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
+import { gapState as gapNow } from './ui';
 
 type Gap = NonNullable<Details['gaps']>[number];
 
@@ -84,15 +85,6 @@ export function Chat({
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const when =
     schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
-  const days = weekDates(schedule.week);
-  const gapState = (g: Gap): GapState => {
-    if (!days.includes(g.date)) return 'unknown';
-    const cell = schedule.cells.find((c) => c.date === g.date && c.shift === g.shift && c.role === g.role);
-    const open = cell ? cell.openSkilled + cell.openGeneral : 0;
-    // A gap can close because someone took it or because the rule no longer asks for it.
-    if (!cell || cell.assigned.length - cell.over + open === 0) return 'removed';
-    return open > 0 ? 'open' : 'filled';
-  };
   // A change retires the drafts and fixes offered before it: they answered a schedule that's gone.
   const latestChange = messages.findLastIndex((m) => m.change);
   const stale = outOfDate(messages.flatMap((m) => (m.change ? [m.change] : [])));
@@ -164,7 +156,7 @@ export function Chat({
               outOfDate={!!m.change && stale.has(m.change.id)}
               handler={handler(m, i)}
               schedule={schedule}
-              gapState={gapState}
+              gapState={(g) => gapNow(schedule, messages, g, i)}
               busy={!!pending}
               onSuggest={onSuggest}
               onApply={onApply}

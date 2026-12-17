@@ -45,7 +45,10 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
 
   // 2. Maria's PTO is recorded once, and her post opens with nobody to take it outright.
   const pto = await c.say('Maria is on PTO Saturday');
-  assert.equal(pto.text, 'Maria Garcia on PTO Sat Dec 19 · 1 CNA (memory care) still open · 2 people to ask');
+  assert.equal(
+    pto.text,
+    'Maria Garcia on PTO Sat Dec 19 · 1 memory care CNA newly open, 2 open in total · 2 people to ask',
+  );
   assert.deepEqual(
     pto.details.fixes?.map((f) => f.text),
     ['Ask Ben Hall: usually off Saturday days, 8/16h', 'Ask Caleb Reed: overtime, 40 → 48h'],
@@ -76,7 +79,10 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
   // 4. Ben is asked and agrees, then Caleb's later yes is taken.
   const askBen = await c.press(no, 'Ask Ben');
   const ben = await c.press(askBen, 'Ben agreed');
-  assert.equal(ben.text, 'Ben agreed to work Sat Dec 19 day CNA · memory care');
+  assert.equal(
+    ben.text,
+    'Ben agreed to work Sat Dec 19 day CNA · memory care · 1 memory care CNA still open Sat Dec 19',
+  );
   c.apply();
   assert.deepEqual(state(), {
     ...afterPto,
@@ -98,7 +104,7 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
 
   // 5. Ben calls out. Maria's PTO stays, and the answer is an honest shortage.
   const out = await c.say('Ben called out sick Saturday');
-  assert.equal(out.text, 'Ben Hall out sick Sat Dec 19 · 1 CNA (memory care) still open');
+  assert.equal(out.text, 'Ben Hall out sick Sat Dec 19 · 1 memory care CNA newly open');
   assert.deepEqual(out.details.notes, [
     "No single move works: 3 people working as CNA on Sat Dec 19 can't switch to day with their own shift covered. Nobody could take it by agreeing to a stretch either.",
   ]);

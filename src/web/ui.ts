@@ -1,4 +1,4 @@
-import type { ChangeView, Diff } from '../domain/api';
+import type { ChangeView, Diff, MessageView, ScheduleView } from '../domain/api';
 import {
   addDays,
   daysFrom,
@@ -41,4 +41,31 @@ export function datesLine(diff: Diff, week: IsoDate): string | null {
   if (!others.length) return `Dates: ${when}`;
   if (!dated.some((d) => weekStartOf(d) === week)) return `Dates: ${when}, not on screen`;
   return `Dates: ${when}, including the week of ${others.map(formatWeek).join(' and ')}, not on screen`;
+}
+
+/** Where a gap a reply named stands now, once that reply is in the past. */
+export type GapNow = 'open' | 'filled' | 'closed' | 'unknown';
+
+/**
+ * A gap named by the reply at `since`, as it stands now: filled only when a
+ * later change booked someone on that post who's still on it, and otherwise
+ * just no longer open (a rule changed, or a later Undo).
+ */
+export function gapState(
+  schedule: ScheduleView,
+  messages: readonly MessageView[],
+  g: Pick<Diff['added'][number], 'date' | 'shift' | 'role' | 'skill'>,
+  since: number,
+): GapNow {
+  if (weekStartOf(g.date) !== schedule.week) return 'unknown';
+  const cell = schedule.cells.find((c) => c.date === g.date && c.shift === g.shift && c.role === g.role);
+  if (cell && cell.openSkilled + cell.openGeneral > 0) return 'open';
+  const booked = messages
+    .slice(since + 1)
+    .flatMap((m) => m.change?.diff.added ?? [])
+    .filter(
+      (a) =>
+        a.date === g.date && a.shift === g.shift && a.role === g.role && (!g.skill || a.skill === g.skill),
+    );
+  return cell?.assigned.some((a) => booked.some((b) => b.staffId === a.staffId)) ? 'filled' : 'closed';
 }

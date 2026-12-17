@@ -132,6 +132,14 @@ export const detailsSchema = z.object({
   outreach: z.object({ to: z.string(), text: z.string() }).optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
+  /**
+   * Posts open on the days a staffing change touches once it's made, from
+   * projected coverage: how many it opens (negative when it fills some), how
+   * many in all, which days, and what they are ("memory care CNA", or "post").
+   */
+  open: z
+    .object({ newly: z.number().int(), total: z.number().int(), on: z.string(), label: z.string() })
+    .optional(),
   /** The preview this reply set aside. */
   cancels: z.number().int().optional(),
   /** On the manager's side: the button pressed, for a row the manager didn't type. */

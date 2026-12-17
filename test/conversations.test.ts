@@ -6,7 +6,7 @@ import { outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
-import { datesLine, weekToShow } from '../src/web/ui';
+import { datesLine, gapState, weekToShow } from '../src/web/ui';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 import { rowsOf } from './table';
@@ -205,7 +205,7 @@ test("someone who can't work a day they aren't booked is recorded, and kept off 
 test('leave for one shift keeps the person bookable for the rest of the day', async () => {
   const c = await conversation();
   const reply = await c.say('Maria is out Saturday day');
-  assert.match(reply.text, /^Maria Garcia unavailable Sat Dec 19 day · 1 CNA \(memory care\) still open/);
+  assert.match(reply.text, /^Maria Garcia unavailable Sat Dec 19 day · 1 memory care CNA newly open/);
   c.apply();
   assert.deepEqual(
     c
@@ -1107,4 +1107,37 @@ test('a clarification answers only what it asked: the shift and the kind of chan
   c.cancel();
   const both = await c.say("Lily isn't out Thursday after all");
   assert.equal(both.text, 'Lily Chen is no longer out Thu Dec 17 day and Thu Dec 17 evening');
+});
+
+test('a gap a reply named reads filled only when someone took it, and no longer open when a rule closed it', async () => {
+  const c = await conversation();
+  const pto = await c.say('Maria is on PTO Saturday');
+  assert.equal(pto.text, 'Maria Garcia on PTO Sat Dec 19 · 1 memory care CNA newly open · 2 people to ask');
+  c.apply();
+  const [gap] = pto.details.gaps ?? [];
+  if (!gap) throw new Error('No gap');
+  const since = listMessages(c.store).findIndex((m) => m.id === pto.id);
+  const now = () => gapState(scheduleView(c.store, MON, '2026-12-16'), listMessages(c.store), gap, since);
+  assert.equal(now(), 'open');
+  await c.press(await c.say('Put Ben on Saturday day'), 'Ben already agreed, book it');
+  c.apply();
+  assert.equal(now(), 'filled');
+  await c.say('Undo');
+  assert.equal(now(), 'open');
+  await c.say('This Saturday day shift needs 1 CNA, 0 with memory care');
+  c.apply();
+  assert.equal(now(), 'closed');
+});
+
+test("a standing rule's shortage is computed without one week's override, which keeps its own", async () => {
+  const c = await conversation();
+  await c.say('This Saturday day shift needs 5 CNAs, 4 with memory care');
+  assert.match(
+    c.apply().text,
+    /Sat Dec 19's shifts together need 5 CNAs with memory care, but the roster has 4/,
+  );
+  await c.say('Every Saturday day shift needs 3 CNAs, 2 with memory care');
+  const standing = c.apply().text;
+  assert.doesNotMatch(standing, /roster has|stay open every Saturday/);
+  assert.match(standing, /Dec 21 – 27: adds 1 CNA post, 1 open/);
 });
