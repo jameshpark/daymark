@@ -12,6 +12,7 @@ import {
   ROLE_LABEL,
   ROLES,
   SHIFTS,
+  SHIFT_INFO,
   SKILL_LABEL,
   WEEKDAY_NAMES,
   type AbsenceKind,
@@ -94,9 +95,9 @@ const ASKS = '(?:and |then |with |so |but )?(?:have |let |get |make |put )?';
 const COVER = ` ${ASKS}(?<cover>${N})(?: (?:to|can|will|should|is going to))? ${DOING}${FOR_THEM}`;
 /** A post the message points back to: "her shift", "it", "that one". */
 const REF =
-  '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|the (?:shift|post|spot|gap|opening)';
+  '(?:her|his|their|them|him|it|that|this)(?: (?:shift|post|spot|one|gap|opening))?|(?:the )?(?:shift|post|spot|gap|opening)';
 // "Rose is out Saturday, find cover": the call-out's preview already proposes cover, so naming nobody adds nothing.
-const SEEK = ` (?:(?:and|so|then|please) )*(?:(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to (?:cover|fill in)|in))?|(?:fill|cover) (?:${REF}))(?: for (?:${REF}))?`;
+const SEEK = ` (?:(?:and|so|then|please) )*(?:(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to (?:cover|fill in)|in))?|(?:fill|cover) (?:${REF})|(?:auto(?:-| )?|back|re)?fill(?: (?:it|in|that|the rest))?|autofill)(?: for (?:${REF}))?`;
 const OUT = [
   "(?:(?:has|had|is|was|'s|will be|just) )?(?:called|calls|call) (?:out|in|off)(?: sick)?",
   "(?:is|was|'s|will be|is going to be) (?:out|off|away|sick|unavailable|ill)(?: sick| on (?:pto|vacation|leave)| pto| personal)?",
@@ -361,8 +362,13 @@ function replace(p: Parts): Interpretation | null {
 }
 const TAKER = ` ${ASKS}(?<to>${N})(?: (?:to|can|will|should))?(?: (?:${DOING}|on it|instead|in))?${FOR_THEM}`;
 command(`^give (?<who>${N}) 's (?:shift )?(?<when>${WHEN}) to (?<to>${N})$`, replace);
+// "Take Caleb off Friday and find cover": replacing already finds the cover, so asking for it adds nothing.
 command(
-  `^(?:take|pull|remove|drop|bump) (?<who>${N}) (?:off(?: of)?|from)(?: (?:her|his|their))?(?: shift)? (?<when>${WHEN})(?:${TAKER})?$`,
+  `^(?:take|pull|remove|drop|bump) (?<who>${N}) (?:off(?: of)?|from)(?: (?:her|his|their))?(?: shift)? (?<when>${WHEN})(?:${SEEK}|${TAKER})?$`,
+  replace,
+);
+command(
+  `^(?:swap|switch|sub|trade|take) (?:out (?<who>${N})|(?<whose>${N}) out)(?: (?:of|from) (?:her|his|their) shift)? (?<when>${WHEN})(?:${SEEK}|${TAKER})?$`,
   replace,
 );
 command(`^replace (?<who>${N}) (?<when>${WHEN})(?: with (?<to>${N}))?$`, replace);
@@ -576,6 +582,16 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
       skilled: null,
     });
   }
+  // "3 CNAs, 2 med techs and 1 RN on day shift": days or a shift named only after the
+  // last count cover the counts before it that named none.
+  for (const [i, t] of targets.entries()) {
+    const later = targets.slice(i + 1);
+    if (!t.shifts.length) t.shifts = later.find((x) => x.shifts.length)?.shifts ?? [];
+    if (!t.weekdays.length) {
+      const named = later.find((x) => x.weekdays.length);
+      if (named) [t.weekdays, t.said] = [named.weekdays, named.said];
+    }
+  }
   if (OBSERVED.test(shape)) throw observed(targets);
   if (RELATIVE.test(shape)) throw new Ask('Give the total per shift, like "Friday nights need 2 RNs".');
   const days = scope.items.filter((i) => i.kind === 'd');
@@ -783,6 +799,18 @@ const QUESTIONS: [RegExp, Answer][] = [
   ],
   [
     new RegExp(
+      `^(?:(?:is|does) (?<who>${N}) (?:working|work|scheduled|booked|on shift|on the schedule|on|in|have (?:a )?shifts?)|when (?:is|does|will) (?<when>${N}) (?:working|work|scheduled|booked|on|in))(?: ${QW}| week)*$`,
+    ),
+    (g, scope, ctx) =>
+      call('who_is_working', {
+        staff: nameIn(scope, g.who ?? g.when ?? ''),
+        // "Is Maria working?" is about today; "When is Maria working?" about the week on screen.
+        dates: scope.datesNamed || g.when ? scope.dates : [ctx.today],
+        ...given({ shift: scope.shifts?.length === 1 ? scope.shifts[0] : undefined }),
+      }),
+  ],
+  [
+    new RegExp(
       `^(?:can|could|would|will|is|does) (?<candidate>${N})(?: be able to)? (?:cover|take|work|pick up|do|fill in|fill|be on)${WHOSE}(?: ${QW})*$`,
     ),
     (g, scope) => findCover(scope, g),
@@ -800,8 +828,11 @@ const QUESTIONS: [RegExp, Answer][] = [
     (g, scope) => (scope.datesNamed || g.absent || g.whose ? findCover(scope, g) : listOpen(scope)),
   ],
   [
-    /^(?:who|who 's|who is|who are|whos|who all)(?: all)? (?:working|on|scheduled|in|on shift|on duty|booked|here|coming in|on schedule)(?: @[ds]\d+| on| for| in| at| this| that| shift| shifts| schedule| and|,)*$|^who works(?: @[ds]\d+| on| for| in| at| and|,)*$/,
+    /^(?:who|who 's|who is|who are|whos|who all)(?: all)? (?:working|on|scheduled|in|on shift|on duty|booked|here|coming in|on schedule)(?: @[ds]\d+| on| for| in| at| this| that| shift| shifts| schedule| and|,| right now| now)*$|^who works(?: @[ds]\d+| on| for| in| at| and|,)*$/,
     (_g, scope, ctx) => {
+      if (/(?:^| )now$/.test(scope.shape) && !scope.datesNamed && !scope.shifts) {
+        return call('who_is_working', onNow(ctx));
+      }
       // "Saturday day and night" shows the whole day rather than drop a shift.
       const [shift, ...more] = scope.shifts ?? [];
       return call('who_is_working', {
@@ -815,6 +846,14 @@ const QUESTIONS: [RegExp, Answer][] = [
     (_g, scope) => (scope.people ? answer(READ_HINT) : listOpen(scope)),
   ],
 ];
+
+/** The shift on the floor at this hour: before 7am it's still last night's. */
+function onNow(ctx: Context): { dates: IsoDate[]; shift: Shift } {
+  const { hour } = ctx;
+  if (hour < SHIFT_INFO.day.start) return { dates: [addDays(ctx.today, -1)], shift: 'night' };
+  const shift = SHIFTS.findLast((s) => SHIFT_INFO[s].start <= hour) ?? 'day';
+  return { dates: [ctx.today], shift };
+}
 
 /** The week an hours question names, and whether it counts shifts rather than hours. */
 function counted(scope: Scope): { week?: IsoDate; count?: 'shifts' } {

@@ -869,6 +869,39 @@ function working(world: World, date: IsoDate, only: Shift | undefined, closed: b
   return text.length ? `${when}\n${text.join('\n')}` : `Nobody is scheduled ${when}.`;
 }
 
+/** One person's shifts on the dates asked about, and any leave there: a yes or no when it's one date. */
+function shiftsOf(world: World, staff: Staff, dates: IsoDate[], only: Shift | undefined): string {
+  const held = world.assignments
+    .filter((a) => a.staffId === staff.id && dates.includes(a.date) && (!only || a.shift === only))
+    .toSorted((a, b) => a.date.localeCompare(b.date) || SHIFTS.indexOf(a.shift) - SHIFTS.indexOf(b.shift));
+  const away = world.absences.filter(
+    (a) =>
+      a.staffId === staff.id &&
+      dates.some((d) => a.start <= d && d <= a.end) &&
+      (!only || a.shift === null || a.shift === only),
+  );
+  const span =
+    dates.length === 1
+      ? only
+        ? formatShift(dates[0] ?? '', only)
+        : formatDay(dates[0] ?? '')
+      : formatDates(dates);
+  const out = away.map((a) => {
+    const days = dates.filter((d) => a.start <= d && d <= a.end);
+    return `${ABSENCE_PHRASE[a.kind]} ${formatDates(days)}${a.shift ? ` ${a.shift}` : ''}`;
+  });
+  const leave = out.length ? ` ${staff.name} is ${listOf(out)}.` : '';
+  const each = held.map((a) => `${formatShift(a.date, a.shift)} (${postLabel(a)})`);
+  if (dates.length === 1) {
+    return each.length
+      ? `Yes: ${staff.name} works ${listOf(each)}.${leave}`
+      : `No: ${staff.name} isn't scheduled ${span}.${leave}`;
+  }
+  return each.length
+    ? `${staff.name}, ${span}: ${listOf(each)}.${leave}`
+    : `${staff.name} isn't scheduled ${span}.${leave}`;
+}
+
 /** Messages the manager could send next. One is also the suggestion today's web app drafts. */
 export function choices(list: readonly Choice[]): Details {
   if (!list.length) return {};
@@ -1259,16 +1292,19 @@ export const OPERATIONS = {
 
   who_is_working: operation({
     description:
-      'Answer who is working on each date asked about (every day of a range, or only the days named), optionally one shift, and who is out.',
+      'Answer who is working on each date asked about (every day of a range, or only the days named), optionally one shift, and who is out. ' +
+      'With staff, answer when that one person works on those dates: "Is Maria working Friday?", "When is Maria working this week?".',
     readOnly: true,
-    input: z.strictObject({ dates: z.array(date).min(1).max(7), shift: shiftSchema.optional() }),
-    run: (world, input, ctx) =>
-      reply(
-        [...new Set(input.dates)]
-          .sort()
-          .map((d) => working(world, d, input.shift, d < ctx.today))
-          .join('\n\n'),
-      ),
+    input: z.strictObject({
+      dates: z.array(date).min(1).max(7),
+      shift: shiftSchema.optional(),
+      staff: name.optional(),
+    }),
+    run: (world, input, ctx) => {
+      const dates = [...new Set(input.dates)].sort();
+      if (input.staff) return reply(shiftsOf(world, person(world, input.staff), dates, input.shift));
+      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.today)).join('\n\n'));
+    },
   }),
 
   staffing_need: operation({
