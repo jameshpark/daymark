@@ -31,14 +31,19 @@ type StaffMatch = { ok: true; staff: Staff } | { ok: false; reason: string };
 
 const capitalize = (word: string) => word.replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** "maria g", as the calendar shows "Maria G.". */
+const calendarName = (s: Staff) => {
+  const parts = normalize(s.name).split(' ');
+  return `${parts[0] ?? ''} ${parts.at(-1)?.[0] ?? ''}`;
+};
+
 /** Resolves a name as a person would say it: "Maria", "Garcia" or "Maria Garcia". */
 export function resolveStaff(staff: readonly Staff[], query: string): StaffMatch {
   const q = normalize(query).replace(/'s$/, '');
   const parts = (s: Staff) => normalize(s.name).split(' ');
   const tiers: ((s: Staff) => boolean)[] = [
     (s) => normalize(s.name) === q,
-    (s) => parts(s).includes(q),
-    (s) => normalize(s.name).startsWith(q),
+    (s) => parts(s).includes(q) || calendarName(s) === q,
   ];
   for (const matches of tiers) {
     const found = staff.filter(matches);
@@ -48,6 +53,17 @@ export function resolveStaff(staff: readonly Staff[], query: string): StaffMatch
       const options = found.map((s) => `${s.name} (${s.roles.map((r) => ROLE_LABEL[r]).join('/')})`);
       return { ok: false, reason: `Which ${capitalize(q)}: ${listOf(options, 'or')}?` };
     }
+  }
+  // Only the start of a name is a guess: the name decides whose shift changes, so it asks.
+  const started = staff.filter((s) => q && parts(s).some((part) => part.startsWith(q)));
+  if (started.length) {
+    return {
+      ok: false,
+      reason: `Who is ${capitalize(q)}? Did you mean ${listOf(
+        started.map((s) => s.name),
+        'or',
+      )}?`,
+    };
   }
   const distance = (s: Staff) => Math.min(...parts(s).map((part) => editDistance(part, q)));
   const closest = Math.min(2, ...staff.map(distance));

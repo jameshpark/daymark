@@ -379,7 +379,7 @@ function lex(text: string, ctx: Context, staff: readonly Staff[]): Item[] {
     const at = (n: number): Span => ({ start: tokens[i]?.start ?? 0, end: tokens[i + n - 1]?.end ?? 0 });
     let used = 0;
     for (const [pattern, found] of MATCHERS) {
-      const m = new RegExp(`${pattern.source}(?= |$)`).exec(rest);
+      const m = new RegExp(`(?:${pattern.source})(?= |$)`).exec(rest);
       if (!m) continue;
       used = m[0].split(' ').length;
       const span = at(used);
