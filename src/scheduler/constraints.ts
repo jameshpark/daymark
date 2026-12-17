@@ -104,23 +104,16 @@ function restBetween(a: Pick<Post, 'date' | 'shift'>, b: Pick<Post, 'date' | 'sh
   return Math.max(bStart - aEnd, aStart - bEnd);
 }
 
-/** Every rule taking the post would break, in a fixed order. Leave, availability and hours follow the date a shift starts. */
+/**
+ * Every rule taking the post would break, hard ones first, so whatever names the
+ * first reason never offers a stretch when a hard rule stands in the way. Leave,
+ * availability and hours follow the date a shift starts.
+ */
 function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Blocker> {
   if (!staff.roles.includes(post.role)) {
     yield { kind: 'role' };
     return;
   }
-  if (post.skill && !staff.skills.includes(post.skill)) yield { kind: 'skill', skill: post.skill };
-  if (bookings.declined(staff.id, post)) yield { kind: 'declined' };
-
-  const absence = bookings.absenceOn(staff.id, post.date, post.shift);
-  if (absence) yield { kind: 'absent', absence: absence.kind };
-
-  const weekday = weekdayOf(post.date);
-  if (!staff.availability.some((w) => w.weekday === weekday && w.shift === post.shift)) {
-    yield { kind: 'unavailable' };
-  }
-
   const sameDay = bookings.on(staff.id, post.date);
   if (sameDay) yield { kind: 'same_day', shift: sameDay.shift };
 
@@ -130,6 +123,17 @@ function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Bloc
       yield { kind: 'rest', date: other.date, shift: other.shift, hours: rest };
       break;
     }
+  }
+
+  const absence = bookings.absenceOn(staff.id, post.date, post.shift);
+  if (absence) yield { kind: 'absent', absence: absence.kind };
+
+  if (post.skill && !staff.skills.includes(post.skill)) yield { kind: 'skill', skill: post.skill };
+  if (bookings.declined(staff.id, post)) yield { kind: 'declined' };
+
+  const weekday = weekdayOf(post.date);
+  if (!staff.availability.some((w) => w.weekday === weekday && w.shift === post.shift)) {
+    yield { kind: 'unavailable' };
   }
 
   const booked = bookings.hoursInWeek(staff.id, post.date);

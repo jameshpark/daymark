@@ -172,8 +172,11 @@ export const ROWS: Row[] = [
       preview: ['-leo-scott 2026-12-17 evening CNA', '+lily-chen 2026-12-17 evening CNA'],
     },
   },
-  // Priya holds Thursday evening's memory care post.
-  { message: 'Replace Priya on Thursday with Leo', expect: { answer: ['Leo', 'memory care'] } },
+  // Priya holds Thursday evening's memory care post, and Leo is already on that shift.
+  {
+    message: 'Replace Priya on Thursday with Leo',
+    expect: { answer: ['Leo', 'already on the evening shift'] },
+  },
   // Kevin works nights only, and Thursday evening's posts are all held.
   { message: 'Put Kevin on Thursday evening', expect: { answer: ['no open', 'Thu Dec 17', 'evening'] } },
   {

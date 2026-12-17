@@ -119,7 +119,8 @@ test('the hard Saturday: a dated need, PTO once, a no then a yes, a yes, a call-
     ],
   );
   // The preview and the cover question count the same people: not those already on the shift.
-  const census = '8 not certified for memory care, 1 out sick, 1 on PTO, 1 already working that day';
+  const census =
+    '4 not certified for memory care, 3 already working that day, 2 need rest between shifts, 1 out sick, 1 on PTO';
   assert.deepEqual(
     out.details.gaps?.map((g) => g.reason),
     [census],

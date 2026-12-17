@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { Translator } from '../src/server/chat/model';
+import { inspectView } from '../src/server/views';
 import { conversation } from './conversation';
 
 // What a manager says next, read against what just happened: "her shift" is the post the newest
@@ -162,6 +163,25 @@ test("a full day says why the person can't take over in their own role, once per
   const c = await conversation();
   assert.equal(
     (await c.say('Can Ben cover Saturday?')).text,
-    "No: Sat Dec 19 is full, and Ben doesn't usually work Saturday days, evenings or nights.",
+    "No: Sat Dec 19 is full, and Ben would get 8h rest around Sun Dec 20 evening (needs 10h) and Ben doesn't usually work Saturday days or evenings.",
+  );
+});
+
+test('a hard rule is named before anything the person could agree to stretch, in chat and the inspector', async () => {
+  const c = await conversation();
+  const thursday = (await c.say('Can Kevin cover Thursday day?')).text;
+  assert.match(
+    thursday,
+    /^No: Kevin is already on the night shift that day; moved to day, Kevin would get 0h rest/,
+  );
+  assert.doesNotMatch(thursday, /usually/);
+  assert.match(
+    (await c.say('Put Kevin on Thursday day')).text,
+    /^Kevin is already on the night shift that day/,
+  );
+  const view = inspectView(c.world(), { date: '2026-12-17', shift: 'day', role: 'CNA', skill: null });
+  assert.equal(
+    view.blocked.find((b) => b.name === 'Kevin Tran')?.why,
+    'Kevin is already on the night shift that day',
   );
 });

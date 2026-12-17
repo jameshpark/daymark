@@ -46,7 +46,7 @@ import {
 } from '../domain/model';
 import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
-import { Bookings, describeBlocker, stretches } from '../scheduler/constraints';
+import { Bookings, describeBlocker, isAskable, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
 import { explainGap } from '../scheduler/fill';
 import {
@@ -803,11 +803,14 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
   }
   // Posts in a role they don't hold say nothing about them once there are posts in one they do.
   const theirs = tries.filter((t) => candidate.roles.includes(t.from.role));
+  // A hard rule is said before anything they could agree to stretch.
   const reasons = [
     ...new Set(
-      (theirs.length ? theirs : tries).map((t) =>
-        t.blocker ? describeBlocker(candidate, t.post, t.blocker) : '',
-      ),
+      (theirs.length ? theirs : tries)
+        .toSorted(
+          (a, b) => Number(!!a.blocker && isAskable(a.blocker)) - Number(!!b.blocker && isAskable(b.blocker)),
+        )
+        .map((t) => (t.blocker ? describeBlocker(candidate, t.post, t.blocker) : '')),
     ),
   ];
   return reply(`No: ${when} is full, and ${listOf(sameDayOnce(reasons), 'and')}.`);

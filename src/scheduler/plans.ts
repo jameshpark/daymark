@@ -489,7 +489,11 @@ export function placement(
     blocker: tried[0]?.blocker,
   };
   if (!blocker) return { reason: 'That post is taken' };
-  return { reason: describeBlocker(staff, p, blocker), post: p, blocker };
+  const why = describeBlocker(staff, p, blocker);
+  // Working another shift that day is the first thing that stops them, whatever stops the move.
+  if (!current) return { reason: why, post: p, blocker };
+  const held = describeBlocker(staff, p, { kind: 'same_day', shift: current.shift });
+  return { reason: `${held}; moved to ${shift}, ${why}`, post: p, blocker };
 }
 
 /**
