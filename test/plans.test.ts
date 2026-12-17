@@ -326,8 +326,12 @@ test('a named cover takes exactly the posts the absence opens, or nothing change
   );
   assert.deepEqual(planCallout(base(), bo, TUE, TUE, 'sick', ed), {
     ok: false,
-    reason: "Ed doesn't work as CNA, so nothing changed and Bo isn't logged out.",
-    choices: [{ label: 'Log Bo out, find cover', message: 'Bo Test called out sick Tue Dec 15' }],
+    reason:
+      "Ed doesn't work as CNA, so nothing changed and Bo isn't logged out. Cy Test could take Tue Dec 15 evening CNA.",
+    choices: [
+      { label: 'Log Bo out, find cover', message: 'Bo Test called out sick Tue Dec 15' },
+      { label: 'Cy Test covers', message: 'Bo Test called out sick Tue Dec 15, Cy Test covers' },
+    ],
   });
 });
 

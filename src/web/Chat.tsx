@@ -15,7 +15,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { MAX_MESSAGE, type Details, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
 import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
 import { plural } from '../domain/text';
-import { ChangeCard, type GapState } from './ChangeCard';
+import { ChangeCard, Tell, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
 
 type Gap = NonNullable<Details['gaps']>[number];
@@ -281,7 +281,7 @@ interface ReplyProps {
 function Reply(props: ReplyProps) {
   const { message, newest, retired, live, undone, handler, schedule, gapState, onSuggest } = props;
   const { text, change, details } = message;
-  const { gaps = [], fixes = [], suggestion, choices, proposal, notes } = details;
+  const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach } = details;
   const [gap] = gaps;
   // Fixes stay offered while the post they fill is open and nothing has changed since; a preview
   // only lists them, as they're drafted against the schedule once it's applied. Any other draft
@@ -298,6 +298,11 @@ function Reply(props: ReplyProps) {
         </div>
       </div>
       {proposal && <Decision {...props} proposal={proposal} />}
+      {outreach && (
+        <div className="card">
+          <Tell title={`Ask ${outreach.to}`} lines={[outreach.text]} text={outreach.text} blocked={null} />
+        </div>
+      )}
       {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
       {proposal && live && (
         <ChangeCard

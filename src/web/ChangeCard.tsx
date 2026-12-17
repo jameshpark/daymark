@@ -185,8 +185,18 @@ function reach(diff: Diff, week: string): string | null {
     : `Dates: ${when}`;
 }
 
-/** Who has to hear about a change, and their messages to copy. The app sends nothing. */
-function Tell({ lines, text, blocked }: { lines: string[]; text: string; blocked: string | null }) {
+/** Who has to hear about a change, or whom to ask, and the messages to copy. The app sends nothing. */
+export function Tell({
+  title = 'Who to tell',
+  lines,
+  text,
+  blocked,
+}: {
+  title?: string;
+  lines: string[];
+  text: string;
+  blocked: string | null;
+}) {
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
   const copy = () =>
     navigator.clipboard.writeText(text).then(
@@ -196,7 +206,7 @@ function Tell({ lines, text, blocked }: { lines: string[]; text: string; blocked
   return (
     <div className="tell">
       <div>
-        <b>Who to tell</b>
+        <b>{title}</b>
         <button type="button" onClick={copy} disabled={!!blocked}>
           <Copy size={13} />
           {blocked ?? (copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy messages')}

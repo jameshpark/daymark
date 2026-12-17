@@ -22,6 +22,7 @@ import {
   shiftSchema,
   skillSchema,
   type Assignment,
+  type Post,
   type IsoDate,
   type Role,
   type Shift,
@@ -191,16 +192,10 @@ function whoCould(t: Takeover, lead = `For ${describePost(t.post)}:`): Reply {
   };
 }
 
-/**
- * "Can Lily cover for Maria Saturday?" asks the handoff question the "Give
- * Maria's Saturday to Lily" plan asks, against the post Maria's leaving opens.
- */
-function coverFor(
-  world: World,
-  absent: Staff,
-  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
-  candidate: Staff | null,
-): Outcome {
+type Asked = { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined };
+
+/** The shift someone holds on a date, checked against the shift and role the manager named. */
+function heldBy(world: World, absent: Staff, q: Asked): Assignment {
   const held = world.assignments.find((a) => a.staffId === absent.id && a.date === q.date);
   if (!held) throw new Refusal(`${absent.name} isn't scheduled ${formatDay(q.date)}.`);
   if (q.shift && held.shift !== q.shift) {
@@ -211,6 +206,72 @@ function coverFor(
       `${absent.name} works ${formatShift(q.date, held.shift)} as ${ROLE_LABEL[held.role]}, not ${ROLE_LABEL[q.role]}.`,
     );
   }
+  return held;
+}
+
+/**
+ * "Ask Ben to cover for Maria Saturday": a message for the manager to send, and
+ * the command to draft once they say yes. Asking books nothing. Someone who
+ * couldn't take the post even by agreeing gets a no, with who could instead.
+ */
+function outreach(world: World, candidate: Staff, q: Asked, absent: Staff | null): Outcome {
+  const first = firstName(candidate);
+  let post: Post;
+  let yes: string;
+  if (absent) {
+    const held = heldBy(world, absent, q);
+    const { post: left, blocker } = handoff(world, held, candidate);
+    if (blocker) {
+      const others = whoCould(whoCanTake(world, held), 'Instead:');
+      return { ...others, text: `No: ${describeBlocker(candidate, left, blocker)}. ${others.text}` };
+    }
+    post = left;
+    yes = `${absent.name} is out ${formatDay(q.date)}, ${candidate.name} covers`;
+  } else {
+    const fits = (p: Post) => (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
+    const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts);
+    const when = `${q.shift ? formatShift(q.date, q.shift) : formatDay(q.date)}${q.role ? ` ${ROLE_LABEL[q.role]}` : ''}`;
+    if (!open.length) throw new Refusal(`Nothing is open ${when}, so there's nothing to ask ${first} about.`);
+    let refused = '';
+    const taken = open.find((p) => {
+      const plan = planAgreed(world, candidate, { date: p.date, shift: p.shift, role: p.role });
+      if (!plan.ok) refused ||= plan.reason;
+      return plan.ok;
+    });
+    if (!taken) {
+      const [post] = open;
+      const others = post ? whoCould(whoCanTake(world, post), 'Instead:') : reply('');
+      return { ...others, text: `No: ${refused} ${others.text}`.trim() };
+    }
+    post = taken;
+    yes = `${candidate.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+  }
+  const hours = SHIFT_INFO[post.shift].hours.replace(/ – /, '-');
+  return {
+    kind: 'reply',
+    ok: true,
+    text: `Here's a message asking ${candidate.name} about ${describePost(post)}. Nothing is booked: if ${first} says yes, draft it from here and apply it.`,
+    details: {
+      outreach: {
+        to: candidate.name,
+        text: `Hi ${first}, could you work ${formatShift(post.date, post.shift)} (${hours}) as ${ROLE_LABEL[post.role]}? Let me know either way.`,
+      },
+      suggestion: { label: `${first} agreed`, message: yes },
+    },
+  };
+}
+
+/**
+ * "Can Lily cover for Maria Saturday?" asks the handoff question the "Give
+ * Maria's Saturday to Lily" plan asks, against the post Maria's leaving opens.
+ */
+function coverFor(
+  world: World,
+  absent: Staff,
+  q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
+  candidate: Staff | null,
+): Outcome {
+  const held = heldBy(world, absent, q);
   const t = whoCanTake(world, held);
   if (!candidate) return whoCould(t);
   const { post, blocker } = handoff(world, held, candidate);
@@ -430,6 +491,12 @@ export const OPERATIONS = {
       end: date.optional(),
       kind: absenceKindSchema.default('sick'),
       cover: name.optional().describe('Only when the manager names who covers'),
+      requested: z
+        .boolean()
+        .optional()
+        .describe(
+          'The person asked for this time off ("requested", "asked for", "wants"): the change approves it',
+        ),
     }),
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end);
@@ -437,7 +504,10 @@ export const OPERATIONS = {
       const cover = input.cover ? person(world, input.cover) : null;
       const staff = person(world, input.staff);
       const end = dates.at(-1) ?? input.start;
-      return fromPlan(world, planCallout(world, staff, input.start, end, input.kind, cover));
+      return fromPlan(
+        world,
+        planCallout(world, staff, input.start, end, input.kind, cover, input.requested ?? false),
+      );
     },
   }),
 
@@ -528,6 +598,25 @@ export const OPERATIONS = {
       const dates = datesBetween(input.start, input.end);
       if (dates.length > 7) throw new Refusal('Ask about a week or less at a time.');
       return reply(dates.map((d) => working(world, d, input.shift, d < ctx.from)).join('\n\n'));
+    },
+  }),
+
+  ask_staff: operation({
+    description:
+      'Draft a message asking someone whether they could work a shift: an open one by date, shift and role, or ' +
+      'someone\'s shift (absent) they\'d cover. For "ask X", "check with X", "see if X can". Books nothing.',
+    readOnly: true,
+    input: z.strictObject({
+      staff: name.describe('Who to ask'),
+      date,
+      shift: shiftSchema.optional(),
+      role: roleSchema.optional(),
+      absent: name.optional().describe('Whose shift they would cover, when the manager names someone'),
+    }),
+    run: (world, input, ctx) => {
+      editable(ctx, [input.date]);
+      const absent = input.absent ? person(world, input.absent) : null;
+      return outreach(world, person(world, input.staff), input, absent);
     },
   }),
 

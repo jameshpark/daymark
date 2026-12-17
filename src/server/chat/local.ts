@@ -14,7 +14,7 @@ import {
   type Staff,
   type Weekday,
 } from '../../domain/model';
-import { listOf } from '../../domain/text';
+import { listOf, plural } from '../../domain/text';
 import { WEEKDAYS, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
@@ -64,7 +64,8 @@ const WHEN = `${ON}(?:${D}(?: ${ON}${S})?|${S} ${ON}${D})(?: shift)?`;
 const DOING =
   '(?:cover|covers|covering|take|takes|taking|pick up|picks up|picking up|work|works|working|fill in|fills in|step in|steps in)';
 const FOR_THEM = `(?: (?:for (?:her|him|them|it|(?<for>${N}))|(?:her|his|their) shifts?|it|them|in|instead))?`;
-const ASKS = '(?:and |then |with |so |but )?(?:have |let |get |ask |make |put )?';
+// "Ask" isn't here: asking someone is a message to send, not a booking (see OUTREACH).
+const ASKS = '(?:and |then |with |so |but )?(?:have |let |get |make |put )?';
 const COVER = ` ${ASKS}(?<cover>${N})(?: (?:to|can|will|should|is going to))? ${DOING}${FOR_THEM}`;
 const OUT = [
   "(?:(?:has|had|is|was|'s|will be|just) )?(?:called|calls|call) (?:out|in|off)(?: sick)?",
@@ -214,6 +215,10 @@ function callout(p: Parts): Interpretation | null {
   const [staff, w, cover, forWho] = [p.name('who'), when(p, 'when'), p.name('cover'), p.name('for')];
   if (forWho && forWho !== staff) return null;
   const kind = absenceKind(p.scope);
+  // Time off the person asked for: the change approves their request.
+  const requested = /(?:^| )(?:requested|asked for|asks for|is asking for|wants|would like)(?: |$)/.test(
+    p.scope.shape,
+  );
   const covers = cover ? `, ${cover} covers` : '';
   const say = (days: string) => `${staff} ${ABSENT[kind]} ${days}${covers}`;
   if (w.roles.length) return null;
@@ -260,6 +265,7 @@ function callout(p: Parts): Interpretation | null {
     ...(end !== start ? { end } : {}),
     kind,
     ...(cover ? { cover } : {}),
+    ...(requested ? { requested } : {}),
   });
 }
 command(
@@ -523,6 +529,7 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
       skilled: null,
     });
   }
+  if (OBSERVED.test(shape)) throw observed(targets);
   if (RELATIVE.test(shape)) throw new Ask('Give the total per shift, like "Friday nights need 2 RNs".');
   const dated = datesIn(scope.items, ctx);
   if (dated.specific || /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/.test(shape)) {
@@ -564,6 +571,25 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
     })),
   );
   return call('set_coverage', { rules, fill: fillToo });
+}
+
+/** "We have 3 CNAs on Saturday day" says what's on the schedule, not what a shift needs. */
+const OBSERVED =
+  /^(?:we|we 've|we've)(?: (?:only|currently|now|just|still|already))? (?:have|has|had|got|are)(?: |$)/;
+
+/** An observation changes nothing: it asks, with the rule it would be as a draft when every part is named. */
+function observed(targets: Target[]): Ask {
+  const complete = targets.every((t) => t.role && t.shifts.length && t.weekdays.length);
+  const rule = targets
+    .map((t) => {
+      const skilled = t.skilled ? `, ${t.skilled.count} with ${SKILL_LABEL[t.skilled.skill]}` : '';
+      return `${repeating(t.weekdays)} need ${plural(t.total, ROLE_LABEL[t.role ?? 'CNA'])} on ${listOf(t.shifts)} shift${skilled}`;
+    })
+    .join(' and ');
+  return new Ask(
+    "That reads as what you have, not what a shift needs, so I haven't changed anything. Ask who's working to see who's booked, or make it a staffing rule.",
+    complete ? [{ label: 'Make it the rule', message: rule.charAt(0).toUpperCase() + rule.slice(1) }] : [],
+  );
 }
 
 /** "Saturdays", "weekends", "every day". */
@@ -708,6 +734,55 @@ for (const pattern of [
   CORRECTIONS.push([new RegExp(pattern), endLeave]);
 }
 
+/**
+ * Asking someone is a message for the manager to send, never a booking: "Ask Ben
+ * to cover for Maria Saturday", "Check with Nina about Sunday day RN", "See if
+ * Caleb can cover Maria's Saturday". A no from them changes nothing either.
+ */
+const OUTREACH: [RegExp, Build][] = [];
+function askStaff(p: Parts): Interpretation | null {
+  const [to, w] = [p.name('to'), when(p, 'when')];
+  const absent = p.name('who') ?? p.name('whose') ?? p.name('who2') ?? p.name('who3');
+  const roles = [...p.take('role'), ...p.take('role2')].flatMap((t) => (t.kind === 'r' ? [t.role] : []));
+  const [role, ...moreRoles] = [...new Set([...roles, ...w.roles])];
+  const [shift, ...moreShifts] = w.shifts;
+  if (moreRoles.length || moreShifts.length) return null;
+  const what = (d: string) =>
+    absent
+      ? `cover for ${absent} ${d}`
+      : `work ${d}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
+  const date = oneDate(w, `Which day should I ask ${to} about?`, (d) => `Ask ${to} to ${what(d)}`);
+  return call('ask_staff', {
+    staff: to,
+    date,
+    ...(shift ? { shift } : {}),
+    ...(role ? { role } : {}),
+    ...(absent ? { absent } : {}),
+  });
+}
+const REACH =
+  '(?:ask|check with|text|message|ping|reach out to|see if|see whether|find out if|find out whether|check if|check whether)';
+const IF_THEY = '(?: (?:if|whether) (?:she|he|they))?';
+const WILLING =
+  '(?: (?:can|could|would|will|is able to|is free to|is willing to|wants to|would like to|to|about))?';
+OUTREACH.push([
+  new RegExp(
+    `^${REACH} (?<to>${N})${IF_THEY}${WILLING}(?: ${DOING})?(?: (?:for (?<who>${N})|(?<whose>${N}) 's(?: shift)?|(?<who3>@n\\d+)))? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?(?: for (?<who2>${N}))?$`,
+  ),
+  askStaff,
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|(?:can't|cannot|can not|won't|will not) (?:do|take|cover|work|pick up)(?: (?:it|that|the shift))?)(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`,
+  ),
+  (p) => {
+    const who = p.name('who');
+    when(p, 'when');
+    p.take('role');
+    return { kind: 'reply', text: `OK, nothing is booked for ${who}, and the schedule is unchanged.` };
+  },
+]);
+
 function matchIn(
   list: readonly [RegExp, Build][],
   shape: string,
@@ -771,6 +846,8 @@ export function read(
     const local = question(q, scope, ctx);
     return { intent: 'question', local: local ?? { kind: 'reply', text: READ_HINT }, read: !!local };
   };
+  const reached = matchIn(OUTREACH, polite ?? shape, scope, ctx);
+  if (reached) return { intent: 'command', local: reached, read: true };
   if (HYPOTHETICAL.test(shape)) return asking(shape);
   const correction = looksLikeQuestion ? undefined : matchIn(CORRECTIONS, polite ?? shape, scope, ctx);
   if (correction) return { intent: 'command', local: correction, read: true };

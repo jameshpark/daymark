@@ -4,7 +4,7 @@ import { weekDates } from '../src/domain/dates';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { apply, cancel, respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
-import { inspectView } from '../src/server/views';
+import { inspectView, scheduleView } from '../src/server/views';
 import { headChange, listMessages, loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON } from './fixtures';
@@ -505,4 +505,138 @@ test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothin
   assert.equal(headChange(store), 0);
   // With nothing waiting, "cancel that" changes nothing either.
   assert.equal((await ask('cancel that')).messages.at(-1)?.text, "OK, I won't change anything.");
+});
+
+test('asking someone drafts a message and books nothing; a request off is an approval; "we have" changes no rule', async () => {
+  const { store, world } = await demo();
+  const before = world();
+  const say = async (message: string) =>
+    (await respond(store, null, { message, head: headChange(store), week: MON }, NOW)).messages.at(-1);
+
+  const lily = await say('Ask Lily to cover for Maria Saturday');
+  assert.match(
+    lily?.text ?? '',
+    /^No: Lily isn't certified for memory care\. Instead: Caleb Reed .* and Ben Hall .* could\.$/,
+  );
+  const nina = await say('Check with Nina about Sunday day RN');
+  assert.deepEqual(nina?.details.outreach, {
+    to: 'Nina Shah',
+    text: 'Hi Nina, could you work Sun Dec 20 day (7am-3pm) as RN? Let me know either way.',
+  });
+  assert.deepEqual(nina?.details.suggestion, {
+    label: 'Nina agreed',
+    message: 'Nina Shah agreed to work Sun Dec 20 day RN',
+  });
+  const caleb = await say("See if Caleb can cover Maria's Saturday");
+  assert.equal(caleb?.details.suggestion?.message, 'Maria Garcia is out Sat Dec 19, Caleb Reed covers');
+  // The message to the person asked never says why the shift is open.
+  assert.doesNotMatch(caleb?.details.outreach?.text ?? '', /Maria|sick/);
+  assert.equal(
+    (await say('Caleb said no'))?.text,
+    'OK, nothing is booked for Caleb Reed, and the schedule is unchanged.',
+  );
+  for (const reply of [lily, nina, caleb]) assert.equal(reply?.details.proposal, undefined);
+
+  const request = await say('Sam requested Friday off');
+  assert.equal(request?.text, "Approves Sam Torres's request: on PTO Fri Dec 18");
+  assert.equal(request?.details.proposal?.summary, "Approved Sam Torres's request: on PTO Fri Dec 18");
+
+  const have = await say('We have 3 CNAs on Saturday day');
+  assert.equal(have?.details.proposal, undefined);
+  assert.deepEqual(have?.details.choices, [
+    { label: 'Make it the rule', message: 'Saturdays need 3 CNAs on day shift' },
+  ]);
+  assert.deepEqual(world(), before);
+  assert.equal(headChange(store), 0);
+});
+
+test('a manager decision: a refused cover, an ask, a no, a yes after another change, then apply, refill and undo', async () => {
+  const { store, world, holder } = await demo();
+  const sat = '2026-12-19';
+  const say = async (message: string) => {
+    const reply = (
+      await respond(store, null, { message, head: headChange(store), week: MON }, NOW)
+    ).messages.at(-1);
+    assert.ok(reply);
+    return reply;
+  };
+  const decide = (message: { id: number }) =>
+    apply(store, { proposal: message.id, head: headChange(store), week: MON }, NOW).messages.at(-1);
+  // The grid, the open-shifts answer, the inspector and the rows themselves tell the same story.
+  const agree = async (step: string) => {
+    const view = scheduleView(store, MON, '2026-12-16');
+    const open = view.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+    const listed = (await say("What's open this week?")).text;
+    assert.equal(Number(/^(\d+) open/.exec(listed)?.[1] ?? 0), open, `${step}: ${listed}`);
+    const shown = view.cells
+      .filter((c) => c.date === sat && c.shift === 'day' && c.role === 'CNA')
+      .flatMap((c) => c.assigned.map((a) => a.staffId))
+      .sort();
+    assert.deepEqual(shown, holder(sat, 'day', 'CNA'), step);
+    // The no-backup mark and the inspector come from one answer to who could take the post.
+    const thin = new Set(view.cells.flatMap((c) => c.noBackup));
+    for (const a of world().assignments.filter((x) => x.date === sat && x.shift === 'day')) {
+      assert.equal(inspectView(world(), a).options.length === 0, thin.has(a.id), `${step}: ${a.staffId}`);
+    }
+    assert.equal(view.head, headChange(store), step);
+  };
+  await agree('start');
+
+  const refused = await say('Maria called out sick Saturday, Lily covers');
+  assert.match(
+    refused.text,
+    /^Lily isn't certified for memory care, so nothing changed and Maria isn't logged out\. Caleb Reed or Ben Hall could take/,
+  );
+  assert.equal(headChange(store), 0);
+  await agree('refused cover');
+
+  const askCaleb = await say('Ask Caleb to cover for Maria Saturday');
+  assert.equal(askCaleb.details.outreach?.to, 'Caleb Reed');
+  await say('Caleb said no');
+  assert.equal(headChange(store), 0);
+  await agree('declined');
+
+  const askBen = await say('Ask Ben to cover for Maria Saturday');
+  const yes = askBen.details.suggestion?.message ?? '';
+  assert.equal(yes, 'Maria Garcia is out Sat Dec 19, Ben Hall covers');
+
+  // Something unrelated lands before Ben answers: his yes is planned against the schedule as it is then.
+  const swap = await say('Swap Jordan and Priya on Tuesday');
+  assert.ok(decide(swap)?.change);
+  const plan = await say(yes);
+  assert.equal(plan.details.proposal?.head, headChange(store));
+  assert.deepEqual(
+    plan.details.proposal?.diff.added.map((a) => [a.staffId, a.date, a.shift]),
+    [['ben-hall', sat, 'day']],
+  );
+  assert.deepEqual(
+    plan.details.proposal?.diff.removed.map((a) => a.staffId),
+    ['maria-garcia'],
+  );
+  assert.ok(holder(sat, 'day', 'CNA').includes('maria-garcia'), 'nothing moves before Apply');
+  await agree('previewed');
+
+  const done = decide(plan);
+  assert.ok(done?.change);
+  assert.ok(holder(sat, 'day', 'CNA').includes('ben-hall'));
+  assert.ok(!holder(sat, 'day', 'CNA').includes('maria-garcia'));
+  assert.equal(
+    listMessages(store).find((m) => m.id === plan.id)?.details.proposal?.applied,
+    done?.change?.id,
+  );
+  await agree('applied');
+
+  const refill = await say('Fill all open shifts');
+  assert.ok(decide(refill)?.change);
+  await agree('refilled');
+
+  assert.match((await say('Undo')).text, /^Undid: Filled/);
+  await agree('undid the fill');
+  assert.match((await say('Undo')).text, /^Undid: Maria Garcia out sick/);
+  assert.ok(holder(sat, 'day', 'CNA').includes('maria-garcia'));
+  assert.deepEqual(
+    world().absences.filter((a) => a.staffId === 'maria-garcia'),
+    [],
+  );
+  await agree('undid the cover');
 });

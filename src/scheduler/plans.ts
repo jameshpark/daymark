@@ -168,6 +168,7 @@ export function planCallout(
   end: IsoDate,
   kind: AbsenceKind,
   cover: Staff | null = null,
+  requested = false,
 ): Plan {
   const when = span(start, end);
   const logged = world.absences.find((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
@@ -181,7 +182,11 @@ export function planCallout(
   const held = world.assignments.filter((a) => a.staffId === staff.id && start <= a.date && a.date <= end);
   const after = { ...without(world, held), absences: [...world.absences, { ...absence, id: 0 }] };
   const posts = opened(world, held);
-  const summary = `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`;
+  // Time off someone asked for reads as the manager approving it, not as a call-out.
+  const summary = requested
+    ? `Approved ${staff.name}'s request: ${ABSENCE_PHRASE[kind]} ${when}`
+    : `${staff.name} ${ABSENCE_PHRASE[kind]} ${when}`;
+  const does = requested ? `Approves ${staff.name}'s request: ${ABSENCE_PHRASE[kind]} ${when}` : summary;
   if (cover) {
     if (cover.id === staff.id) return refuse(`${firstName(staff)} can't cover their own absence.`);
     if (!posts.length) {
@@ -197,9 +202,19 @@ export function planCallout(
       const blocker = findBlocker(bookings, cover, post);
       if (blocker) {
         const draft = `${staff.name} ${ABSENCE_SENTENCE[kind]} ${when}`;
+        // Name who could take it instead, from the same ranking a fill would use.
+        const could = rank(bookings, after.staff, post)
+          .eligible.slice(0, 3)
+          .map((c) => c.staff.name);
+        const [best] = could;
         return refuse(
-          `${describeBlocker(cover, post, blocker)}, so nothing changed and ${firstName(staff)} isn't logged out.`,
-          [{ label: `Log ${firstName(staff)} out, find cover`, message: draft }],
+          `${describeBlocker(cover, post, blocker)}, so nothing changed and ${firstName(staff)} isn't logged out.${
+            could.length ? ` ${listOf(could, 'or')} could take ${describePost(post)}.` : ''
+          }`,
+          [
+            { label: `Log ${firstName(staff)} out, find cover`, message: draft },
+            ...(best ? [{ label: `${best} covers`, message: `${draft}, ${best} covers` }] : []),
+          ],
         );
       }
       const assignment = {
@@ -210,13 +225,20 @@ export function planCallout(
       bookings.book(assignment);
       added.push(assignment);
     }
-    return done({ absences: [absence], remove: held, add: added }, `${summary}; ${firstName(cover)} covers`);
+    const covered = `${summary}; ${firstName(cover)} covers`;
+    return done(
+      { absences: [absence], remove: held, add: added },
+      covered,
+      [],
+      [],
+      `${does}; ${firstName(cover)} covers`,
+    );
   }
   const { added, gaps } = fill(after, posts);
   const notes = held.length
     ? []
     : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
-  return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes);
+  return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes, does);
 }
 
 /**

@@ -85,6 +85,8 @@ export const detailsSchema = z.object({
   suggestion: choiceSchema.optional(),
   /** Alternatives offered with a question back, each a complete message. */
   choices: z.array(choiceSchema).optional(),
+  /** A message asking someone to take a shift, for the manager to send themselves. */
+  outreach: z.object({ to: z.string(), text: z.string() }).optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
