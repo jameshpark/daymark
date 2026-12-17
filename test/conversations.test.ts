@@ -856,3 +856,24 @@ test('cover for a post someone still holds is said in words, and a holder over t
     "Rose is over the rule on Sat Dec 19 day, so nobody needs to cover if they can't make it.",
   );
 });
+
+test('a fill names anyone it books who has an ask out that day, and anyone asked about a post it gives away', async () => {
+  const c = await conversation();
+  await c.say('Ask Rose to work Thursday day');
+  await c.say('Mark as asked');
+  c.apply();
+  const given = await c.say('Fill Thursday');
+  assert.deepEqual(given.details.notes, [
+    "Rose Baker was asked about Thu Dec 17 day CNA and hasn't answered; this gives it to Hannah Schmidt, so let Rose know.",
+  ]);
+  c.cancel();
+  await c.say('Ask Hannah to work Thursday day');
+  await c.say('Mark as asked');
+  c.apply();
+  const booked = await c.say('Fill Thursday');
+  assert.ok(
+    booked.details.notes?.includes(
+      "Hannah Schmidt was asked about Thu Dec 17 day CNA and hasn't answered; this books them on Thu Dec 17 day.",
+    ),
+  );
+});

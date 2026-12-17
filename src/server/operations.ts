@@ -204,6 +204,40 @@ function withOvernight(world: World, outcome: Write, staff: Staff, start: IsoDat
   return { ...outcome, text: `${outcome.text} ${note}`, notes: [...outcome.notes, note] };
 }
 
+/**
+ * A fill books by ranking and doesn't know what the manager has asked people.
+ * Anyone it books who has an ask out that day, and anyone asked about a post it
+ * gives to someone else, is named so the manager can square it with them.
+ */
+function withAsksOut(world: World, outcome: Write): Write {
+  const waiting = world.offers.filter((o) => o.status === 'asked');
+  const notes = outcome.edit.add.flatMap((a) => {
+    const name = nameOf(world, a.staffId);
+    return waiting.flatMap((o) => {
+      const asked = nameOf(world, o.staffId);
+      if (o.staffId === a.staffId && o.post.date === a.date) {
+        return [
+          `${name} was asked about ${describePost(o.post)} and hasn't answered; this books them on ${formatShift(a.date, a.shift)}.`,
+        ];
+      }
+      if (
+        o.staffId !== a.staffId &&
+        o.post.date === a.date &&
+        o.post.shift === a.shift &&
+        o.post.role === a.role
+      ) {
+        return [
+          `${asked} was asked about ${describePost(o.post)} and hasn't answered; this gives it to ${name}, so let ${firstNameOf(asked)} know.`,
+        ];
+      }
+      return [];
+    });
+  });
+  return notes.length ? { ...outcome, notes: [...outcome.notes, ...new Set(notes)] } : outcome;
+}
+
+const firstNameOf = (name: string) => name.split(' ')[0] ?? name;
+
 function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
@@ -792,10 +826,11 @@ export const OPERATIONS = {
       // A range that runs into the past fills only the days still ahead.
       const ahead = dates.filter((d) => d >= ctx.today);
       editable(ctx, ahead.length ? ahead : dates);
-      return fromPlan(
+      const outcome = fromPlan(
         world,
         planFill(world, ahead, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
       );
+      return outcome.kind === 'write' ? withAsksOut(world, outcome) : outcome;
     },
   }),
 
