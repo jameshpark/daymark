@@ -18,7 +18,7 @@ import { messagesText, whoToTell } from '../domain/tell';
 import { datesLine, type GapNow } from './ui';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
-const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!', filled: '✓' };
+const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '•', open: '!', filled: '✓' };
 
 interface Line {
   key: string;
@@ -160,9 +160,9 @@ export function ChangeCard({
     </div>
   );
 
-  return (
-    <div className={preview ? 'card preview' : 'card'}>
-      {preview && <div className="card-label">Preview · not saved</div>}
+  // A preview shows what Apply would write first; once written, what's still open comes first.
+  const open = (
+    <>
       {attention.slice(0, gaps.length).map(row)}
       {notes.length > 0 && (
         <ul className="notes">
@@ -172,18 +172,22 @@ export function ChangeCard({
         </ul>
       )}
       {ways}
+    </>
+  );
+
+  return (
+    <div className={preview ? 'card preview' : 'card'}>
+      {preview && <div className="card-label">Preview · not saved</div>}
+      {!preview && open}
       {attention.slice(gaps.length).map(row)}
-      {picks.length > 0 && (
-        <div className={attention.length || notes.length ? 'picks after' : 'picks'}>
-          {shownPicks.map(row)}
-        </div>
-      )}
+      {picks.length > 0 && <div className="picks">{shownPicks.map(row)}</div>}
       {picks.length > PICKS_SHOWN && (
         <button type="button" className="more" onClick={() => setExpanded(!expanded)}>
           {expanded ? 'Show fewer picks' : `Show all ${picks.length} picks`}
         </button>
       )}
-      {dates && <p className="dates">{dates}</p>}
+      {preview && open}
+      {dates?.includes('not on screen') && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell
           lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
@@ -202,8 +206,10 @@ export function ChangeCard({
 function RuledOut({ why }: { why: string }) {
   const parts = why.split(', ').map((p) => /^(\d+) (.+)$/.exec(p));
   if (!parts.every(Boolean)) return <small>{why}</small>;
+  const total = parts.reduce((n, m) => n + Number(m?.[1]), 0);
   return (
-    <ul className="ruled-out" aria-label={`Ruled out: ${why}`}>
+    <ul className="ruled-out" aria-label={`${total} ruled out: ${why}`}>
+      <li>{total} ruled out:</li>
       {parts.map(
         (m) =>
           m && (

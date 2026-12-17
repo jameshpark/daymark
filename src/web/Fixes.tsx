@@ -1,4 +1,3 @@
-import { PencilLine } from 'lucide-react';
 import type { FixView } from '../domain/api';
 
 /**
@@ -27,7 +26,7 @@ export function Fixes({ fixes, onDraft }: { fixes: FixView[]; onDraft?: (text: s
                 title={f.message}
                 onClick={() => onDraft(f.message ?? '')}
               >
-                <PencilLine size={13} /> {f.label}
+                {f.label}
               </button>
             )}
           </li>

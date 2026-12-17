@@ -4,7 +4,6 @@ import {
   CalendarCheck,
   Check,
   ListPlus,
-  PencilLine,
   Undo2,
   UserRoundMinus,
   X,
@@ -106,7 +105,11 @@ export function Chat({
     <aside>
       <div className="assistant-title">
         <h2>Assistant</h2>
-        {mode && <small className={mode.kind}>{mode.label}</small>}
+        {mode && (
+          <small className={mode.kind} title={mode.label}>
+            {mode.label.split(' · ')[0]}
+          </small>
+        )}
       </div>
 
       <div className="history" ref={history} aria-live="polite">
@@ -144,8 +147,8 @@ export function Chat({
         )}
         {messages.map((m, i) =>
           m.role === 'user' ? (
+            // A pressed Apply or Cancel already shows under its preview; the row stays for screen readers.
             <div key={m.id} className={m.details.pressed ? 'user pressed' : 'user'}>
-              {m.details.pressed === 'apply' && <Check size={14} />}
               {m.text}
             </div>
           ) : (
@@ -368,7 +371,7 @@ function Reply(props: ReplyProps) {
               title={d.message}
               onClick={() => onSuggest(d.message)}
             >
-              <PencilLine size={14} /> {d.label}
+              {d.label}
             </button>
           ))}
         </div>
