@@ -1,14 +1,16 @@
-import { dayName, formatDates, formatDay, formatShift, formatWeekdays, weekdayOf } from '../domain/dates';
+import { formatDates, formatDay, formatShift, formatWeekdays, weekdayOf } from '../domain/dates';
 import { describePost, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
   firstName,
   postOf,
+  samePost,
   type AbsenceKind,
   type Assignment,
   type Edit,
   type IsoDate,
+  type Post,
   type Role,
   type RuleChange,
   type Shift,
@@ -67,7 +69,19 @@ function without(world: World, removed: readonly Assignment[]): World {
   return { ...world, assignments: world.assignments.filter((a) => !removed.includes(a)) };
 }
 
-/** Records the absence even when the person has no shift, then backfills only the shifts they held. */
+/** The posts that open when `removed` come off. Someone booked over the rule opens none. */
+function opened(world: World, removed: readonly Assignment[]): Post[] {
+  const dates = [...new Set(removed.map((a) => a.date))];
+  const before = openPosts(world, dates);
+  return openPosts(without(world, removed), dates).filter((post) => {
+    const i = before.findIndex((p) => samePost(p, post));
+    if (i < 0) return true;
+    before.splice(i, 1);
+    return false;
+  });
+}
+
+/** Records the absence even when the person has no shift, then backfills only the posts their absence opens. */
 export function planCallout(
   world: World,
   staff: Staff,
@@ -82,7 +96,7 @@ export function planCallout(
   const absence = { staffId: staff.id, start, end, kind };
   const held = world.assignments.filter((a) => a.staffId === staff.id && start <= a.date && a.date <= end);
   const after = { ...without(world, held), absences: [...world.absences, { ...absence, id: 0 }] };
-  const { added, gaps } = fill(after, held.map(postOf));
+  const { added, gaps } = fill(after, opened(world, held));
   const notes = held.length
     ? []
     : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
@@ -131,34 +145,52 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
   );
 }
 
-/** Hands someone's shift to a named person or the best eligible one. No absence is recorded. */
+/**
+ * Hands someone's shift to a named person or the best eligible one. No absence is
+ * recorded. With nobody named and the shift over its rule, they just come off.
+ */
 export function planReplace(world: World, staff: Staff, date: IsoDate, replacement: Staff | null): Plan {
   const current = bookingOn(world, staff, date);
   if (!current) return refuse(`${firstName(staff)} isn't scheduled ${formatDay(date)}.`);
-  const post = postOf(current);
-  const after = without(world, [current]);
-  const bookings = new Bookings(after);
+  const [freed] = opened(world, [current]);
+  const shift = formatShift(date, current.shift);
+  if (!freed && !replacement) {
+    return done({ remove: [current] }, `Took ${firstName(staff)} off ${shift}`, [], [overNote(current)]);
+  }
+  const post = freed ?? postOf(current);
+  const bookings = new Bookings(without(world, [current]));
 
   if (replacement) {
     if (replacement.id === staff.id) return refuse(`${firstName(staff)} already has that shift.`);
     const blocker = findBlocker(bookings, replacement, post);
     if (blocker)
       return refuse(`${describeBlocker(replacement, post, blocker)}, so ${firstName(staff)} stays on.`);
+    return done(
+      {
+        remove: [current],
+        add: [{ ...post, staffId: replacement.id, reason: `Took over from ${firstName(staff)} by request` }],
+      },
+      `${firstName(replacement)} took ${firstName(staff)}'s ${shift}`,
+    );
   }
   const eligible = rank(bookings, world.staff, post).eligible.filter((c) => c.staff.id !== staff.id);
-  const taker = replacement ?? eligible[0]?.staff;
+  const taker = eligible[0]?.staff;
   if (!taker)
     return refuse(`Nobody else can take ${firstName(staff)}'s ${describePost(post)}, so they stay on.`);
-  const reason = replacement ? `Took over from ${firstName(staff)} by request` : pickReason(eligible);
+  const reason = pickReason(eligible);
   return done(
     { remove: [current], add: [{ ...post, staffId: taker.id, reason }] },
-    `${firstName(taker)} took ${firstName(staff)}'s ${formatShift(date, post.shift)}`,
+    `${firstName(taker)} took ${firstName(staff)}'s ${shift}`,
   );
 }
 
+const overNote = (left: Assignment) =>
+  `${formatShift(left.date, left.shift)} was over its ${ROLE_LABEL[left.role]} rule, so nobody needs to cover it.`;
+
 /**
  * Puts someone on an open post. If they already work that day it is a move, and
- * their old post needs a backfill: the named one or the best eligible. Both or neither.
+ * the post they leave needs a backfill: the named one or the best eligible. Both
+ * or neither. Leaving a shift that was over its rule needs no backfill.
  */
 export function planAssign(
   world: World,
@@ -190,8 +222,17 @@ export function planAssign(
   };
   if (!current) return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
 
+  const [opening] = opened(world, [current]);
+  if (!opening && !backfill) {
+    return done(
+      { remove: [current], add: [placed] },
+      `Moved ${firstName(staff)} to ${formatShift(date, shift)}`,
+      [],
+      [overNote(current)],
+    );
+  }
   bookings.book(placed);
-  const freed = postOf(current);
+  const freed = opening ?? postOf(current);
   const eligible = rank(bookings, world.staff, freed).eligible;
   if (backfill) {
     const blocker = findBlocker(bookings, backfill, freed);
@@ -300,8 +341,10 @@ export function planCoverage(
   const booked = [...new Set(world.assignments.map((a) => a.date))].filter((d) => d >= options.from).sort();
   const over = booked.flatMap((date) => coverageOn(after, date).filter((c) => c.over > 0 && touches(c)));
   const notes = over.slice(0, 3).map((c) => {
-    const last = world.staff.find((s) => s.id === c.assigned.at(-1)?.staffId);
-    const release = last ? ` Say "take ${firstName(last)} off ${dayName(c.date)}" to release someone.` : '';
+    // Name someone whose leaving opens nothing, never the one holding the skilled post.
+    const spare = c.assigned.findLast((a) => opened(after, [a]).length === 0);
+    const who = world.staff.find((s) => s.id === spare?.staffId);
+    const release = who ? ` Say "take ${who.name} off ${formatDay(c.date)}" to release them.` : '';
     return `${formatShift(c.date, c.shift)}: ${plural(c.assigned.length, ROLE_LABEL[c.role])} booked, ${c.over} over the rule.${release}`;
   });
   if (over.length > 3)

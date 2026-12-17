@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
-import { openPosts } from '../src/scheduler/coverage';
+import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { respond } from '../src/server/chat';
 import { Store } from '../src/server/db';
 import { headChange, loadWorld } from '../src/server/repo';
@@ -103,6 +103,18 @@ test('questions, negations and refusals change nothing', async () => {
   }
   assert.equal(headChange(store), 0);
   assert.deepEqual(world(), before);
+});
+
+test('lowering a total says whom to release, and saying so releases them', async () => {
+  const { send, world } = await demo();
+  const over = () => coverageOn(world(), MON).find((c) => c.shift === 'day' && c.role === 'CNA')?.over;
+  const lowered = await send('Weekdays need 1 CNA on day shift');
+  assert.equal(over(), 1);
+  const advice = /Say "(take .+? off Mon Dec 14)"/.exec(lowered.reply)?.[1];
+  assert.ok(advice, lowered.reply);
+  const release = await send(advice);
+  assert.match(release.reply, /^Took \w+ off Mon Dec 14 day\. Mon Dec 14 day was over its CNA rule/);
+  assert.equal(over(), 0);
 });
 
 test('"can you…" is a request and runs', async () => {

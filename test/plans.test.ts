@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '../src/domain/model';
 import {
+  afterEdit,
   planAssign,
   planCallout,
   planCoverage,
@@ -189,12 +190,56 @@ test('lowering a total never takes anyone off; it says who is over and how to re
   assert.ok(plan.ok);
   assert.deepEqual(plan.edit.remove, []);
   assert.deepEqual(plan.notes, [
-    'Tue Dec 15 evening: 1 CNA booked, 1 over the rule. Say "take Bo off Tuesday" to release someone.',
+    'Tue Dec 15 evening: 1 CNA booked, 1 over the rule. Say "take Bo Test off Tue Dec 15" to release them.',
   ]);
 
   const below = planCoverage(base(), [{ weekday: 2, shift: 'day', role: 'CNA', total: 0 }], {
     from: MON,
     fillDates: null,
+  });
+
+  test('someone over the rule comes off with no backfill, and the note never names the skilled post', () => {
+    const start = world({
+      staff: [ana, bo, cy],
+      rules: [
+        { weekday: 2, shift: 'day', role: 'CNA', total: 2, skill: 'memory_care', skilled: 1 },
+        { weekday: 2, shift: 'evening', role: 'CNA', total: 1, skill: null, skilled: 0 },
+      ],
+      assignments: [booking('cy', TUE, 'day'), booking('ana', TUE, 'day', 'CNA', 'memory_care')],
+    });
+    const lowered = planCoverage(start, [{ weekday: 2, shift: 'day', role: 'CNA', total: 1 }], {
+      from: MON,
+      fillDates: null,
+    });
+    assert.ok(lowered.ok);
+    assert.deepEqual(lowered.notes, [
+      'Tue Dec 15 day: 2 CNAs booked, 1 over the rule. Say "take Cy Test off Tue Dec 15" to release them.',
+    ]);
+    const over = afterEdit(start, lowered.edit);
+    const overNote = 'Tue Dec 15 day was over its CNA rule, so nobody needs to cover it.';
+
+    const off = planReplace(over, cy, TUE, null);
+    assert.ok(off.ok);
+    assert.deepEqual([off.edit.remove.map((a) => a.staffId), off.edit.add], [['cy'], []]);
+    assert.deepEqual([off.summary, off.notes], ['Took Cy off Tue Dec 15 day', [overNote]]);
+
+    const sick = planCallout(over, cy, TUE, TUE, 'sick');
+    assert.ok(sick.ok);
+    assert.deepEqual([sick.edit.remove.length, sick.edit.add, sick.gaps], [1, [], []]);
+
+    const moved = planAssign(over, cy, { date: TUE, shift: 'evening', role: null }, null);
+    assert.ok(moved.ok);
+    assert.deepEqual(
+      moved.edit.add.map((a) => [a.staffId, a.shift]),
+      [['cy', 'evening']],
+    );
+    assert.deepEqual(moved.notes, [overNote]);
+
+    // Ana holds the memory care post: taking her off opens it, and nobody else is certified.
+    assert.deepEqual(planReplace(over, ana, TUE, null), {
+      ok: false,
+      reason: "Nobody else can take Ana's Tue Dec 15 day CNA · memory care, so they stay on.",
+    });
   });
   assert.ok(below.ok);
   assert.deepEqual(below.edit.rules[0]?.after, { total: 0, skill: null, skilled: 0 });
