@@ -14,7 +14,7 @@ import { scripted } from './table';
 // against a fresh demo; nothing writes until its preview is applied.
 
 const NOW = new Date(2026, 11, 16, 9);
-const ctx = { today: '2026-12-16', week: MON, from: MON };
+const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9 };
 
 async function demo() {
   const { store } = await Store.open(null);
@@ -181,7 +181,7 @@ test('an old draft sent after the schedule moved is planned again at its cost no
   const head = headChange(store);
   const before = world();
   const again = await say(grace?.message ?? '');
-  assert.match(again.text, /A yes means Agreed to pick up \(usually off Sunday days\)\./);
+  assert.match(again.text, /It's a stretch for Grace: usually off Sunday days\./);
   assert.equal(headChange(store), head);
   assert.deepEqual(world(), before);
 });

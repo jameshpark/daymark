@@ -536,6 +536,8 @@ test('asking someone drafts a message and books nothing; a request off is an app
   const nina = await say('Check with Nina about Sunday day RN');
   assert.deepEqual(nina?.details.outreach, {
     to: 'Nina Shah',
+    staffId: 'nina-shah',
+    post: { date: '2026-12-20', shift: 'day', role: 'RN', skill: null },
     text: 'Hi Nina, could you work Sun Dec 20 day (7am-3pm) as RN? Let me know either way.',
   });
   assert.deepEqual(

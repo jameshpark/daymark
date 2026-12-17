@@ -1,5 +1,5 @@
 import type { ChangeView, Diff } from './api';
-import { addDays, formatDates, formatDay, formatWeek, weekStartOf } from './dates';
+import { addDays, formatDates, formatDay, formatWeek, weekStartOf, weekdayOf } from './dates';
 import { ROLE_LABEL, firstName, type Assignment, type IsoDate, type Shift, type Staff } from './model';
 import { plural, shortName } from './text';
 
@@ -122,6 +122,29 @@ export function messagesText(
 /** Each person and day whose shift a change wrote. */
 const touched = (diff: Diff) =>
   new Set([...diff.added, ...diff.removed].map((a) => `${a.staffId} ${a.date}`));
+
+/**
+ * Whether a drafted ask no longer holds once `later` changes are made: one of
+ * them answered it, wrote the person's shift that day, booked or took someone
+ * off the post, or changed what the post needs.
+ */
+export function askOutOfDate(
+  ask: { staffId: string; post: Pick<Assignment, 'date' | 'shift' | 'role'> },
+  later: readonly ChangeView[],
+): boolean {
+  const { date, shift, role } = ask.post;
+  const onPost = (p: { date: IsoDate; shift: Shift; role: string }) =>
+    p.date === date && p.shift === shift && p.role === role;
+  return later.some(
+    ({ diff }) =>
+      touched(diff).has(`${ask.staffId} ${date}`) ||
+      [...diff.added, ...diff.removed, ...diff.overrides].some(onPost) ||
+      diff.offers.some((o) => o.staffId === ask.staffId && onPost(o.post)) ||
+      diff.rules.some(
+        (r) => r.weekday === weekdayOf(date) && r.shift === shift && r.role === role && r.from <= date,
+      ),
+  );
+}
 
 /**
  * The changes, oldest first, whose who-to-tell drafts no longer hold: a later

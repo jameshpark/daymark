@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageView } from '../src/domain/api';
 import { weekDates } from '../src/domain/dates';
-import { outOfDate, whoToTell } from '../src/domain/tell';
+import { askOutOfDate, outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
-import { datesLine, gapState, weekToShow } from '../src/web/ui';
+import { datesLine, firstChanged, gapState, weekToShow } from '../src/web/ui';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 import { rowsOf } from './table';
@@ -1140,4 +1140,79 @@ test("a standing rule's shortage is computed without one week's override, which 
   const standing = c.apply().text;
   assert.doesNotMatch(standing, /roster has|stay open every Saturday/);
   assert.match(standing, /Dec 21 – 27: adds 1 CNA post, 1 open/);
+});
+
+test('a shift today that has ended stays as worked: calling out after it changes nothing, and the rest of the time off is one button away', async () => {
+  const c = await conversation(null, new Date(2026, 11, 16, 22));
+  const total = () => scheduleView(c.store, MON, '2026-12-16').cells.reduce((n, x) => n + x.required, 0);
+  const required = total();
+  assert.equal(
+    (await c.say('Maria called out sick today')).text,
+    "Maria Garcia's Wed Dec 16 day ended at 3pm, so it stays as worked. I can change shifts still to come.",
+  );
+  const both = await c.say('Maria is out sick today and tomorrow');
+  assert.deepEqual(
+    both.details.choices?.map((x) => [x.label, x.message]),
+    [['Log Maria out from Thu Dec 17', 'Maria Garcia is out sick Thu Dec 17']],
+  );
+  assert.equal(c.pending(), null);
+  assert.deepEqual(
+    c.shifts('maria-garcia').filter((s) => s.startsWith('2026-12-16')),
+    ['2026-12-16 day CNA'],
+  );
+  assert.equal(
+    (await c.say('Put Hannah on Wednesday day')).text,
+    'Wed Dec 16 day ended at 3pm, so it stays as worked. I can change shifts still to come.',
+  );
+  assert.equal(
+    (await c.say('Who can cover Wednesday day CNA?')).text,
+    'Wed Dec 16 day ended at 3pm, so nothing on it is open: it shows what was worked.',
+  );
+  await c.press(both, 'Log Maria out from Thu Dec 17');
+  c.apply();
+  assert.deepEqual(
+    c
+      .shifts('maria-garcia')
+      .filter((s) => s.startsWith('2026-12-1'))
+      .slice(-3),
+    ['2026-12-15 day CNA', '2026-12-16 day CNA', '2026-12-19 day CNA'],
+  );
+  assert.equal(total(), required);
+});
+
+test('a drafted ask goes out of date once it is answered, the post is booked or its need changes, and not before', async () => {
+  const c = await conversation();
+  const stale = (draft: MessageView) => {
+    const messages = listMessages(c.store);
+    const since = messages.findIndex((m) => m.id === draft.id);
+    const later = messages.slice(since + 1).flatMap((m) => (m.change ? [m.change] : []));
+    if (!draft.details.outreach) throw new Error('No drafted ask');
+    return askOutOfDate(draft.details.outreach, later);
+  };
+  const hannah = await c.say('Ask Hannah about Thursday day');
+  await c.say('Maria is on PTO Saturday');
+  c.apply();
+  assert.equal(stale(hannah), false);
+  await c.press(hannah, 'Hannah said no');
+  c.apply();
+  assert.equal(stale(hannah), true);
+
+  const rose = await c.say('Ask Rose about Thursday day');
+  assert.equal(rose.details.outreach?.staffId, 'rose-baker');
+  await c.say('Put Lily on Thursday day');
+  c.apply();
+  assert.equal(stale(rose), true);
+
+  const nina = await c.say('Ask Nina about Sunday day');
+  assert.equal(stale(nina), false);
+  await c.say('This Sunday day shift needs 0 RNs');
+  c.apply();
+  assert.equal(stale(nina), true);
+});
+
+test("a one-day requirement change opens the phone's day picker on that day", async () => {
+  const c = await conversation();
+  await c.say('This Saturday day shift needs 3 CNAs, 2 with memory care');
+  const applied = c.apply();
+  assert.equal(applied.change && firstChanged(applied.change, weekDates(MON)), '2026-12-19');
 });

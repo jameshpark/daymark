@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { CellView, ChangeView, Diff, ScheduleView } from '../domain/api';
-import { dayName, formatDay, weekDates, weekdayOf } from '../domain/dates';
+import { dayName, formatDay, weekDates } from '../domain/dates';
 import {
   ROLES,
   ROLE_LABEL,
@@ -29,7 +29,7 @@ import {
 } from '../domain/model';
 import type { Focus } from './Inspector';
 import { absenceLabel, plural, shortName } from '../domain/text';
-import { ROLE_COLOR } from './ui';
+import { firstChanged, ROLE_COLOR } from './ui';
 
 const SHIFT_ICON = { day: Sun, evening: Sunset, night: MoonStar };
 const FILTERS = ['all', 'open', ...ROLES] as const;
@@ -44,20 +44,6 @@ function period(week: IsoDate): [range: string, year: string] {
   const end = weekDates(week)[6] ?? week;
   const to = `${month(end) === month(week) ? '' : `${month(end)} `}${Number(end.slice(8))}`;
   return [`${month(week)} ${Number(week.slice(8))} – ${to}`, end.slice(0, 4)];
-}
-
-const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c.openGeneral;
-
-/** The first day in the week a change touched, so the phone's day picker can open on it. */
-function firstChanged(change: ChangeView | null, days: readonly IsoDate[]): IsoDate | undefined {
-  if (!change) return undefined;
-  const { added, removed, absencesAdded, absencesRemoved, rules } = change.diff;
-  return days.find(
-    (d) =>
-      [...added, ...removed].some((a) => a.date === d) ||
-      [...absencesAdded, ...absencesRemoved].some((a) => a.start <= d && d <= a.end) ||
-      rules.some((r) => r.weekday === weekdayOf(d)),
-  );
 }
 
 interface Props {
@@ -83,14 +69,16 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
     days.find((d) => d === schedule.today) ||
     schedule.week;
   const staff = new Map(schedule.staff.map((s) => [s.id, s]));
-  const total = schedule.cells.reduce((n, c) => n + required(c), 0);
+  // Demand comes from the rules on each date, so a past day short of its rule still counts as short.
+  const total = schedule.cells.reduce((n, c) => n + c.required, 0);
+  const filled = schedule.cells.reduce((n, c) => n + c.assigned.length - c.over, 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const thin = new Set(schedule.cells.flatMap((c) => c.noBackup));
   const recorded = schedule.cells.reduce((n, c) => n + c.assigned.length, 0);
-  const percent = total ? Math.round((100 * (total - open)) / total) : 100;
+  const percent = total ? Math.round((100 * filled) / total) : 100;
   const [range, year] = period(schedule.week);
   // A week with nothing on it yet, unless a preview is about to fill it.
-  const draft = !schedule.closed && total > 0 && open === total && !proposed?.added.length;
+  const draft = !schedule.closed && total > 0 && filled === 0 && !proposed?.added.length;
   // New assignments land one after another, in calendar order.
   const landing = new Map(
     [...(lastChange?.diff.added ?? [])]
@@ -177,7 +165,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
             </div>
             <div>
               <b key={open}>
-                {total - open} of {total} filled
+                {filled} of {total} filled
               </b>
               <span className={open ? 'warning' : ''}>
                 {open ? <CircleAlert size={13} /> : <Check size={13} />}

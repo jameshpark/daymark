@@ -129,7 +129,9 @@ export const detailsSchema = z.object({
   /** Alternatives offered with a question back, each a complete message. */
   choices: z.array(choiceSchema).optional(),
   /** A message asking someone to take a shift, for the manager to send themselves. */
-  outreach: z.object({ to: z.string(), text: z.string() }).optional(),
+  outreach: z
+    .object({ to: z.string(), staffId: z.string(), post: z.object(postShape), text: z.string() })
+    .optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
   /**
@@ -255,6 +257,8 @@ export interface StaffView extends Staff {
 
 /** One role on one dated shift: who holds it and how it stands against the rule. */
 export interface CellView extends Post {
+  /** Posts the rule or that date's override asks for, whoever is booked. */
+  required: number;
   assigned: Assignment[];
   /** Ids of the people filling the certified posts. In a closed week, tiles show the tags as worked. */
   skilled: number[];

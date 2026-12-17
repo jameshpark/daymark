@@ -49,7 +49,12 @@ export function createChat(config: ChatConfig): Chat {
 
 function contextFor(week: string, now: Date): Context {
   const today = localIsoDate(now);
-  return { today, week: weekStartOf(week), from: weekStartOf(today) };
+  return {
+    today,
+    week: weekStartOf(week),
+    from: weekStartOf(today),
+    hour: now.getHours() + now.getMinutes() / 60,
+  };
 }
 
 const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>

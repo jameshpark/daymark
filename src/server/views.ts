@@ -45,6 +45,7 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
       shift: c.shift,
       role: c.role,
       skill: c.rule.skill,
+      required: c.rule.total,
       assigned: c.assigned,
       skilled: c.skilled,
       openSkilled: past ? 0 : c.openSkilled,

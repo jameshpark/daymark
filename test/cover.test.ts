@@ -30,7 +30,7 @@ async function seeded(absent: [string, string][] = []) {
 
 function disagreements(store: Store, today: string): string[] {
   const world: World = loadWorld(store);
-  const ctx = { today, week: MON, from: MON };
+  const ctx = { today, week: MON, from: MON, hour: 9 };
   const thin = new Set(scheduleView(store, MON, today).cells.flatMap((c) => c.noBackup));
   const found: string[] = [];
   const inWeek = world.assignments.filter((a) => a.date >= today && a.date <= '2026-12-20');
@@ -97,7 +97,7 @@ test('a holder whose leaving opens a plain post is judged on that post, not the 
 test('a cover question keeps its role, and an empty answer shows the same ways to close it', async () => {
   const store = await seeded();
   const world = loadWorld(store);
-  const ctx = { today: '2026-12-16', week: MON, from: MON };
+  const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9 };
   const asRn = execute(
     'find_cover',
     { date: '2026-12-19', absent: 'Maria', candidate: 'Caleb', role: 'RN' },

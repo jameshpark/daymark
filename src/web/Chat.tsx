@@ -21,7 +21,7 @@ import {
   type ScheduleView,
 } from '../domain/api';
 import { formatWeek, weekStartOf } from '../domain/dates';
-import { outOfDate } from '../domain/tell';
+import { askOutOfDate, outOfDate } from '../domain/tell';
 import { plural } from '../domain/text';
 import { ChangeCard, Tell, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
@@ -154,6 +154,13 @@ export function Chat({
               retired={i < latestChange}
               live={m.id === live}
               outOfDate={!!m.change && stale.has(m.change.id)}
+              askStale={
+                !!m.details.outreach &&
+                askOutOfDate(
+                  m.details.outreach,
+                  messages.slice(i + 1).flatMap((l) => (l.change ? [l.change] : [])),
+                )
+              }
               handler={handler(m, i)}
               schedule={schedule}
               gapState={(g) => gapNow(schedule, messages, g, i)}
@@ -261,6 +268,8 @@ interface ReplyProps {
   live: boolean;
   /** A later Undo took back this reply's change. */
   outOfDate: boolean;
+  /** A later change answered or overtook the ask this reply drafted. */
+  askStale: boolean;
   /** Which reader answered: the local interpreter, a model, or the fallback and why. */
   handler: string | null;
   schedule: ScheduleView;
@@ -273,7 +282,18 @@ interface ReplyProps {
 }
 
 function Reply(props: ReplyProps) {
-  const { message, newest, retired, live, outOfDate: stale, handler, schedule, gapState, onSuggest } = props;
+  const {
+    message,
+    newest,
+    retired,
+    live,
+    outOfDate: stale,
+    askStale,
+    handler,
+    schedule,
+    gapState,
+    onSuggest,
+  } = props;
   const { text, change, details } = message;
   const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach, unannounced } = details;
   const [gap] = gaps;
@@ -294,7 +314,12 @@ function Reply(props: ReplyProps) {
       {proposal && <Decision {...props} proposal={proposal} />}
       {outreach && (
         <div className="card">
-          <Tell title={`Ask ${outreach.to}`} lines={[outreach.text]} text={outreach.text} blocked={null} />
+          <Tell
+            title={`Ask ${outreach.to}`}
+            lines={[outreach.text]}
+            text={outreach.text}
+            blocked={askStale ? 'Out of date' : null}
+          />
         </div>
       )}
       {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}

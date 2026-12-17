@@ -7,7 +7,7 @@ import { loadWorld } from '../src/server/repo';
 import { seed } from '../src/server/seed';
 import { MON, person } from './fixtures';
 
-const ctx = { today: '2026-12-16', week: MON, from: MON };
+const ctx = { today: '2026-12-16', week: MON, from: MON, hour: 9 };
 const SAT = '2026-12-19';
 const { store } = await Store.open(null);
 seed(store, MON);

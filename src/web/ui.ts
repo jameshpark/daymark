@@ -6,6 +6,7 @@ import {
   formatRange,
   formatWeek,
   runsOf,
+  weekdayOf,
   weekStartOf,
 } from '../domain/dates';
 import type { IsoDate, Role } from '../domain/model';
@@ -68,4 +69,16 @@ export function gapState(
         a.date === g.date && a.shift === g.shift && a.role === g.role && (!g.skill || a.skill === g.skill),
     );
   return cell?.assigned.some((a) => booked.some((b) => b.staffId === a.staffId)) ? 'filled' : 'closed';
+}
+
+/** The first day in the week a change touched, so the phone's day picker can open on it. */
+export function firstChanged(change: ChangeView | null, days: readonly IsoDate[]): IsoDate | undefined {
+  if (!change) return undefined;
+  const { added, removed, absencesAdded, absencesRemoved, rules, overrides } = change.diff;
+  return days.find(
+    (d) =>
+      [...added, ...removed, ...overrides].some((a) => a.date === d) ||
+      [...absencesAdded, ...absencesRemoved].some((a) => a.start <= d && d <= a.end) ||
+      rules.some((r) => r.weekday === weekdayOf(d)),
+  );
 }

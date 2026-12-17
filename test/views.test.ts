@@ -159,3 +159,25 @@ test('after the fill, the posts nobody else could take without asking are the on
     [],
   );
 });
+
+test("a past day's demand comes from its rules, not from who was booked, and nothing on it reads as open", async () => {
+  const store = await seeded();
+  const monday = (view: ReturnType<typeof scheduleView>) => view.cells.filter((c) => c.date === MON);
+  const before = monday(scheduleView(store, MON, TODAY));
+  store.run("DELETE FROM assignment WHERE date = ? AND staff_id = 'maria-garcia'", [MON]);
+  const after = monday(scheduleView(store, MON, TODAY));
+  const sum = (cells: typeof before, f: (c: (typeof before)[number]) => number) =>
+    cells.reduce((n, c) => n + f(c), 0);
+  assert.equal(
+    sum(after, (c) => c.required),
+    sum(before, (c) => c.required),
+  );
+  assert.equal(
+    sum(after, (c) => c.assigned.length),
+    sum(before, (c) => c.assigned.length) - 1,
+  );
+  assert.equal(
+    sum(after, (c) => c.openSkilled + c.openGeneral),
+    0,
+  );
+});

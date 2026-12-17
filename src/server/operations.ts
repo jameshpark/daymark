@@ -15,6 +15,7 @@ import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
   SKILL_LABEL,
+  SHIFT_HOURS,
   SHIFT_INFO,
   SHIFTS,
   absenceKindSchema,
@@ -65,7 +66,7 @@ import {
   askCommand,
 } from '../scheduler/plans';
 import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
-import { describeCandidate, OVERTIME_HOURS, rank } from '../scheduler/rank';
+import { describeCandidate, describeStretch, OVERTIME_HOURS, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
 import { reply, type Outcome, type Reply } from './turn';
@@ -83,6 +84,8 @@ export interface Context {
   week: IsoDate;
   /** Monday of the current week. Earlier weeks are closed. */
   from: IsoDate;
+  /** Hours since midnight today: a shift that has ended today is as worked as a day that's past. */
+  hour: number;
 }
 
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
@@ -136,10 +139,33 @@ function person(world: World, query: string): Staff {
   return match.staff;
 }
 
-/** Days before today are the record of what was worked: nothing changes them, and nothing on them is open to fill or ask about. */
-function editable(ctx: Context, dates: readonly IsoDate[], asked: 'change' | 'open' = 'change'): void {
+/**
+ * Days before today, and a shift today that has ended, are the record of what
+ * was worked: nothing changes them, and nothing on them is open to fill or ask about.
+ */
+function editable(
+  ctx: Context,
+  dates: readonly IsoDate[],
+  asked: 'change' | 'open' = 'change',
+  shift?: Shift,
+): void {
   const past = dates.filter((d) => d < ctx.today);
   if (past.length) throw new Refusal(pastLine(past, asked));
+  if (shift && dates.includes(ctx.today) && ended(ctx, shift))
+    throw new Refusal(endedLine(ctx, shift, asked));
+}
+
+/** Whether today's `shift` is over; a night runs into tomorrow, so it never is. */
+function ended(ctx: Context, shift: Shift): boolean {
+  return shift !== 'night' && SHIFT_INFO[shift].start + SHIFT_HOURS <= ctx.hour;
+}
+
+/** "Wed Dec 16 day ended at 3pm, so it stays as worked." */
+function endedLine(ctx: Context, shift: Shift, asked: 'change' | 'open'): string {
+  const ends = `${formatShift(ctx.today, shift)} ended at ${SHIFT_INFO[shift].hours.split(' – ')[1] ?? ''}`;
+  return asked === 'open'
+    ? `${ends}, so nothing on it is open: it shows what was worked.`
+    : `${ends}, so it stays as worked. I can change shifts still to come.`;
 }
 
 function pastLine(past: readonly IsoDate[], asked: 'change' | 'open'): string {
@@ -455,9 +481,10 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
   const post = postOf(booking);
   const prior = askOn(world, candidate, post)?.status;
   const hours = SHIFT_INFO[post.shift].hours.replace(/ – /, '-');
+  const stretch = describeStretch(stretches(new Bookings(world), candidate, post) ?? [], post);
   const before = [
     prior === 'declined' ? ` ${first} said no to it before.` : '',
-    booking.reason ? ` A yes means ${booking.reason}.` : '',
+    stretch.length ? ` It's a stretch for ${first}: ${stretch.join('; ')}.` : '',
   ].join('');
   return reply(
     `Here's a message asking ${candidate.name} about ${describePost(post)}.${before} Nothing is booked or recorded: mark it as asked once you've sent it, or tell me ${first}'s answer.`,
@@ -465,6 +492,8 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
     {
       outreach: {
         to: candidate.name,
+        staffId: candidate.id,
+        post,
         text: `Hi ${first}, could you work ${formatShift(post.date, post.shift)} (${hours}) as ${postLabel(post)}? Let me know either way.`,
       },
       choices: answers(candidate, post, prior !== undefined),
@@ -935,6 +964,33 @@ export const OPERATIONS = {
       const cover = input.cover ? person(world, input.cover) : null;
       const staff = person(world, input.staff);
       const end = dates.at(-1) ?? input.start;
+      // Out today after their shift there ended: that shift was worked and stays.
+      const worked = world.assignments.find(
+        (a) =>
+          a.staffId === staff.id &&
+          a.date === ctx.today &&
+          dates.includes(a.date) &&
+          (!input.shift || a.shift === input.shift) &&
+          ended(ctx, a.shift),
+      );
+      if (worked) {
+        const next = addDays(ctx.today, 1);
+        return reply(
+          `${staff.name}'s ${endedLine(ctx, worked.shift, 'change')}`,
+          false,
+          choices(
+            end > ctx.today
+              ? [
+                  {
+                    label: `Log ${firstName(staff)} out from ${formatDay(next)}`,
+                    message: `${staff.name} is ${ABSENCE_PHRASE[input.kind]} ${end > next ? `${formatDay(next)} to ${formatDay(end)}` : formatDay(next)}`,
+                    call: { operation: 'callout', input: { ...input, start: next, end } },
+                  },
+                ]
+              : [],
+          ),
+        );
+      }
       const outcome = fromPlan(
         world,
         planCallout(
@@ -1003,7 +1059,7 @@ export const OPERATIONS = {
       replacement: name.optional(),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'change', input.shift);
       const replacement = input.replacement ? person(world, input.replacement) : null;
       const staff = person(world, input.staff);
       return fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null));
@@ -1023,7 +1079,7 @@ export const OPERATIONS = {
       backfillShift: shiftSchema.optional(),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'change', input.shift);
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
       const staff = person(world, input.staff);
@@ -1044,7 +1100,7 @@ export const OPERATIONS = {
       skill: skillSchema.nullable().optional(),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'change', input.shift);
       const staff = person(world, input.staff);
       const booking = postToAsk(world, staff, input, (post) => ({
         label: describePost(post),
@@ -1081,7 +1137,7 @@ export const OPERATIONS = {
       const found = answering(world, staff, input, ctx, 'agree to');
       if (found && 'kind' in found) return found;
       if (found) {
-        editable(ctx, [found.post.date]);
+        editable(ctx, [found.post.date], 'change', found.post.shift);
         return agree(world, staff, found);
       }
       if (!input.date) {
@@ -1089,7 +1145,7 @@ export const OPERATIONS = {
           `${staff.name} has no ask waiting. Say what they agreed to, like "${firstName(staff)} agreed to work Saturday day".`,
         );
       }
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'change', input.shift);
       if (!input.shift) {
         const day = formatDay(input.date);
         const role = input.role ? ` ${ROLE_LABEL[input.role]}` : '';
@@ -1301,7 +1357,7 @@ export const OPERATIONS = {
       absent: name.optional().describe('Whose shift they would cover, when the manager names someone'),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date]);
+      editable(ctx, [input.date], 'change', input.shift);
       const absent = input.absent ? person(world, input.absent) : null;
       return outreach(world, person(world, input.staff), input, absent);
     },
@@ -1323,7 +1379,7 @@ export const OPERATIONS = {
         .describe('Only when the manager names a certification the cover must hold'),
     }),
     run: (world, input, ctx) => {
-      editable(ctx, [input.date], 'open');
+      editable(ctx, [input.date], 'open', input.shift);
       const candidate = input.candidate ? person(world, input.candidate) : null;
       const skill = input.skill ?? null;
       if (candidate && skill && !candidate.skills.includes(skill)) {

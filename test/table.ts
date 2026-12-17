@@ -620,7 +620,7 @@ function asScript(interpretation: Interpretation): Script {
 
 /** A model that reads each row as its script says, and an unscripted one as the grammar does. */
 export function reader(row: Row): Translator & { calls: () => number } {
-  const ctx = { today: '2026-12-16', week: row.week ?? MON, from: MON };
+  const ctx = { today: '2026-12-16', week: row.week ?? MON, from: MON, hour: 9 };
   return scripted(row.model ?? ((message) => asScript(interpret(message, ctx, STAFF))));
 }
 
