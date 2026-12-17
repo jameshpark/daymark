@@ -29,6 +29,11 @@ test('only a complete, affirmative command may write; questions, negations and h
     'Maria is out sick on Saturday?',
     'What if Maria calls out Saturday',
     "Who isn't working Friday?",
+    'Should we fill Saturday',
+    'Are we filling Friday night',
+    'Is Maria out Saturday',
+    'Would it help to fill Saturday',
+    'Do we need 3 CNAs on weekends?',
   ])
     assert.equal(intent(q), 'question', q);
   for (const r of [
@@ -36,6 +41,7 @@ test('only a complete, affirmative command may write; questions, negations and h
     'Could you swap Jordan and Priya Tuesday',
     'please fill next week',
     'Fill all open shifts',
+    'Can you fill Saturday?',
     'Have Hannah cover for Jordan Tuesday',
     "Maria can't come in tomorrow",
     "Maria isn't coming in Saturday",
@@ -85,6 +91,15 @@ const cases: [string, unknown][] = [
   ['Can you fill the open shifts?', { name: 'fill', input: WEEK }],
   ['Fill next week', { name: 'fill', input: { start: '2026-12-21', end: '2026-12-27' } }],
   ['Fill this weekend', { name: 'fill', input: { start: SAT, end: '2026-12-20' } }],
+  ['Fill next weekend', { name: 'fill', input: { start: '2026-12-26', end: '2026-12-27' } }],
+  [
+    'Fill Saturday and Sunday day and night',
+    { name: 'fill', input: { start: SAT, end: '2026-12-20', shifts: ['day', 'night'] } },
+  ],
+  [
+    'Maria called off Saturday',
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'sick' } },
+  ],
   ['Fill Monday next week', { name: 'fill', input: { start: '2026-12-21' } }],
   ['Fill weekdays', { name: 'fill', input: { start: MON, end: '2026-12-18' } }],
   ['Fill the day shifts', { name: 'fill', input: { ...WEEK, shifts: ['day'] } }],
@@ -201,7 +216,13 @@ const cases: [string, unknown][] = [
     'Move Owen to Sunday day and have Nina cover his night',
     {
       name: 'assign',
-      input: { staff: 'Owen Brooks', date: '2026-12-20', shift: 'day', backfill: 'Nina Shah' },
+      input: {
+        staff: 'Owen Brooks',
+        date: '2026-12-20',
+        shift: 'day',
+        backfill: 'Nina Shah',
+        backfillShift: 'night',
+      },
     },
   ],
   [
@@ -280,13 +301,13 @@ test('requests and questions map to one operation call', () => {
 const asks: [string, string, string[]][] = [
   [
     'Swap Jordan and Priya Tuesday or Thursday',
-    'Which day: Tue Dec 15 or Thu Dec 17?',
-    ['Swap Jordan and Priya Tue Dec 15', 'Swap Jordan and Priya Thu Dec 17'],
+    'Which do you mean: Tuesday or Thursday?',
+    ['Swap Jordan and Priya Tuesday', 'Swap Jordan and Priya Thursday'],
   ],
   [
     'Maria called out sick',
     'Which day is Maria Garcia out? Today is Wed Dec 16.',
-    ['Maria called out sick Wed Dec 16', 'Maria called out sick Thu Dec 17'],
+    ['Maria Garcia called out sick Wed Dec 16', 'Maria Garcia called out sick Thu Dec 17'],
   ],
   [
     'Maria called out next Saturday',
@@ -294,9 +315,36 @@ const asks: [string, string, string[]][] = [
     ['Maria called out Sat Dec 19', 'Maria called out Sat Dec 26'],
   ],
   [
-    'Fill next weekend',
-    'Do you mean Sat Dec 19 – Sun Dec 20 or Sat Dec 26 – Sun Dec 27?',
-    ['Fill Sat Dec 19 – Sun Dec 20', 'Fill Sat Dec 26 – Sun Dec 27'],
+    'Fill Monday day and Tuesday night',
+    'Those go together clause by clause, so send them one at a time.',
+    ['Fill Monday day', 'Fill Tuesday night'],
+  ],
+  [
+    'Saturday day and Sunday night need 3 CNAs',
+    'Those go together clause by clause, so send them one at a time.',
+    ['Saturday day need 3 CNAs', 'Sunday night need 3 CNAs'],
+  ],
+  [
+    'Maria is out Saturday night',
+    'Is Maria Garcia out all day, or only off the night shift?',
+    ['Maria Garcia called out sick Sat Dec 19', 'Take Maria Garcia off Sat Dec 19 night'],
+  ],
+  [
+    'Weekends need at least 3 CNAs on day shift',
+    'Staffing totals are exact, so I can\'t use "at least". Send the number you want.',
+    ['Weekends need 3 CNAs on day shift'],
+  ],
+  [
+    'Weekends need 3 CNAs on day shift, 1 with memory care, 1 with med pass',
+    'That gives CNAs two certified counts. A rule holds one: send it with just the one you mean.',
+    [],
+  ],
+  ['Fill the 32nd', 'No month has a day 32.', []],
+  ['Fill 12/18/202', 'Which year do you mean by 202?', []],
+  [
+    'Swap Jordan and Priya Tuesday night',
+    'I couldn\'t read all of that as one change, so I haven\'t changed anything. Send one change at a time, like "Fill Saturday night", "Put Kevin on Thursday evening" or "Weekends need 3 CNAs on day shift".',
+    [],
   ],
   [
     'Weekends need 3 nurses on nights',
@@ -317,7 +365,11 @@ const asks: [string, string, string[]][] = [
   [
     'Put Kevin on Thursday',
     'Which shift should Kevin Tran work: day, evening or night?',
-    ['Put Kevin on Thursday day', 'Put Kevin on Thursday evening', 'Put Kevin on Thursday night'],
+    [
+      'Put Kevin Tran on Thu Dec 17 day',
+      'Put Kevin Tran on Thu Dec 17 evening',
+      'Put Kevin Tran on Thu Dec 17 night',
+    ],
   ],
   [
     'Weekends need 3 memory care CNAs on day shift',

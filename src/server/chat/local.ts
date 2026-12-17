@@ -1,10 +1,11 @@
-import { addDays, dayNumber, formatDates, formatDay } from '../../domain/dates';
+import { addDays, dayNumber, formatDates, formatDay, formatShift } from '../../domain/dates';
 import {
   ROLE_LABEL,
   ROLES,
   SHIFTS,
   SKILL_LABEL,
   WEEKDAY_NAMES,
+  type AbsenceKind,
   type IsoDate,
   type Role,
   type Shift,
@@ -15,14 +16,15 @@ import {
 import { listOf } from '../../domain/text';
 import { WEEKDAYS, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
-import { Ask, readScope, termsIn, type Item, type Scope } from './scope';
+import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
 
 /**
- * The interpreter that runs with no API key: a small grammar over the terms
- * `readScope` found. A command has to account for every scheduling word in the
- * message, so "Fill next week except Friday" or a stray number is a question
- * back, never a bigger change. The same reading decides whether a message is a
- * command at all, for both interpreters.
+ * The interpreter that runs with no API key, and the first reader of every
+ * message: productions over the lexer's terms that read a command whole or not
+ * at all. Every date, shift, role, skill, count and name in the message has to
+ * land in the command, and terms named clause by clause ("Monday day and
+ * Tuesday night") ask rather than combine. A reading that leaves a term over is
+ * no reading: the model gets the message, or with no model it asks.
  */
 
 export type Interpretation =
@@ -32,7 +34,6 @@ export type Intent = 'command' | 'question' | 'negated';
 
 export interface Reading {
   intent: Intent;
-  scope: Scope;
   /** What the local interpreter makes of the message. */
   local: Interpretation;
 }
@@ -51,15 +52,15 @@ const RESERVED = [
   'is|was|will|has|had|be|out|sick|can|could|would|should|cover|covers|take|takes|work|works|swap|switch|trade',
   'give|put|move|fill|who|what|replace|have|let|get|as|shift|shifts|nobody|someone|anyone|everyone|somebody|anybody',
 ].join('|');
-const N = `(@n\\d+|(?!(?:${RESERVED})(?: |$))[a-z][a-z'-]*)`;
-const D = '@d\\d+(?: (?:(?:and|or|&|on|in|of|for) )?@d\\d+)*';
+const N = `(?:@n\\d+|(?!(?:${RESERVED})(?: |$))[a-z][a-z'-]*)`;
+const D = '@d\\d+(?: (?:(?:and|&|on|in|of|for) )?@d\\d+)*';
 const S = '@s\\d+';
 const R = '@r\\d+';
 const ON = '(?:(?:on|for|from|in|at|starting) )?';
 const WHEN = `${ON}(?:${D}(?: ${ON}${S})?|${S} ${ON}${D})(?: shift)?`;
 const DOING =
   '(?:cover|covers|covering|take|takes|taking|pick up|picks up|picking up|work|works|working|fill in|fills in|step in|steps in)';
-const FOR_THEM = `(?: (?:for (?:her|him|them|it|${N})|(?:her|his|their) shifts?|it|them|in|instead))?`;
+const FOR_THEM = `(?: (?:for (?:her|him|them|it|(?<for>${N}))|(?:her|his|their) shifts?|it|them|in|instead))?`;
 const ASKS = '(?:and |then |with |so |but )?(?:have |let |get |ask |make |put )?';
 const COVER = ` ${ASKS}(?<cover>${N})(?: (?:to|can|will|should|is going to))? ${DOING}${FOR_THEM}`;
 const OUT = [
@@ -73,71 +74,231 @@ const OUT = [
 ].join('|');
 
 type Groups = Partial<Record<string, string>>;
-type Build = (g: Groups, scope: Scope, ctx: Context) => Interpretation;
 
-const COMMANDS: [string, Build][] = [];
-const command = (pattern: string, build: Build) => COMMANDS.push([pattern, build]);
+/** One production's match. Taking a group counts its terms as read. */
+class Parts {
+  private readonly read = new Set<Item>();
+  constructor(
+    readonly scope: Scope,
+    private readonly groups: Groups,
+    readonly ctx: Context,
+  ) {}
 
-function swap(g: Groups, scope: Scope): Interpretation {
-  const [first, second] = [nameIn(scope, g.a), nameIn(scope, g.b)];
-  const date = oneDate(scope, `Which day should ${first} and ${second} swap?`);
+  take(group: string): Item[] {
+    const items = termsIn(this.scope, this.groups[group]);
+    for (const item of items) this.read.add(item);
+    return items;
+  }
+
+  /** The person a group names, as the roster has them, or as typed when nobody matches. */
+  name(group: string): string | null {
+    const piece = this.groups[group];
+    if (piece === undefined) return null;
+    const [term] = this.take(group);
+    if (term?.kind === 'n') return term.staff[0]?.name ?? '';
+    return piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  }
+
+  /** Every term in the message was read. */
+  complete(): boolean {
+    return this.scope.items.every((item) => item.kind === 'w' || this.read.has(item));
+  }
+}
+
+type Build = (p: Parts) => Interpretation | null;
+const COMMANDS: [RegExp, Build][] = [];
+const command = (pattern: string, build: Build) => COMMANDS.push([new RegExp(pattern), build]);
+
+/**
+ * Groups terms by clause: a kind named again after another kind starts a new
+ * one, so "Monday day and Tuesday night" is two and "Saturday and Sunday day and
+ * night" is one.
+ */
+function clauses(items: readonly Item[]): Item[][] {
+  const groups: Item[][] = [];
+  items.forEach((item, i) => {
+    const group = groups.at(-1);
+    if (group && (item.kind === items[i - 1]?.kind || !group.some((x) => x.kind === item.kind)))
+      group.push(item);
+    else groups.push([item]);
+  });
+  return groups;
+}
+
+/** Terms named clause by clause pair up only one way, so each clause is offered as its own message. */
+function oneClause(scope: Scope, items: readonly Item[]): void {
+  const groups = clauses(items);
+  const [first, last] = [items[0], items.at(-1)];
+  if (groups.length < 2 || !first || !last) return;
+  const kinds = (g: Item[]) => [...new Set(g.map((x) => x.kind))].sort().join();
+  const alike = groups.every((g) => kinds(g) === kinds(groups[0] ?? []));
+  throw new Ask(
+    'Those go together clause by clause, so send them one at a time.',
+    alike
+      ? groups.map((g) => {
+          const message = `${scope.text.slice(0, first.start)}${scope.text.slice(g[0]?.start, g.at(-1)?.end)}${scope.text.slice(last.end)}`;
+          return { label: message, message };
+        })
+      : [],
+  );
+}
+
+interface When {
+  dates: IsoDate[];
+  named: boolean;
+  specific: boolean;
+  shifts: Shift[];
+  roles: Role[];
+}
+
+/** The dates, shifts and roles a group names, which must go together one way. */
+function when(p: Parts, group: string): When {
+  const items = p.take(group);
+  oneClause(p.scope, items);
+  return {
+    ...datesIn(items, p.ctx),
+    shifts: [...new Set(items.flatMap((i) => (i.kind === 's' ? [i.shift] : [])))],
+    roles: [...new Set(items.flatMap((i) => (i.kind === 'r' ? [i.role] : [])))],
+  };
+}
+
+/** The one date named, or a question whose choices are `draft` for each date it could be. */
+function oneDate(w: When, question: string, draft: (day: string) => string): IsoDate {
+  const [only, ...more] = w.dates;
+  if (!w.named || !only) throw new Ask(question);
+  if (more.length) {
+    const options = w.dates.map(formatDay);
+    throw new Ask(
+      `Which day: ${listOf(options, 'or')}?`,
+      options.length <= 4 ? options.map((o) => ({ label: o, message: draft(o) })) : [],
+    );
+  }
+  return only;
+}
+
+function swap(p: Parts): Interpretation | null {
+  const [first, second, w] = [p.name('a'), p.name('b'), when(p, 'when')];
+  if (w.shifts.length || w.roles.length) return null;
+  const date = oneDate(
+    w,
+    `Which day should ${first} and ${second} swap?`,
+    (d) => `Swap ${first} and ${second} ${d}`,
+  );
   return call('swap', { first, second, date });
 }
 command(
-  `^(?:swap|switch|trade)(?: shifts)? (?<a>${N}) (?:and|with|&) (?<b>${N})(?: shifts)?(?: ${WHEN})?$`,
+  `^(?:swap|switch|trade)(?: shifts)? (?<a>${N}) (?:and|with|&) (?<b>${N})(?: shifts)?(?: (?<when>${WHEN}))?$`,
   swap,
 );
-command(`^(?<a>${N}) (?:and|&) (?<b>${N}) (?:swap|switch|trade)(?: shifts)?(?: ${WHEN})?$`, swap);
+command(`^(?<a>${N}) (?:and|&) (?<b>${N}) (?:swap|switch|trade)(?: shifts)?(?: (?<when>${WHEN}))?$`, swap);
 
-function callout(g: Groups, scope: Scope, ctx: Context): Interpretation {
-  const staff = nameIn(scope, g.who);
-  const words = scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : []));
-  const kind = words.includes('personal')
-    ? 'personal'
-    : words.some((w) => /^(pto|vacation|leave|off|away)$/.test(w))
-      ? 'pto'
-      : 'sick';
-  if (!scope.datesNamed) {
-    const options = [ctx.today, addDays(ctx.today, 1)].map(formatDay);
+/** "Called off" is a call-out, so it's sick leave; "off" on its own is time off. */
+function absenceKind(scope: Scope): AbsenceKind {
+  const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
+  if (words.has('personal')) return 'personal';
+  if (
+    words.has('sick') ||
+    words.has('ill') ||
+    /(?:^| )(?:called|calls|call) (?:out|in|off)(?: |$)/.test(scope.shape)
+  ) {
+    return 'sick';
+  }
+  return ['pto', 'vacation', 'leave', 'off', 'away'].some((w) => words.has(w)) ? 'pto' : 'sick';
+}
+const ABSENT: Record<AbsenceKind, string> = {
+  sick: 'called out sick',
+  pto: 'is off',
+  personal: 'is taking a personal day',
+};
+
+function callout(p: Parts): Interpretation | null {
+  const [staff, w, cover, forWho] = [p.name('who'), when(p, 'when'), p.name('cover'), p.name('for')];
+  if (forWho && forWho !== staff) return null;
+  const kind = absenceKind(p.scope);
+  const covers = cover ? `, ${cover} covers` : '';
+  const say = (days: string) => `${staff} ${ABSENT[kind]} ${days}${covers}`;
+  if (w.roles.length) return null;
+  const [shift, ...moreShifts] = w.shifts;
+  if (shift) {
+    // Out for one shift isn't out for the day: leave would block every shift.
+    const [date] = w.dates;
+    const only = w.named && date && w.dates.length === 1 && !moreShifts.length;
     throw new Ask(
-      `Which day is ${staff} out? Today is ${formatDay(ctx.today)}.`,
-      options.map((o) => ({ label: o, message: `${scope.text} ${o}` })),
+      `Is ${staff} out all day, or only off the ${listOf(w.shifts)} shift?`,
+      w.named
+        ? [
+            { label: `Out ${formatDates(w.dates)}`, message: say(formatDates(w.dates)) },
+            ...(only
+              ? [
+                  {
+                    label: `Only the ${shift} shift`,
+                    message: `Take ${staff} off ${formatShift(date, shift)}${cover ? ` and have ${cover} cover` : ''}`,
+                  },
+                ]
+              : []),
+          ]
+        : [],
     );
   }
-  const runs = runsOf(scope.dates);
+  if (!w.named) {
+    const options = [p.ctx.today, addDays(p.ctx.today, 1)].map(formatDay);
+    throw new Ask(
+      `Which day is ${staff} out? Today is ${formatDay(p.ctx.today)}.`,
+      options.map((o) => ({ label: o, message: say(o) })),
+    );
+  }
+  const runs = runsOf(w.dates);
   if (runs.length > 1) {
     throw new Ask(
       'Send one run of days at a time.',
-      dateChoices(
-        scope,
-        runs.map((r) => formatDates(r)),
-      ),
+      runs.length <= 4 ? runs.map((r) => ({ label: formatDates(r), message: say(formatDates(r)) })) : [],
     );
   }
-  const [start = '', end] = [scope.dates[0], scope.dates.at(-1)];
-  const cover = g.cover ? { cover: nameIn(scope, g.cover) } : {};
-  return call('callout', { staff, start, ...(end !== start ? { end } : {}), kind, ...cover });
+  const [start = '', end] = [w.dates[0], w.dates.at(-1)];
+  return call('callout', {
+    staff,
+    start,
+    ...(end !== start ? { end } : {}),
+    kind,
+    ...(cover ? { cover } : {}),
+  });
 }
 command(
-  `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? ${WHEN})?(?:${COVER})?$`,
+  `^(?:mark |log )?(?<who>${N}) (?:${OUT})(?:(?: (?:on|for|from|starting))? (?<when>${WHEN}))?(?:${COVER})?$`,
   callout,
 );
 command(
-  `^(?<who>${N}) (?:needs|wants|requested|asked for|has|is taking|took|gets|will take) ${WHEN} off(?:${COVER})?$`,
+  `^(?<who>${N}) (?:needs|wants|requested|asked for|has|is taking|took|gets|will take) (?<when>${WHEN}) off(?:${COVER})?$`,
   callout,
 );
-command(`^give (?<who>${N}) ${WHEN} off$`, callout);
+command(`^give (?<who>${N}) (?<when>${WHEN}) off$`, callout);
 command(
-  `^(?:mark|log) (?<who>${N}) (?:as )?(?:out|off|sick)(?: sick| on pto| pto| personal)?(?: ${WHEN})?(?:${COVER})?$`,
+  `^(?:mark|log) (?<who>${N}) (?:as )?(?:out|off|sick)(?: sick| on pto| pto| personal)?(?: (?<when>${WHEN}))?(?:${COVER})?$`,
   callout,
 );
 
-function replace(g: Groups, scope: Scope): Interpretation {
-  const staff = nameIn(scope, g.who ?? g.whose);
-  const date = oneDate(scope, `Which day is that for ${staff}?`);
-  const [shift] = shiftsIn(scope, g.when);
-  const replacement = g.to ? { replacement: nameIn(scope, g.to) } : {};
-  return call('replace', { staff, date, ...(shift ? { shift } : {}), ...replacement });
+function replace(p: Parts): Interpretation | null {
+  const [who, whose, to, forWho, w] = [
+    p.name('who'),
+    p.name('whose'),
+    p.name('to'),
+    p.name('for'),
+    when(p, 'when'),
+  ];
+  const staff = who ?? whose;
+  if ((forWho && forWho !== staff) || w.roles.length || w.shifts.length > 1) return null;
+  const [shift] = w.shifts;
+  const date = oneDate(
+    w,
+    `Which day is that for ${staff}?`,
+    (d) => `Take ${staff} off ${d}${shift ? ` ${shift}` : ''}${to ? ` and have ${to} cover` : ''}`,
+  );
+  return call('replace', {
+    staff,
+    date,
+    ...(shift ? { shift } : {}),
+    ...(to ? { replacement: to } : {}),
+  });
 }
 const TAKER = ` ${ASKS}(?<to>${N})(?: (?:to|can|will|should))?(?: (?:${DOING}|on it|instead|in))?${FOR_THEM}`;
 command(`^give (?<who>${N}) 's (?:shift )?(?<when>${WHEN}) to (?<to>${N})$`, replace);
@@ -156,56 +317,70 @@ command(
   replace,
 );
 
-const BACKFILL = ` ${ASKS}(?<backfill>${N})(?: to)? (?:${DOING}|on)(?: (?:his|her|their|old|it|for (?:him|her|them)))*(?: (?:${S}|shift|spot|post))*`;
+const BACKFILL = ` ${ASKS}(?<backfill>${N})(?: to)? (?:${DOING}|on)(?: (?:his|her|their|old|it|for (?:him|her|them)))*(?: (?:(?<bshift>${S})|shift|spot|post))*`;
 command(
   `^(?:put|assign|schedule|book|move|place|add|slot|switch) (?<who>${N}) (?:on|to|for|onto|into|in|at)(?: (?<when>${WHEN}))?(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?:${BACKFILL})?$`,
-  (g, scope) => {
-    const staff = nameIn(scope, g.who);
-    const date = oneDate(scope, `Which day should ${staff} work?`);
-    const [shift, ...more] = shiftsIn(scope, g.when);
+  (p) => {
+    const [staff, w, backfill] = [p.name('who'), when(p, 'when'), p.name('backfill')];
+    const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
+      t.kind === 'r' ? [t.role] : [],
+    );
+    const [backfillShift] = p.take('bshift').flatMap((t) => (t.kind === 's' ? [t.shift] : []));
+    if (moreRoles.length || w.roles.length) return null;
+    const put = (day: string, shift?: Shift) =>
+      `Put ${staff} on ${day}${shift ? ` ${shift}` : ''}${role ? ` as ${ROLE_LABEL[role]}` : ''}${
+        backfill ? ` and have ${backfill} cover${backfillShift ? ` the ${backfillShift}` : ''}` : ''
+      }`;
+    const date = oneDate(w, `Which day should ${staff} work?`, (d) => put(d, w.shifts[0]));
+    const [shift, ...more] = w.shifts;
     if (!shift || more.length) {
       throw new Ask(
         `Which shift should ${staff} work: day, evening or night?`,
-        SHIFTS.map((s) => ({ label: s, message: `${scope.text} ${s}` })),
+        SHIFTS.map((s) => ({ label: s, message: put(formatDay(date), s) })),
       );
     }
-    const [role] = termsIn(scope, g.role ?? g.role2).flatMap((t) => (t.kind === 'r' ? [t.role] : []));
-    const backfill = g.backfill ? { backfill: nameIn(scope, g.backfill) } : {};
-    return call('assign', { staff, date, shift, ...(role ? { role } : {}), ...backfill });
+    return call('assign', {
+      staff,
+      date,
+      shift,
+      ...(role ? { role } : {}),
+      ...(backfill ? { backfill } : {}),
+      ...(backfillShift ? { backfillShift } : {}),
+    });
   },
 );
 
 const FILL_WORD =
   "(?:@d\\d+|@s\\d+|@r\\d+|open|all|any|every|shifts?|posts?|gaps?|holes?|openings?|spots?|slots?|positions?|unfilled|remaining|empty|uncovered|vacancies|vacant|on|for|in|of|at|and|&|with|up|out|schedule|draft|rest|everything|it|them|left|still|that|are|is|only|just|week's|whole|entire|people)";
 command(
-  `^(?:(?:auto )?fill|autofill|auto-fill|refill|staff|cover|backfill|schedule)(?: ${FILL_WORD})*$`,
-  (_g, scope, ctx) => fill(scope, ctx),
+  `^(?:(?:auto )?fill|autofill|auto-fill|refill|staff|cover|backfill|schedule)(?<tail>(?: ${FILL_WORD})*)$`,
+  (p) => {
+    const w = when(p, 'tail');
+    const [start = p.ctx.week, end = start] = [w.dates[0], w.dates.at(-1)];
+    const span = dayNumber(end) - dayNumber(start) + 1;
+    const weekdays = [...new Set(w.dates.map((d) => WEEKDAYS[(dayNumber(d) + 3) % 7]))];
+    return call('fill', {
+      start,
+      ...(end !== start ? { end } : {}),
+      ...(w.dates.length < span ? { weekdays } : {}),
+      ...(w.shifts.length ? { shifts: w.shifts } : {}),
+      ...(w.roles.length ? { roles: w.roles } : {}),
+    });
+  },
 );
-
-function fill(scope: Scope, ctx: Context): Interpretation {
-  const dates = scope.dates;
-  const [start = ctx.week, end = start] = [dates[0], dates.at(-1)];
-  const span = dayNumber(end) - dayNumber(start) + 1;
-  const weekdays = [...new Set(dates.map((d) => WEEKDAYS[(dayNumber(d) + 3) % 7]))];
-  return call('fill', {
-    start,
-    ...(end !== start ? { end } : {}),
-    ...(dates.length < span ? { weekdays } : {}),
-    ...(scope.shifts ? { shifts: scope.shifts } : {}),
-    ...(scope.roles ? { roles: scope.roles } : {}),
-  });
-}
 
 // Coverage rules: "Weekends need 3 CNAs on day shift, 1 with memory care, and 1 RN on nights".
 
 const COVERAGE_WORD =
-  /^(?:need|needs|needed|should|have|has|get|gets|require|requires|required|want|wants|we|us|our|to|on|for|at|of|in|set|make|it|staff|staffing|staffed|shift|shifts|and|plus|then|&|,|total|each|per|with|them|who|certified|holding|hold|be|is|are|all|those|only|just|once|this|time|post|posts|people|a|an|least|let's|lets|can|you|i|in|cover|covered)$/;
+  /^(?:need|needs|needed|should|have|has|get|gets|require|requires|required|want|wants|we|us|our|to|on|for|at|of|in|set|make|it|staff|staffing|staffed|shift|shifts|and|plus|then|&|,|total|each|per|with|them|who|certified|holding|hold|be|is|are|all|those|only|just|once|this|time|post|posts|people|a|an|let's|lets|can|you|i|in|cover|covered)$/;
 const RELATIVE =
   /(?:^| )(?:more|extra|another|additional|fewer|less|add|increase|decrease|reduce|bump|drop|raise|lower|by)(?= |$)/;
 const FILL_THEM =
   / (?:(?:and|then|&|,) )*fill(?: (?:them|those|it|in|up|gaps|openings|open|shifts|posts|that))*$/;
 
 interface Target {
+  /** The rule's own terms, where a choice inserts what's missing. */
+  items: Item[];
   weekdays: Weekday[];
   shifts: Shift[];
   role: Role | null;
@@ -213,7 +388,12 @@ interface Target {
   skilled: { skill: Skill; count: number } | null;
 }
 
-function coverage(scope: Scope): Interpretation | null {
+/** The message with `words` put in right after `at`. */
+function inserting(text: string, at: number, words: string): string {
+  return `${text.slice(0, at)}${words}${text.slice(at)}`;
+}
+
+function coverage(scope: Scope, ctx: Context): Interpretation | null {
   const fillToo = FILL_THEM.test(scope.shape);
   const shape = scope.shape.replace(FILL_THEM, '');
   const tokens = shape.split(' ');
@@ -251,6 +431,10 @@ function coverage(scope: Scope): Interpretation | null {
   for (const piece of pieces) {
     const of = <K extends Item['kind']>(kind: K) =>
       piece.filter((i) => i.kind === kind) as Extract<Item, { kind: K }>[];
+    oneClause(
+      scope,
+      piece.filter((i) => i.kind === 'd' || i.kind === 's'),
+    );
     const [count] = of('c');
     const roles = of('r');
     const [skill, ...moreSkills] = of('k');
@@ -261,7 +445,13 @@ function coverage(scope: Scope): Interpretation | null {
     if (moreSkills.length) throw new Ask('Give one certification per total.');
     const role = roles[0]?.role ?? null;
     if (skill && previous && (!role || role === previous.role) && !weekdays.length && !shifts.length) {
+      if (previous.skilled) {
+        throw new Ask(
+          `That gives ${previous.role ? `${ROLE_LABEL[previous.role]}s` : 'one total'} two certified counts. A rule holds one: send it with just the one you mean.`,
+        );
+      }
       previous.skilled = { skill: skill.skill, count: count?.count ?? 0 };
+      previous.items.push(...piece);
       continue;
     }
     if (skill) {
@@ -278,6 +468,7 @@ function coverage(scope: Scope): Interpretation | null {
       );
     }
     targets.push({
+      items: [...piece],
       weekdays: weekdays.length ? weekdays : (previous?.weekdays ?? []),
       shifts: shifts.length ? shifts : (previous?.shifts ?? []),
       role: role ?? previous?.role ?? null,
@@ -286,24 +477,33 @@ function coverage(scope: Scope): Interpretation | null {
     });
   }
   if (RELATIVE.test(shape)) throw new Ask('Give the total per shift, like "Friday nights need 2 RNs".');
-  if (scope.specific) throw oneOff(scope);
+  const dated = datesIn(scope.items, ctx);
+  if (dated.specific || /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/.test(shape)) {
+    throw oneOff(scope, dated.dates);
+  }
   for (const t of targets) {
+    // A choice goes right after the rule it completes, so sending it never asks again.
+    const end = Math.max(...t.items.map((i) => i.end));
+    const counted = t.items.find((i) => i.kind === 'c');
     if (!t.role) {
       throw new Ask(
         'Which role is that for: RN, LPN, CNA or Med Tech?',
-        ROLES.map((r) => ({ label: ROLE_LABEL[r], message: `${scope.text} ${ROLE_LABEL[r]}s` })),
+        ROLES.map((r) => ({
+          label: ROLE_LABEL[r],
+          message: inserting(scope.text, counted?.end ?? end, ` ${ROLE_LABEL[r]}s`),
+        })),
       );
     }
     if (!t.shifts.length) {
       throw new Ask(
         'Which shift is that for: day, evening or night?',
-        SHIFTS.map((s) => ({ label: s, message: `${scope.text} on ${s} shift` })),
+        SHIFTS.map((s) => ({ label: s, message: inserting(scope.text, end, ` on ${s} shift`) })),
       );
     }
     if (!t.weekdays.length) {
       throw new Ask('Which days? Staffing rules repeat every week.', [
-        { label: 'Every day', message: `${scope.text} every day` },
-        { label: 'Weekends', message: `${scope.text} on weekends` },
+        { label: 'Every day', message: inserting(scope.text, end, ' every day') },
+        { label: 'Weekends', message: inserting(scope.text, end, ' on weekends') },
       ]);
     }
   }
@@ -329,7 +529,7 @@ function repeating(weekdays: Weekday[]): string {
 }
 
 /** Rules repeat weekly, so a date-specific change is refused with the weekly version to send instead. */
-function oneOff(scope: Scope): Ask {
+function oneOff(scope: Scope, dates: IsoDate[]): Ask {
   let text = scope.text;
   const dated = scope.items.filter((i) => i.kind === 'd' && (i.how === 'exact' || i.how === 'week'));
   for (const item of [...dated].reverse()) {
@@ -343,17 +543,18 @@ function oneOff(scope: Scope): Ask {
     .trim();
   const draft = text.charAt(0).toUpperCase() + text.slice(1);
   return new Ask(
-    `Staffing rules repeat every week, so I can't change ${formatDates(scope.dates)} on its own. To change it from this week on, send it as a weekly rule.`,
+    `Staffing rules repeat every week, so I can't change ${formatDates(dates)} on its own. To change it from this week on, send it as a weekly rule.`,
     [{ label: 'Draft it', message: draft }],
   );
 }
 
 // Questions: only read operations.
 
+type Answer = (g: Groups, scope: Scope, ctx: Context) => Interpretation;
 const QW =
   '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
 const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?)?`;
-const QUESTIONS: [RegExp, (g: Groups, scope: Scope, ctx: Context) => Interpretation][] = [
+const QUESTIONS: [RegExp, Answer][] = [
   [
     new RegExp(
       `^(?:can|could|would|will|is|does) (?<candidate>${N})(?: be able to)? (?:cover|take|work|pick up|do|fill in|fill|be on)${WHOSE}(?: ${QW})*$`,
@@ -387,21 +588,29 @@ const QUESTIONS: [RegExp, (g: Groups, scope: Scope, ctx: Context) => Interpretat
   ],
   [
     /(?:^| )(?:open|gaps?|unfilled|uncovered|holes?|short|shortages?|vacant|vacancies|understaffed|openings?)(?: |$)/,
-    (_g, scope) => (scope.people.length ? { kind: 'reply', text: READ_HINT } : listOpen(scope)),
+    (_g, scope) => (scope.people ? { kind: 'reply', text: READ_HINT } : listOpen(scope)),
   ],
 ];
 
 function findCover(scope: Scope, g: Groups): Interpretation {
-  const date = oneDate(scope, 'Which day?');
+  const [date, ...more] = scope.dates;
+  if (!scope.datesNamed || !date) throw new Ask('Which day?');
+  if (more.length) throw new Ask(`Which day: ${listOf(scope.dates.map(formatDay), 'or')}?`);
   const [shift] = scope.shifts ?? [];
   const [role] = scope.roles ?? [];
   const absent = g.absent ?? g.whose;
+  const nameOf = (piece: string) => {
+    const [term] = termsIn(scope, piece);
+    return term?.kind === 'n'
+      ? (term.staff[0]?.name ?? '')
+      : piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  };
   return call('find_cover', {
     date,
     ...(shift ? { shift } : {}),
     ...(role ? { role } : {}),
-    ...(absent ? { absent: nameIn(scope, absent) } : {}),
-    ...(g.candidate ? { candidate: nameIn(scope, g.candidate) } : {}),
+    ...(absent ? { absent: nameOf(absent) } : {}),
+    ...(g.candidate ? { candidate: nameOf(g.candidate) } : {}),
   });
 }
 
@@ -413,18 +622,6 @@ function listOpen(scope: Scope): Interpretation {
   if (!scope.datesNamed) return call('list_open', only);
   const [start = '', end = start] = [scope.dates[0], scope.dates.at(-1)];
   return call('list_open', { start, ...(end !== start ? { end } : {}), ...only });
-}
-
-// Helpers
-
-function nameIn(scope: Scope, piece: string | undefined): string {
-  const [term] = termsIn(scope, piece);
-  if (term?.kind === 'n') return term.staff[0]?.name ?? '';
-  return (piece ?? '').replace(/\b[a-z]/g, (c) => c.toUpperCase());
-}
-
-function shiftsIn(scope: Scope, piece: string | undefined): Shift[] {
-  return termsIn(scope, piece).flatMap((t) => (t.kind === 's' ? [t.shift] : []));
 }
 
 /** Runs of consecutive dates. */
@@ -439,43 +636,37 @@ function runsOf(dates: readonly IsoDate[]): IsoDate[][] {
   return runs;
 }
 
-/** The message with its dates replaced by each option. */
-function dateChoices(scope: Scope, options: string[]): Choice[] {
-  const dated = scope.items.filter((i) => i.kind === 'd');
-  const [first, last] = [dated[0], dated.at(-1)];
-  if (!first || !last || options.length > 4) return [];
-  return options.map((option) => ({
-    label: option,
-    message: `${scope.text.slice(0, first.start)}${option}${scope.text.slice(last.end)}`,
-  }));
-}
-
-function oneDate(scope: Scope, question: string): IsoDate {
-  if (!scope.datesNamed) throw new Ask(question);
-  const [only, ...more] = scope.dates;
-  if (!only) throw new Ask(question);
-  if (more.length) {
-    const options = scope.dates.map(formatDay);
-    throw new Ask(`Which day: ${listOf(options, 'or')}?`, dateChoices(scope, options));
+function attempt(build: () => Interpretation | null): Interpretation | null {
+  try {
+    return build();
+  } catch (error) {
+    if (error instanceof Ask) return { kind: 'reply', text: error.message, choices: error.choices };
+    throw error;
   }
-  return only;
 }
 
+/**
+ * The one command a message reads as, a question back about it, or null when
+ * no production reads every term in it.
+ */
 function commandIn(shape: string, scope: Scope, ctx: Context): Interpretation | null {
   const flat = shape.replace(/ ?, ?/g, ' ').trim();
   for (const [pattern, build] of COMMANDS) {
-    const m = new RegExp(pattern).exec(flat);
-    if (m) return build(m.groups ?? {}, scope, ctx);
+    const m = pattern.exec(flat);
+    if (!m) continue;
+    const parts = new Parts(scope, m.groups ?? {}, ctx);
+    const reading = attempt(() => build(parts));
+    return parts.complete() ? reading : null;
   }
-  return coverage({ ...scope, shape });
+  return attempt(() => coverage({ ...scope, shape }, ctx));
 }
 
 // Intent: only a complete, affirmative command may write.
 
 const POLITE =
-  /^(?:(?:can|could|would|will) (?:you|we|u)(?: please)?|please|kindly|go ahead and|let's|lets) (.+)$/;
+  /^(?:(?:can|could|would|will) (?:you|u)(?: please)?|please|kindly|go ahead and|let's|lets) (.+)$/;
 const QUESTION_START =
-  /^(?:who|who 's|whos|what|what 's|whats|which|when|where|why|how|is|are|was|were|does|do|did|has|have|any|anyone|anybody|can|could|would|will|should|shall|may|might|isn't|aren't|doesn't|am|list|show|tell|check|find|look|explain|give me)(?: |$)/;
+  /^(?:who|who 's|whos|what|what 's|whats|which|when|where|why|how|is|are|was|were|does|do|did|has|any|anyone|anybody|should|shall|may|might|isn't|aren't|doesn't|am|(?:can|could|would|will)(?! (?:you|u)(?: |$))|have (?:we|you|they|i|she|he)|list|show|tell|check|find|look|explain|give me)(?: |$)/;
 const TELL_ME =
   /^(?:tell me|show me|let me know|do you know|i want to know|i'd like to know|i wonder|check) /;
 const HYPOTHETICAL =
@@ -486,16 +677,7 @@ const IDIOMS = new RegExp(
 );
 const NEGATION = /(?:^| )(?:not|never|don't|dont|nevermind|stop|cancel|hold|forget|no need|[a-z]+n't)(?: |$)/;
 
-function attempt(build: () => Interpretation | null): Interpretation | null {
-  try {
-    return build();
-  } catch (error) {
-    if (error instanceof Ask) return { kind: 'reply', text: error.message, choices: error.choices };
-    throw error;
-  }
-}
-
-/** Reads a message once: what it names, whether it may write, and what the local grammar makes of it. */
+/** Reads a message once: whether it may write, and what the local grammar makes of it. */
 export function read(
   message: string,
   ctx: Context,
@@ -509,37 +691,33 @@ export function read(
     throw error;
   }
   const shape = scope.shape;
-  const asked = /\?\s*$/.test(message);
   const polite = POLITE.exec(shape)?.[1];
-  const looksLikeQuestion = asked || QUESTION_START.test(shape);
+  const looksLikeQuestion =
+    /\?\s*$/.test(message) ||
+    QUESTION_START.test(shape) ||
+    (polite !== undefined && (QUESTION_START.test(polite) || TELL_ME.test(polite)));
 
-  if (HYPOTHETICAL.test(shape)) return { intent: 'question', scope, local: question(shape, scope, ctx) };
+  if (HYPOTHETICAL.test(shape)) return { intent: 'question', local: question(shape, scope, ctx) };
   if (NEGATION.test(shape.replace(IDIOMS, ' '))) {
     if (looksLikeQuestion && !polite && !/^(?:do not|don't|dont)(?: |$)/.test(shape)) {
-      return { intent: 'question', scope, local: question(shape, scope, ctx) };
+      return { intent: 'question', local: question(shape, scope, ctx) };
     }
-    return { intent: 'negated', scope, local: { kind: 'reply', text: "OK, I won't change anything." } };
+    return { intent: 'negated', local: { kind: 'reply', text: "OK, I won't change anything." } };
   }
-  const politeCommand = polite ? attempt(() => commandIn(polite, scope, ctx)) : null;
-  if (politeCommand) return { intent: 'command', scope, local: politeCommand };
-  const statement = attempt(() => commandIn(shape, scope, ctx));
-  if (looksLikeQuestion && (asked || polite || statement?.kind !== 'call')) {
-    return { intent: 'question', scope, local: question(polite ?? shape, scope, ctx, statement) };
-  }
-  return { intent: 'command', scope, local: statement ?? leftover(scope) };
+  const politeCommand = polite ? commandIn(polite, scope, ctx) : null;
+  if (politeCommand) return { intent: 'command', local: politeCommand };
+  if (looksLikeQuestion) return { intent: 'question', local: question(polite ?? shape, scope, ctx) };
+  return { intent: 'command', local: commandIn(shape, scope, ctx) ?? leftover(scope) };
 }
 
-function question(
-  shape: string,
-  scope: Scope,
-  ctx: Context,
-  statement?: Interpretation | null,
-): Interpretation {
+function question(shape: string, scope: Scope, ctx: Context): Interpretation {
   const q = shape.replace(TELL_ME, '');
   for (const [pattern, build] of QUESTIONS) {
     const m = pattern.exec(q);
     if (m) return attempt(() => build(m.groups ?? {}, scope, ctx)) ?? { kind: 'reply', text: READ_HINT };
   }
+  // "Maria is out sick Saturday?" is a change with a question mark: the same words as a statement make it.
+  const statement = QUESTION_START.test(shape) ? null : commandIn(shape, scope, ctx);
   if (statement?.kind === 'call') {
     return {
       kind: 'reply',
@@ -550,7 +728,7 @@ function question(
   return { kind: 'reply', text: READ_HINT };
 }
 
-/** Nothing matched: say what got in the way. */
+/** Nothing read the whole message: say what got in the way. */
 function leftover(scope: Scope): Interpretation {
   const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
   const pronoun = ['her', 'him', 'them', 'she', 'he', 'they'].find((p) => words.has(p));

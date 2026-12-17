@@ -433,7 +433,7 @@ export const OPERATIONS = {
 
   assign: operation({
     description:
-      'Put someone on an open post. If they already work that day it is a move, and backfill names who covers their old shift.',
+      'Put someone on an open post. If they already work that day it is a move, backfill names who covers their old shift, and backfillShift is that shift when the manager names it.',
     readOnly: false,
     input: z.strictObject({
       staff: name,
@@ -441,12 +441,14 @@ export const OPERATIONS = {
       shift: shiftSchema,
       role: roleSchema.optional(),
       backfill: name.optional(),
+      backfillShift: shiftSchema.optional(),
     }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
-      return fromPlan(world, planAssign(world, person(world, input.staff), target, backfill));
+      const staff = person(world, input.staff);
+      return fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null));
     },
   }),
 

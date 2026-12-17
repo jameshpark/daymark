@@ -2,7 +2,6 @@ import {
   MONTHS,
   addDays,
   dayNumber,
-  formatDates,
   formatDay,
   formatWeek,
   weekDates,
@@ -24,10 +23,10 @@ import type { Context } from '../operations';
 import { normalize } from './names';
 
 /**
- * What a message names, read once and shared by both interpreters and the write
- * guard: the dates (a week intersected with weekdays), shifts, roles, skills,
- * counts and people. Anything it can't pin down, like "next Saturday" or
- * "nurse", is a question back with complete messages to send instead.
+ * The local grammar's input: a message as terms (dates, shifts, roles, skills,
+ * counts, people) and plain words, in order, with sentence breaks kept. Anything
+ * it can't pin down, like "next Saturday", "nurse", "Saturday or Sunday" or "at
+ * least 3", is a question back with complete messages to send instead.
  */
 
 /** A question back instead of a guess. */
@@ -60,21 +59,12 @@ export interface Scope {
   items: Item[];
   /** Terms as "@d3", words as themselves: "fill @d0 @s1". */
   shape: string;
-  /** Every date the message names, or the week on screen when it names none. */
+  /** Every date the message names, or the week on screen when it names none. Questions read these. */
   dates: IsoDate[];
   datesNamed: boolean;
-  /** Weekdays named in any form; null when none are. */
-  weekdays: Weekday[] | null;
-  /** A calendar date, a week or "only": something a weekly rule can't express. */
-  specific: boolean;
   shifts: Shift[] | null;
   roles: Role[] | null;
-  skills: Skill[];
-  /** Headcounts: "3" in "3 CNAs". */
-  counts: number[];
-  /** Certified counts: "1" in "1 with memory care". */
-  certified: number[];
-  people: { text: string; ids: string[] }[];
+  people: number;
 }
 
 const WEEKDAY = '(mon|tue|wed|thu|fri|sat|sun)(?:day|s|sday|nesday|r|rs|rsday|urday)?';
@@ -101,21 +91,36 @@ const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 const EXCEPT =
   /^(except|excluding|besides|minus|skip|skipping|without|unless)$|^(other than|apart from|aside from|but not|not including|leave out|leaving out)$/;
 
+/** Words that put a bound on a number, which a staffing total can't hold. */
+const BOUND =
+  /^(?:at least|at most|more than|less than|fewer than|up to|no more than|no less than|no fewer than|a minimum of|a maximum of|minimum|maximum|min|max|or more|or fewer|or less|or so|about|around|roughly|approximately|<|>|≤|≥)$/;
+
 const weekdayIndex = (word: string): Weekday =>
   ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].indexOf(word.slice(0, 3)) + 1;
 const monthIndex = (word: string): number =>
   MONTHS.findIndex((m) => m.toLowerCase() === word.slice(0, 3)) + 1;
 const pad = (n: number) => String(n).padStart(2, '0');
 
+/** Whether "2026-02-30" is on the calendar. */
+const real = (date: string) => {
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().startsWith(date)
+  );
+};
+
 /** A month and day with no year: the one nearest the week on screen. */
 function monthDay(month: number, day: number, near: IsoDate, year?: number): IsoDate {
   if (month < 1 || month > 12 || day < 1 || day > 31) throw new Ask(`${month}/${day} isn't a date.`);
+  if (year !== undefined && (year < 1000 || year > 9999)) throw new Ask(`Which year do you mean by ${year}?`);
   const base = Number(near.slice(0, 4));
   const options = (year ? [year] : [base - 1, base, base + 1]).map((y) => `${y}-${pad(month)}-${pad(day)}`);
-  const real = options.filter((d) => new Date(`${d}T00:00:00Z`).toISOString().startsWith(d));
-  if (!real.length) throw new Ask(`${MONTHS[month - 1]} ${day} isn't a date.`);
+  const real_ = options.filter(real);
+  if (!real_.length) throw new Ask(`${MONTHS[month - 1]} ${day} isn't a date.`);
   const distance = (d: IsoDate) => Math.abs(dayNumber(d) - dayNumber(near));
-  return real.sort((a, b) => distance(a) - distance(b))[0] ?? near;
+  return real_.sort((a, b) => distance(a) - distance(b))[0] ?? near;
 }
 
 /** "the 19th": the 19th nearest the week on screen. */
@@ -126,10 +131,9 @@ function dayOfMonth(day: number, near: IsoDate): IsoDate {
     const year = y + Math.floor((m - 1 + offset) / 12);
     return `${year}-${pad(month)}-${pad(day)}`;
   });
-  const real = options.filter((d) => new Date(`${d}T00:00:00Z`).toISOString().startsWith(d));
   const distance = (d: IsoDate) => Math.abs(dayNumber(d) - dayNumber(near));
-  const best = real.sort((a, b) => distance(a) - distance(b))[0];
-  if (!best) throw new Ask(`The ${day}th isn't a date.`);
+  const best = options.filter(real).sort((a, b) => distance(a) - distance(b))[0];
+  if (!best) throw new Ask(`No month has a day ${day}.`);
   return best;
 }
 
@@ -186,7 +190,13 @@ const MATCHERS: Matcher[] = [
   [/^(?:a |per |each )day(?! shift)/, () => [every(ALL_DAYS)]],
 
   // Dates
-  [/^(\d{4})-(\d{2})-(\d{2})/, (m) => [exact([m[0]])]],
+  [
+    /^(\d{4})-(\d{2})-(\d{2})/,
+    (m) => {
+      if (!real(m[0])) throw new Ask(`${m[0]} isn't a date.`);
+      return [exact([m[0]])];
+    },
+  ],
   [
     new RegExp(`^(?:${WEEKDAY} (?:, )?)?${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?: (?:, )?(\\d{4}))?`),
     (m, ctx) => {
@@ -199,6 +209,7 @@ const MATCHERS: Matcher[] = [
     new RegExp(`^(?:${WEEKDAY} (?:, )?)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{2,4}))?`),
     (m, ctx) => {
       const year = m[4] ? Number(m[4].length === 2 ? `20${m[4]}` : m[4]) : undefined;
+      if (m[4]?.length === 3) throw new Ask(`Which year do you mean by ${m[4]}?`);
       const date = monthDay(Number(m[2]), Number(m[3]), ctx.week, year);
       checkWeekday(m[1], date);
       return [exact([date])];
@@ -217,17 +228,15 @@ const MATCHERS: Matcher[] = [
   [/^tonight/, (_m, ctx) => [exact([ctx.today]), { kind: 's', shift: 'night' }]],
   [
     /^(?:this|the|next|last|previous|following) week(?:end)?(?! of)|^(?:the )?weekend/,
-    (m, ctx, span) => {
+    (m, ctx) => {
       const [which = 'the'] = m[0].split(' ');
       const offset = { next: 7, last: -7, previous: -7, following: 7 }[which] ?? 0;
       if (m[0].endsWith('weekend')) {
-        const sat = addDays(ctx.week, 5);
-        if (which === 'next') {
-          const options = [sat, addDays(sat, 7)].map((d) => formatDates([d, addDays(d, 1)]));
-          throw new Ambiguous({ text: `Do you mean ${listOf(options, 'or')}?`, span: span(), options });
-        }
-        if (which === 'this') return [exact([sat, addDays(sat, 1)])];
-        return [{ kind: 'd', how: 'weekday', dates: [], weekdays: [6, 7] }];
+        // "Next weekend" is the one in next week, as "next week" is.
+        const sat = addDays(ctx.week, 5 + offset);
+        if (which === 'the' || which === 'weekend')
+          return [{ kind: 'd', how: 'weekday', dates: [], weekdays: [6, 7] }];
+        return [exact([sat, addDays(sat, 1)])];
       }
       return [{ kind: 'd', how: 'week', dates: weekDates(addDays(ctx.week, offset)), weekdays: ALL_DAYS }];
     },
@@ -323,11 +332,26 @@ function nameIndex(staff: readonly Staff[]): Map<string, Staff[]> {
   return index;
 }
 
-function tokenize(t: string): Token[] {
+/** Abbreviations that end in a period without ending a sentence. */
+const ABBREVIATION = new RegExp(`^(?:${WEEKDAY}|${MONTH}|a\\.m|p\\.m|st|nd|rd|th|dr|mr|mrs|ms|[a-z])$`);
+
+/**
+ * Words, numbers and the marks that carry meaning: "&", "+", comparisons, commas
+ * and sentence breaks. A period followed by a capital ends a sentence unless it
+ * closes an abbreviation like "Dec." or "Maria G.".
+ */
+function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
-  for (const m of t.matchAll(/\d{4}-\d{2}-\d{2}|[\p{L}\p{N}'./]+(?:-[\p{L}][\p{L}'.]*)*|[-&,;+]/gu)) {
+  const t = text.toLowerCase();
+  for (const m of t.matchAll(/\d{4}-\d{2}-\d{2}|[\p{L}\p{N}'./]+(?:-[\p{L}][\p{L}'.]*)*|[-&,;+<>≤≥]/gu)) {
     let word = m[0].replace(/\.+$/, '');
     let end = m.index + m[0].length;
+    const next = text.slice(end).match(/^\s+(\S)/)?.[1];
+    if (word !== m[0] && next && /\p{Lu}/u.test(next) && !ABBREVIATION.test(word)) {
+      if (word) tokens.push({ word, start: m.index, end: m.index + word.length });
+      tokens.push({ word: '.', start: end - 1, end });
+      continue;
+    }
     if (/[^']'s$/.test(word)) {
       tokens.push({ word: word.slice(0, -2), start: m.index, end: end - 2 });
       word = "'s";
@@ -343,8 +367,7 @@ function tokenize(t: string): Token[] {
 
 /** Splits a message into terms and words. Throws Ask or Ambiguous for what it can't pin down. */
 function lex(text: string, ctx: Context, staff: readonly Staff[]): Item[] {
-  const t = text.toLowerCase().replace(/[’‘]/g, "'").replace(/[–—]/g, '-');
-  const tokens = tokenize(t);
+  const tokens = tokenize(text.replace(/[’‘]/g, "'").replace(/[–—]/g, '-'));
   const names = nameIndex(staff);
   const items: Item[] = [];
   let i = 0;
@@ -459,43 +482,25 @@ function placeholder(item: Item, index: number): string {
   return item.kind === 'w' ? item.word : `@${item.kind}${index}`;
 }
 
-/** Turns an Ambiguous into an Ask whose choices are the message with the span replaced. */
-function withChoices(text: string, error: Ambiguous): Ask {
-  const { span, options } = error.alternatives;
-  const choices = options.map((option) => ({
+/** The message with one span replaced by each option. */
+function replacing(text: string, span: Span, options: string[]): Choice[] {
+  return options.map((option) => ({
     label: option,
-    message: `${text.slice(0, span.start)}${option}${text.slice(span.end)}`,
+    message: `${text.slice(0, span.start)}${option}${text.slice(span.end)}`.replace(/\s+/g, ' ').trim(),
   }));
-  return new Ask(error.alternatives.text, choices);
 }
 
 const uniq = <T>(xs: T[]): T[] => [...new Set(xs)];
 
-/** Reads what a message names. Throws Ask when part of it can't be pinned down. */
-export function readScope(message: string, ctx: Context, staff: readonly Staff[]): Scope {
-  const text = message
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/[\s.!?]+$/, '');
-  let items: Item[];
-  try {
-    items = lex(text, ctx, staff);
-  } catch (error) {
-    if (error instanceof Ambiguous) throw withChoices(text, error);
-    throw error;
-  }
-  const words = items.flatMap((i) => (i.kind === 'w' ? [i.word] : []));
-  const joined = words.join(' ');
-  for (const phrase of [...words, ...words.slice(1).map((w, i) => `${words[i]} ${w}`)]) {
-    if (EXCEPT.test(phrase)) {
-      throw new Ask(
-        `I can't leave part of a request out ("${phrase}"). Send just the days, shifts or roles you want, one range at a time.`,
-      );
-    }
-  }
-
-  const terms = items.flatMap((item, index) => (item.kind === 'w' ? [] : [{ ...item, index }]));
-  const dateTerms = terms.flatMap((x) => (x.kind === 'd' ? [x] : []));
+/**
+ * The dates some date terms name together: a week intersected with weekdays,
+ * calendar dates and ranges as said. With none, the week on screen.
+ */
+export function datesIn(
+  items: readonly Item[],
+  ctx: Context,
+): { dates: IsoDate[]; named: boolean; specific: boolean } {
+  const dateTerms = items.flatMap((x) => (x.kind === 'd' ? [x] : []));
   const weeks = uniq(dateTerms.filter((d) => d.how === 'week').map((d) => d.dates[0] ?? ''));
   if (weeks.length > 1) throw new Ask(`Which week: ${listOf(weeks.map(formatWeek), 'or')}?`);
   const [week] = weeks;
@@ -515,45 +520,75 @@ export function readScope(message: string, ctx: Context, staff: readonly Staff[]
       return d.dates;
     }),
   ).sort();
-  const named = <K extends 's' | 'r' | 'k'>(kind: K) =>
-    terms.flatMap((x) => (x.kind === kind ? [x] : [])) as Extract<Term, { kind: K }>[];
-  const shifts = uniq(named('s').map((s) => s.shift));
-  const roles = uniq(named('r').map((r) => r.role));
+  return {
+    dates: days.length ? dates : weekDates(base),
+    named: dateTerms.length > 0,
+    specific: dateTerms.some((d) => d.how === 'exact' || d.how === 'week'),
+  };
+}
 
+/** Reads what a message names. Throws Ask when part of it can't be pinned down. */
+export function readScope(message: string, ctx: Context, staff: readonly Staff[]): Scope {
+  const text = message
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\s.!?]+$/, '');
+  let items: Item[];
+  try {
+    items = lex(text, ctx, staff);
+  } catch (error) {
+    if (error instanceof Ambiguous) {
+      const { span, options } = error.alternatives;
+      throw new Ask(error.alternatives.text, replacing(text, span, options));
+    }
+    throw error;
+  }
+  for (let i = 0; i < items.length; i++) {
+    for (const n of [3, 2, 1]) {
+      const run = items.slice(i, i + n);
+      if (run.length < n || run.some((x) => x.kind !== 'w')) continue;
+      const phrase = run.map((x) => (x.kind === 'w' ? x.word : '')).join(' ');
+      const span = { start: run[0]?.start ?? 0, end: run.at(-1)?.end ?? 0 };
+      if (EXCEPT.test(phrase)) {
+        throw new Ask(
+          `I can't leave part of a request out ("${phrase}"). Send just the days, shifts or roles you want, one range at a time.`,
+        );
+      }
+      const count = [items[i - 1], items[i + n]].find((x) => x?.kind === 'c');
+      if (BOUND.test(phrase) && count) {
+        const exactly = replacing(text, span, ['']).map((c) => ({ label: c.message, message: c.message }));
+        throw new Ask(
+          `Staffing totals are exact, so I can't use "${phrase}". Send the number you want.`,
+          exactly,
+        );
+      }
+    }
+    // "Saturday or Sunday", "Maria or Ava": either could be meant, so it's a question.
+    const [a, or, b] = [items[i], items[i + 1], items[i + 2]];
+    if (a && b && a.kind !== 'w' && a.kind === b.kind && or?.kind === 'w' && or.word === 'or') {
+      const options = [a, b].map((x) => text.slice(x.start, x.end));
+      throw new Ask(
+        `Which do you mean: ${listOf(options, 'or')}?`,
+        replacing(text, { start: a.start, end: b.end }, options),
+      );
+    }
+  }
+
+  const { dates, named } = datesIn(items, ctx);
+  const of = <K extends 's' | 'r'>(kind: K) =>
+    items.flatMap((x) => (x.kind === kind ? [x] : [])) as Extract<Term, { kind: K }>[];
+  const shifts = uniq(of('s').map((x) => x.shift));
+  const roles = uniq(of('r').map((x) => x.role));
   return {
     text,
     items,
     shape: items.map(placeholder).join(' ').replace(FILLER, '').replace(/\s+/g, ' ').trim(),
-    dates: days.length ? dates : weekDates(base),
-    datesNamed: dateTerms.length > 0,
-    weekdays: days.length ? uniq(days.flatMap((d) => d.weekdays)).sort() : week ? ALL_DAYS : null,
-    specific:
-      dateTerms.some((d) => d.how === 'exact' || d.how === 'week') ||
-      /\b(only|just|once|this time|one time|one-off)\b/.test(joined),
+    dates,
+    datesNamed: named,
     shifts: shifts.length ? shifts : null,
     roles: roles.length ? roles : null,
-    skills: uniq(named('k').map((k) => k.skill)),
-    ...counted(terms),
-    people: terms.flatMap((x) =>
-      x.kind === 'n' ? [{ text: text.slice(x.start, x.end), ids: x.staff.map((s) => s.id) }] : [],
-    ),
+    people: items.filter((x) => x.kind === 'n').length,
   };
-}
-
-/** A count followed by a certification before any role ("1 with memory care") is a certified count. */
-function counted(terms: readonly Item[]): Pick<Scope, 'counts' | 'certified'> {
-  const counts: number[] = [];
-  const certified: number[] = [];
-  terms.forEach((term, i) => {
-    if (term.kind !== 'c') return;
-    const after = terms.slice(i + 1);
-    const next = after.findIndex((t) => t.kind === 'c');
-    const clause = next < 0 ? after : after.slice(0, next);
-    const skill = clause.findIndex((t) => t.kind === 'k');
-    const role = clause.findIndex((t) => t.kind === 'r');
-    (skill >= 0 && (role < 0 || skill < role) ? certified : counts).push(term.count);
-  });
-  return { counts, certified };
 }
 
 /** The term a placeholder like "@d3" stands for. */

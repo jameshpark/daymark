@@ -289,7 +289,13 @@ export function placement(world: World, staff: Staff, target: Target): { post: P
  * the post they leave needs a backfill: the named one or the best eligible. Both
  * or neither. Leaving a shift that was over its rule needs no backfill.
  */
-export function planAssign(world: World, staff: Staff, target: Target, backfill: Staff | null): Plan {
+export function planAssign(
+  world: World,
+  staff: Staff,
+  target: Target,
+  backfill: Staff | null,
+  backfillShift: Shift | null = null,
+): Plan {
   const { date, shift } = target;
   const place = placement(world, staff, target);
   if (!('post' in place)) {
@@ -298,6 +304,9 @@ export function planAssign(world: World, staff: Staff, target: Target, backfill:
   }
   const { post } = place;
   const current = bookingOn(world, staff, date);
+  if (current && backfillShift && current.shift !== backfillShift) {
+    return refuse(`${firstName(staff)} works ${formatShift(date, current.shift)}, not ${backfillShift}.`);
+  }
   const placed = {
     ...post,
     staffId: staff.id,
