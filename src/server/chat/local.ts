@@ -621,6 +621,12 @@ const HOURS = '(?:hours|weekly hours|contracted hours|contract hours|max|limit)'
 const QUESTIONS: [RegExp, Answer][] = [
   [
     new RegExp(
+      `^(?:(?:did|has|have) (?<who>${N}) (?:say|said|answer|answered|reply|replied|get back|got back|agree|agreed|decline|declined)|(?<who2>${N}) (?:said|says) (?:no|yes)|what did (?<who3>${N}) say)(?: (?:no|yes|to (?:me|us)))?(?: ${QW})*$`,
+    ),
+    (g, scope) => call('answers', { staff: nameIn(scope, g.who ?? g.who2 ?? g.who3 ?? '') }),
+  ],
+  [
+    new RegExp(
       `^(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to|who can|who could|that can) (?:cover|take|fill in for|replace|work))?(?: for)?(?: (?<absent>${N})(?: 's(?: shift)?)?)?(?: ${QW})*$`,
     ),
     (g, scope) => findCover(scope, g),
@@ -1013,7 +1019,9 @@ export function read(
     const local = question(q, scope, ctx);
     return { intent: 'question', local: local ?? { kind: 'reply', text: READ_HINT }, read: !!local };
   };
-  const reached = matchIn(OUTREACH, polite ?? shape, scope, ctx);
+  // "Did Caleb say no?" and "Nina said no?" ask about an answer; they never record one.
+  const asksBack = !polite && (/\?\s*$/.test(message) || /^(?:did|has|have|does|do|is|was) /.test(shape));
+  const reached = asksBack ? undefined : matchIn(OUTREACH, polite ?? shape, scope, ctx);
   if (reached) return { intent: 'command', local: reached, read: true };
   if (HYPOTHETICAL.test(shape)) return asking(shape);
   const correction = looksLikeQuestion ? undefined : matchIn(CORRECTIONS, polite ?? shape, scope, ctx);
@@ -1037,7 +1045,9 @@ function question(shape: string, scope: Scope, ctx: Context): Interpretation | n
     if (m) return attempt(() => build(m.groups ?? {}, scope, ctx));
   }
   // "Maria is out sick Saturday?" is a change with a question mark: the same words as a statement make it.
-  const statement = QUESTION_START.test(shape) ? null : commandIn(shape, scope, ctx);
+  const statement = QUESTION_START.test(shape)
+    ? null
+    : (matchIn(OUTREACH, shape, scope, ctx) ?? commandIn(shape, scope, ctx));
   if (statement?.kind === 'call') {
     return {
       kind: 'reply',

@@ -675,3 +675,80 @@ test("a manager's everyday questions and requests read as meant with no model", 
   }
   assert.equal(c.pending()?.proposal.operation, 'set_availability');
 });
+
+test('a question about an answer is answered and records nothing', async () => {
+  const c = await conversation();
+  await c.say('I asked Nina about Sunday day');
+  c.apply();
+  const head = c.head();
+  for (const [message, answer] of [
+    ['Nina said no?', 'Nina Shah was asked about Sun Dec 20 day RN, no answer yet.'],
+    ['Did Nina say no?', 'Nina Shah was asked about Sun Dec 20 day RN, no answer yet.'],
+    ['Has Nina answered?', 'Nina Shah was asked about Sun Dec 20 day RN, no answer yet.'],
+    ['Did Caleb say no?', "Caleb Reed hasn't been asked about anything coming up."],
+  ] as const) {
+    const reply = await c.say(message);
+    assert.equal(reply.text, answer, message);
+    assert.equal(reply.details.proposal, undefined, message);
+  }
+  assert.equal(c.head(), head);
+  await c.say('Nina said no');
+  c.apply();
+  assert.equal((await c.say('What did Nina say?')).text, 'Nina Shah said no to Sun Dec 20 day RN.');
+});
+
+test('a yes that fits two waiting asks asks which, and the button books exactly that one', async () => {
+  const c = await conversation();
+  const evening = coverageOn(c.world(), '2026-12-17').find((x) => x.shift === 'evening' && x.role === 'CNA');
+  await c.say(`Thursdays need ${(evening?.rule.total ?? 0) + 1} CNAs on evening shift`);
+  c.apply();
+  await c.say('I asked Rose about Thursday day');
+  c.apply();
+  await c.say('I asked Rose about Thursday evening');
+  c.apply();
+  const head = c.head();
+  // Typed later, not as the last card's button: it could mean either ask.
+  await c.say("Who's working Friday?");
+  const which = await c.say('Rose agreed');
+  assert.equal(
+    which.text,
+    'No change made. Rose was asked about Thu Dec 17 day CNA and Thu Dec 17 evening CNA. Which did they agree to?',
+  );
+  assert.equal(c.head(), head);
+  const yes = await c.press(which, 'Thu Dec 17 evening CNA');
+  assert.deepEqual(
+    yes.details.proposal?.diff.added.map((a) => [a.staffId, a.date, a.shift]),
+    [['rose-baker', '2026-12-17', 'evening']],
+  );
+  c.apply();
+  assert.deepEqual(
+    c.world().offers.map((o) => [o.post.shift, o.status]),
+    [
+      ['day', 'asked'],
+      ['evening', 'agreed'],
+    ],
+  );
+});
+
+test('someone who said no comes last, and naming them books them with the no stated', async () => {
+  const c = await conversation();
+  await c.say('I asked Hannah about Thursday day');
+  c.apply();
+  await c.say('Hannah said no');
+  c.apply();
+  const named = await c.say('Put Hannah on Thursday day');
+  assert.match(
+    named.details.notes?.join(' ') ?? '',
+    /Hannah said no to Thu Dec 17 day CNA; booked anyway because you named Hannah\./,
+  );
+  c.apply();
+  assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('hannah-schmidt'));
+  await c.say('undo');
+  assert.ok(!c.holders('2026-12-17', 'day', 'CNA').includes('hannah-schmidt'));
+  await c.say('undo');
+  assert.deepEqual(
+    c.world().offers.map((o) => o.status),
+    ['asked'],
+    'Undo takes the no back',
+  );
+});

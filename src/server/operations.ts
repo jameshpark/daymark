@@ -1186,6 +1186,23 @@ export const OPERATIONS = {
     },
   }),
 
+  answers: operation({
+    description:
+      'Answer what someone said to the asks they have coming up: "Did Caleb say no?", "Has Nina answered?".',
+    readOnly: true,
+    input: z.strictObject({ staff: name }),
+    run: (world, input, ctx) => {
+      const staff = person(world, input.staff);
+      const asks = world.offers.filter((o) => o.staffId === staff.id && o.post.date >= ctx.today);
+      if (!asks.length) return reply(`${staff.name} hasn't been asked about anything coming up.`);
+      const said = { asked: 'was asked about', agreed: 'said yes to', declined: 'said no to' } as const;
+      const lines = asks.map(
+        (o) => `${said[o.status]} ${describePost(o.post)}${o.status === 'asked' ? ', no answer yet' : ''}`,
+      );
+      return reply(`${staff.name} ${listOf(lines)}.`);
+    },
+  }),
+
   ask_staff: operation({
     description:
       'Draft a message asking someone whether they could work an open shift, by date, shift and role. For "ask X", ' +

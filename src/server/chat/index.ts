@@ -163,7 +163,8 @@ const bare = (text: string) =>
 /** "night" right after "Which shift?" is that choice: an answer that is exactly one of the last reply's choices sends it. */
 function chosen(store: Store, message: string): Choice | null {
   const last = listMessages(store).at(-1);
-  if (last?.role !== 'assistant') return null;
+  // "Nina said no?" asks about the answer a button would record.
+  if (last?.role !== 'assistant' || /\?\s*$/.test(message)) return null;
   return (
     last.details.choices?.find((c) => bare(c.label) === bare(message) || bare(c.message) === bare(message)) ??
     null
