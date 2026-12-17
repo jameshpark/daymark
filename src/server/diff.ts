@@ -44,7 +44,8 @@ export function invertDiff(diff: Diff): Diff {
     removed: diff.added,
     absencesAdded: diff.absencesRemoved,
     absencesRemoved: diff.absencesAdded,
-    rules: diff.rules.map((r) => ({ ...r, before: r.after, after: r.before })),
+    // Backwards, so a one-off's second row comes out while its first still holds.
+    rules: diff.rules.map((r) => ({ ...r, before: r.after, after: r.before })).reverse(),
   };
 }
 

@@ -108,6 +108,45 @@ test('a rule that drops a post says it removes a requirement, and the week never
   assert.equal(scheduleView(c.store, '2026-12-21', '2026-12-17').removed, 0);
 });
 
+test('a dated need holds on that date only: the next week keeps the rule, and undo puts the rows back', async () => {
+  const c = await conversation();
+  const dayCna = (date: string) =>
+    coverageOn(c.world(), date).find((x) => x.shift === 'day' && x.role === 'CNA')?.rule.total;
+  const rules = c.world().rules;
+  const asked = await c.say('Saturday Dec 19 needs 4 CNAs');
+  assert.equal(asked.text, 'Which shift is that for: day, evening or night?');
+  const preview = await c.say('Saturday Dec 19 needs 4 CNAs on day shift');
+  assert.equal(preview.text, 'Day CNA 2 → 4 on Sat Dec 19 only · this week: adds 2 CNA posts, 2 open');
+  assert.deepEqual(preview.details.notes, [
+    'For Sat Dec 19 only; every other week keeps the rule.',
+    'Dec 14 – 20: adds 2 CNA posts, 2 open.',
+  ]);
+  c.apply();
+  assert.deepEqual(
+    ['2026-12-12', '2026-12-19', '2026-12-20', '2026-12-26', '2027-01-02'].map(dayCna),
+    [2, 4, 2, 2, 2],
+  );
+  const fill = await c.say('Fill Saturday');
+  assert.equal(
+    fill.details.proposal?.diff.added.filter((a) => a.shift === 'day' && a.role === 'CNA').length,
+    2,
+  );
+  await c.say('Cancel');
+
+  await c.say('Undo');
+  assert.deepEqual(c.world().rules, rules);
+});
+
+test('a one-off says which date when none is named, and one date per weekday', async () => {
+  const c = await conversation();
+  assert.equal((await c.say('Just this once day shift needs 4 CNAs')).text, 'Which date is that for?');
+  assert.equal(
+    (await c.say('Sat Dec 19 and Sat Dec 26 need 4 CNAs on day shift')).text,
+    'A one-off holds one date per weekday. Send Sat Dec 19 and Sat Dec 26 one at a time, or make it a weekly rule.',
+  );
+  assert.equal(c.head(), 0);
+});
+
 // Asking someone is recorded as an ask about one dated post; their answer acts on that post.
 
 test('a booked worker who "can\'t work" a day is a call-out preview', async () => {

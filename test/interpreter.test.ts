@@ -379,11 +379,7 @@ const asks: [string, string, string[]][] = [
       'Weekends need 3 CNAs on day shift, 1 with memory care',
     ],
   ],
-  [
-    'This Saturday only we need 3 CNAs on day shift',
-    "Staffing rules repeat every week, so I can't change Sat Dec 19 on its own. To change it from this week on, send it as a weekly rule.",
-    ['Saturdays we need 3 CNAs on day shift'],
-  ],
+  ['Only day shift needs 3 CNAs', 'Which date is that for?', []],
   [
     'Fill next week except Friday',
     'I can\'t leave part of a request out ("except"). Send just the days, shifts or roles you want, one range at a time.',

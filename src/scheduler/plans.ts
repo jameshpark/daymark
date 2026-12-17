@@ -667,9 +667,10 @@ function describeByDays<T extends { weekday: Weekday }>(
 ): string {
   const groups = new Map<string, Weekday[]>();
   for (const item of items) groups.set(line(item), [...(groups.get(line(item)) ?? []), item.weekday]);
-  const text = [...groups].map(([what, days]) => `${what} ${everyWeekdays(days)}`).join('; ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capitalized([...groups].map(([what, days]) => `${what} ${everyWeekdays(days)}`).join('; '));
 }
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "2", or "2 (1 memory care)" when the certified part is what changed. */
 function describeCounts(before: RuleCounts, after: RuleCounts): [string, string] {
@@ -688,13 +689,16 @@ const sameSkilled = (a: RuleTarget['skilled'], b: RuleTarget['skilled']) =>
  * would quietly drop a certification requirement. Lowering a total never takes
  * anyone off: the notes say who is over and how to release them. With
  * `fillDates`, the openings on those dates for the rules asked about are filled
- * in the same change, whether or not their totals moved.
+ * in the same change, whether or not their totals moved. With `only`, each
+ * change holds on that one date, then a second row puts back what the rule was.
  */
 export function planCoverage(
   world: World,
   targets: readonly RuleTarget[],
-  options: { from: IsoDate; fillDates: readonly IsoDate[] | null },
+  options: { from: IsoDate; fillDates: readonly IsoDate[] | null; only?: readonly IsoDate[] },
 ): Plan {
+  const { only } = options;
+  const fromOf = (weekday: Weekday) => only?.find((d) => weekdayOf(d) === weekday) ?? options.from;
   const requested = new Map<string, RuleTarget>();
   for (const t of targets) {
     const seen = requested.get(ruleKey(t));
@@ -715,7 +719,8 @@ export function planCoverage(
       const who = holders.length === 1 ? '1 person works' : `${holders.length} people work`;
       return refuse(`Only ${who} as ${role}, so ${t.total} can never be met. Pick up to ${holders.length}.`);
     }
-    const rule = ruleFor(world.rules, firstOn(options.from, t.weekday), t.shift, t.role);
+    const from = fromOf(t.weekday);
+    const rule = ruleFor(world.rules, firstOn(from, t.weekday), t.shift, t.role);
     const before = countsOf(rule);
     const day = `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift}`;
     // A count of zero for some other certification leaves this one as it is.
@@ -754,11 +759,23 @@ export function planCoverage(
     if (after.total === before.total && after.skill === before.skill && after.skilled === before.skilled) {
       unchanged.push(t);
     } else {
-      rules.push({ weekday: t.weekday, shift: t.shift, role: t.role, from: options.from, before, after });
+      rules.push({ weekday: t.weekday, shift: t.shift, role: t.role, from, before, after });
     }
   }
+  // The day after a one-off, the rule goes back, unless a row already starts before that weekday comes round again.
+  const restores = only
+    ? rules
+        .filter(
+          (r) =>
+            !world.rules.some(
+              (x) => ruleKey(x) === ruleKey(r) && x.from > r.from && x.from <= addDays(r.from, 7),
+            ),
+        )
+        .map((r) => ({ ...r, from: addDays(r.from, 1), before: r.after, after: r.before }))
+    : [];
 
-  const after = afterEdit(world, edit({ rules }));
+  const written = [...rules, ...restores];
+  const after = afterEdit(world, edit({ rules: written }));
   const asked = (p: { date: IsoDate; shift: Shift; role: Role }) =>
     requested.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
   const openings = options.fillDates ? openPosts(after, options.fillDates).filter(asked) : [];
@@ -771,7 +788,9 @@ export function planCoverage(
   const changed = new Set(rules.map(ruleKey));
   const touches = (p: { date: IsoDate; shift: Shift; role: Role }) =>
     changed.has(ruleKey({ weekday: weekdayOf(p.date), shift: p.shift, role: p.role }));
-  const booked = [...new Set(world.assignments.map((a) => a.date))].filter((d) => d >= options.from).sort();
+  const booked = [...new Set(world.assignments.map((a) => a.date))]
+    .filter((d) => (only ? only.includes(d) : d >= options.from))
+    .sort();
   const over = booked.flatMap((date) => coverageOn(after, date).filter((c) => c.over > 0 && touches(c)));
   const notes = over.slice(0, 3).map((c) => {
     // Name someone whose leaving opens nothing, never the one holding the skilled post.
@@ -783,7 +802,14 @@ export function planCoverage(
   if (over.length > 3)
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
   notes.push(...beyondRoster(after, rules));
-  if (rules.length) {
+  const start = only ? (only.toSorted()[0] ?? options.from) : options.from;
+  if (rules.length && only) {
+    const weeks = [...new Set(rules.map((r) => weekStartOf(r.from)))].sort();
+    notes.push(
+      `For ${formatDates(rules.map((r) => r.from).toSorted())} only; every other week keeps the rule.`,
+      ...weeks.map((w) => `${formatWeek(w)}: ${weekImpact(world, after, touches, w, start)}.`),
+    );
+  } else if (rules.length) {
     const weeks = [
       ...new Set([
         weekStartOf(options.from),
@@ -805,16 +831,27 @@ export function planCoverage(
   const { added, gaps } = fill(after, openings);
   const say = (filled: string) => {
     const of = `${filled} ${added.length} of ${plural(openings.length, 'opening')}`;
+    const line = (c: RuleChange) => {
+      const [from, to] = describeCounts(c.before, c.after);
+      return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
+    };
+    const changed = only
+      ? capitalized(
+          [...new Set(rules.map(line))]
+            .map((what) => {
+              const on = rules.filter((c) => line(c) === what).map((c) => c.from);
+              return `${what} on ${formatDates(on)} only`;
+            })
+            .join('; '),
+        )
+      : `${describeByDays(rules, line)}, from ${formatDay(options.from)} on`;
     return rules.length
-      ? `${describeByDays(rules, (c) => {
-          const [from, to] = describeCounts(c.before, c.after);
-          return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
-        })}, from ${formatDay(options.from)} on${openings.length ? `; ${of}` : ''}`
-      : `${of.charAt(0).toUpperCase()}${of.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
+      ? `${changed}${openings.length ? `; ${of}` : ''}`
+      : `${capitalized(of)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
   };
-  const first = weekImpact(world, after, touches, weekStartOf(options.from), options.from);
+  const first = weekImpact(world, after, touches, weekStartOf(start), start);
   return done(
-    { rules, add: added },
+    { rules: written, add: added },
     say('filled'),
     gaps,
     notes,

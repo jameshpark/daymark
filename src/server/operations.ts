@@ -7,6 +7,7 @@ import {
   formatShift,
   formatWeek,
   weekDates,
+  weekdayOf,
   weekStartOf,
 } from '../domain/dates';
 import {
@@ -33,6 +34,7 @@ import {
   type Role,
   type Shift,
   type Staff,
+  type Weekday,
   type World,
 } from '../domain/model';
 import type { Choice, Details } from '../domain/api';
@@ -638,6 +640,7 @@ export const OPERATIONS = {
   set_coverage: operation({
     description:
       'Set how many people of a role a shift needs on given weekdays. Totals per shift, never increments. ' +
+      'For a one-off on particular dates, pass them as only and the rule goes back after each. ' +
       'Set fill to true only if the manager also asks to fill the new openings.',
     readOnly: false,
     input: z.strictObject({
@@ -658,6 +661,12 @@ export const OPERATIONS = {
       from: date
         .optional()
         .describe('Only when the manager names the day it starts; otherwise it starts today'),
+      only: z
+        .array(date)
+        .min(1)
+        .max(7)
+        .optional()
+        .describe('Only for a one-off: the dates it holds on, one per weekday; days is then ignored'),
       fill: z.boolean().default(false),
     }),
     run: (world, input, ctx) => {
@@ -666,23 +675,28 @@ export const OPERATIONS = {
           `${formatWeek(ctx.week)} is closed. Rules apply from this week on, so change them from this week.`,
         );
       }
-      const from = input.from ?? ctx.today;
+      const only = input.only?.toSorted();
+      const from = only?.[0] ?? input.from ?? ctx.today;
       if (from < ctx.today) {
         throw new Refusal(
           `A rule starts today or later; days before ${formatDay(ctx.today)} keep what they needed.`,
         );
       }
+      if (only && new Set(only.map(weekdayOf)).size < only.length) {
+        throw new Refusal('A one-off takes one date per weekday. Send each week on its own.');
+      }
+      const weekdays = (days: readonly Weekday[]) => (only ? only.map(weekdayOf) : days);
       const targets = input.rules.flatMap((r) =>
-        r.days.map((d) => ({
-          weekday: WEEKDAYS.indexOf(d) + 1,
+        weekdays(r.days.map((d) => WEEKDAYS.indexOf(d) + 1)).map((weekday) => ({
+          weekday,
           shift: r.shift,
           role: r.role,
           total: r.total,
           skilled: r.skilled ?? null,
         })),
       );
-      const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.today) : null;
-      return fromPlan(world, planCoverage(world, targets, { from, fillDates }));
+      const fillDates = input.fill ? (only ?? weekDates(ctx.week)).filter((d) => d >= ctx.today) : null;
+      return fromPlan(world, planCoverage(world, targets, { from, fillDates, ...(only ? { only } : {}) }));
     },
   }),
 

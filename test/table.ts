@@ -263,7 +263,7 @@ export const ROWS: Row[] = [
   { message: 'one more RN Friday nights', expect: { nothing: true } },
   {
     message: 'This Saturday only we need 3 CNAs on day shift',
-    expect: { asks: 'Staffing rules repeat every week' },
+    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sat day CNA 3->2 memory_care 1->1'] },
   },
   { message: 'Maria is out next Saturday', expect: { asks: 'Do you mean Sat Dec 19 or Sat Dec 26?' } },
   {

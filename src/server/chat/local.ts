@@ -1,4 +1,12 @@
-import { addDays, dayNumber, formatDates, formatDay, formatShift, runsOf } from '../../domain/dates';
+import {
+  addDays,
+  dayNumber,
+  formatDates,
+  formatDay,
+  formatShift,
+  runsOf,
+  weekdayOf,
+} from '../../domain/dates';
 import {
   ABSENCE_SENTENCE,
   ROLE_LABEL,
@@ -534,10 +542,12 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
   if (OBSERVED.test(shape)) throw observed(targets);
   if (RELATIVE.test(shape)) throw new Ask('Give the total per shift, like "Friday nights need 2 RNs".');
   const dated = datesIn(scope.items, ctx);
-  if (dated.specific || /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/.test(shape)) {
-    throw oneOff(scope, dated.dates);
-  }
+  const only =
+    dated.specific || /(?:^| )(?:only|just|once|this time|one time|one-off)(?: |$)/.test(shape)
+      ? oneOff(dated)
+      : null;
   for (const t of targets) {
+    if (only) t.weekdays = only.map(weekdayOf);
     // A choice goes right after the rule it completes, so sending it never asks again.
     const end = Math.max(...t.items.map((i) => i.end));
     const counted = t.items.find((i) => i.kind === 'c');
@@ -572,7 +582,7 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
       ...(t.skilled ? { skilled: t.skilled } : {}),
     })),
   );
-  return call('set_coverage', { rules, fill: fillToo });
+  return call('set_coverage', { rules, ...(only ? { only } : {}), fill: fillToo });
 }
 
 /** "We have 3 CNAs on Saturday day" says what's on the schedule, not what a shift needs. */
@@ -603,24 +613,16 @@ function repeating(weekdays: Weekday[]): string {
   return listOf(weekdays.map((d) => `${WEEKDAY_NAMES[d - 1]}s`));
 }
 
-/** Rules repeat weekly, so a date-specific change is refused with the weekly version to send instead. */
-function oneOff(scope: Scope, dates: IsoDate[]): Ask {
-  let text = scope.text;
-  const dated = scope.items.filter((i) => i.kind === 'd' && (i.how === 'exact' || i.how === 'week'));
-  for (const item of [...dated].reverse()) {
-    if (item.kind !== 'd') continue;
-    text = `${text.slice(0, item.start)}${repeating(item.weekdays)}${text.slice(item.end)}`;
+/** A dated change holds on those dates only, one per weekday; a date has to be named. */
+function oneOff(dated: ReturnType<typeof datesIn>): IsoDate[] {
+  if (!dated.named) throw new Ask('Which date is that for?');
+  const twice = dated.dates.find((d, i) => dated.dates.findIndex((x) => weekdayOf(x) === weekdayOf(d)) < i);
+  if (twice) {
+    throw new Ask(
+      `A one-off holds one date per weekday. Send ${formatDates(dated.dates.filter((d) => weekdayOf(d) === weekdayOf(twice)))} one at a time, or make it a weekly rule.`,
+    );
   }
-  text = text
-    .replace(/\b(only|just|once|this time|one time)\b/gi, '')
-    .replace(/\bneeds\b/gi, 'need')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const draft = text.charAt(0).toUpperCase() + text.slice(1);
-  return new Ask(
-    `Staffing rules repeat every week, so I can't change ${formatDates(dates)} on its own. To change it from this week on, send it as a weekly rule.`,
-    [{ label: 'Draft it', message: draft }],
-  );
+  return dated.dates;
 }
 
 // Questions: only read operations.
