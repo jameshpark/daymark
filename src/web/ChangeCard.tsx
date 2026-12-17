@@ -92,8 +92,8 @@ export function ChangeCard({ change, gaps, staff, onUndo }: Props) {
         </button>
       )}
       {onUndo && change && (
-        <button type="button" className="undo" onClick={onUndo}>
-          <Undo2 size={14} /> Undo: {change.summary}
+        <button type="button" className="undo" aria-label={`Undo: ${change.summary}`} onClick={onUndo}>
+          <Undo2 size={14} /> Undo this change
         </button>
       )}
     </div>

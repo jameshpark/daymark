@@ -121,7 +121,14 @@ export function Chat({
             <div className="user">{pending}</div>
             <div className="reply working">
               <Sparkles size={16} />
-              <p>Working on it…</p>
+              <p>
+                Working on it…
+                <span className="dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </p>
             </div>
           </>
         )}
@@ -134,8 +141,15 @@ export function Chat({
         }}
       >
         {schedule.undo && (
-          <button type="button" className="undo" disabled={!!pending} onClick={() => onSend('Undo')}>
-            <Undo2 size={14} /> Undo: {schedule.undo.summary}
+          <button
+            type="button"
+            className="undo"
+            title={`Undo: ${schedule.undo.summary}`}
+            disabled={!!pending}
+            onClick={() => onSend('Undo')}
+          >
+            <Undo2 size={14} />
+            <span>Undo: {schedule.undo.summary}</span>
           </button>
         )}
         <div className="compose">

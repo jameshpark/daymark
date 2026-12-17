@@ -48,7 +48,7 @@ export function Team({ schedule, onClose }: Props) {
         One shift a day, at least 10 hours off between shifts, and no more than each person’s weekly hours.
       </p>
       {ROLES.map((role) => (
-        <section key={role}>
+        <section key={role} className={ROLE_COLOR[role]}>
           <h3>{ROLE_LABEL[role]}</h3>
           {schedule.staff
             .filter((s) => s.roles[0] === role)

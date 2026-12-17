@@ -1,8 +1,10 @@
 import {
   BadgeCheck,
   CalendarDays,
+  Check,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
   Lock,
   MoonStar,
   Plane,
@@ -36,11 +38,11 @@ const FILTER_LABEL: Record<Filter, string> = { all: 'All roles', open: 'Open shi
 const month = (date: IsoDate) =>
   new Date(`${date}T00:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
 
-/** "December 14 – 20, 2026" */
-function period(week: IsoDate): string {
+/** "December 14 – 20" and "2026": a phone drops the year. */
+function period(week: IsoDate): [range: string, year: string] {
   const end = weekDates(week)[6] ?? week;
   const to = `${month(end) === month(week) ? '' : `${month(end)} `}${Number(end.slice(8))}`;
-  return `${month(week)} ${Number(week.slice(8))} – ${to}, ${end.slice(0, 4)}`;
+  return [`${month(week)} ${Number(week.slice(8))} – ${to}`, end.slice(0, 4)];
 }
 
 const required = (c: CellView) => c.assigned.length - c.over + c.openSkilled + c.openGeneral;
@@ -78,6 +80,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
   const total = schedule.cells.reduce((n, c) => n + required(c), 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
+  const [range, year] = period(schedule.week);
   const added = new Set(lastChange?.diff.added.map((a) => a.id));
   const newAbsences = new Set(lastChange?.diff.absencesAdded.map((a) => a.id));
   const working = new Set(
@@ -107,7 +110,10 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
             )}
           </div>
           <div className="period">
-            <h1>{period(schedule.week)}</h1>
+            <h1>
+              {range}
+              <span>, {year}</span>
+            </h1>
             <button
               type="button"
               aria-label="Previous week"
@@ -126,15 +132,30 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
             </button>
           </div>
         </div>
-        <div className="coverage">
-          <div className="ring" style={{ background: `conic-gradient(var(--pine) ${percent}%, #e2e8e3 0)` }}>
+        <div className={open ? 'coverage' : 'coverage full'}>
+          <div className="ring">
+            <svg viewBox="0 0 44 44" aria-hidden="true">
+              <circle cx="22" cy="22" r="19" />
+              <circle
+                cx="22"
+                cy="22"
+                r="19"
+                pathLength="100"
+                strokeDasharray="100"
+                strokeDashoffset={100 - percent}
+                strokeLinecap={percent ? 'round' : 'butt'}
+              />
+            </svg>
             <span>{percent}%</span>
           </div>
           <div>
-            <b>
+            <b key={open}>
               {total - open} of {total} filled
             </b>
-            <span className={open ? 'warning' : ''}>{open ? `${open} open` : 'Fully staffed'}</span>
+            <span className={open ? 'warning' : ''}>
+              {open ? <CircleAlert size={13} /> : <Check size={13} />}
+              {open ? `${open} open` : 'Fully staffed'}
+            </span>
           </div>
         </div>
       </div>
@@ -162,10 +183,14 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
           </select>
         </div>
 
-        <div className="grid">
+        <div className="grid" key={schedule.week}>
           <div className="corner">Shift</div>
           {days.map((date) => (
-            <div key={date} className={dayClass('date', date)}>
+            <div
+              key={date}
+              className={dayClass('date', date)}
+              aria-current={date === schedule.today ? 'date' : undefined}
+            >
               <span>{dayName(date).slice(0, 3)}</span>
               <b>{Number(date.slice(8))}</b>
               <button
