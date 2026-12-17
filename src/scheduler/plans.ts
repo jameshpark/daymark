@@ -86,6 +86,7 @@ const edit = (parts: Partial<Edit>): Edit => ({
   rules: [],
   overrides: [],
   availability: [],
+  offers: [],
   ...parts,
 });
 const done = (
@@ -125,7 +126,16 @@ export function afterEdit(world: World, edit: Edit): World {
       ...world.assignments.filter((a) => !removed.has(a.id)),
       ...edit.add.map((a, i) => ({ ...a, id: -1 - i })),
     ],
-    offers: world.offers,
+    offers: [
+      ...world.offers.flatMap((o) => {
+        const change = edit.offers.find((c) => c.id === o.id);
+        if (!change) return [o];
+        return change.after ? [{ ...o, status: change.after }] : [];
+      }),
+      ...edit.offers.flatMap((c, i) =>
+        c.id === null && c.after ? [{ id: -1 - i, staffId: c.staffId, post: c.post, status: c.after }] : [],
+      ),
+    ],
   };
 }
 
@@ -249,7 +259,7 @@ export function planCallout(
     const bookings = new Bookings(after);
     const added = [];
     for (const post of posts) {
-      const blocker = findBlocker(bookings, cover, post);
+      const blocker = findBlocker(bookings, cover, post, true);
       if (blocker) {
         const draft = `${staff.name} ${ABSENCE_SENTENCE[kind]} ${when}`;
         // Name who could take it instead, from the same ranking a fill would use.
@@ -367,7 +377,7 @@ export function planSwap(world: World, a: Staff, b: Staff, date: IsoDate): Plan 
     [a, toA],
     [b, toB],
   ] as const) {
-    const blocker = findBlocker(bookings, person, post);
+    const blocker = findBlocker(bookings, person, post, true);
     if (blocker) return refuse(`Can't swap: ${describeBlocker(person, post, blocker)}.`);
   }
   return done(
@@ -402,56 +412,7 @@ export function postLeftBy(world: World, held: Assignment): { post: Post; needed
 export function handoff(world: World, from: Assignment, to: Staff): { post: Post; blocker: Blocker | null } {
   const { post } = postLeftBy(world, from);
   if (to.id === from.staffId) return { post, blocker: { kind: 'same_day', shift: from.shift } };
-  return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post) };
-}
-
-/**
- * Someone agreed to take a shift another person holds: the holder comes off it,
- * logged out as `kind` when they're out and simply handing it over otherwise,
- * and the one who agreed goes on, past their usual days or contracted hours if
- * that's what they agreed to. Only a rule no agreement bends stops it.
- */
-export function planCovered(
-  world: World,
-  held: Assignment,
-  holder: Staff,
-  cover: Staff,
-  kind: AbsenceKind | null,
-): Plan {
-  const day = formatDay(held.date);
-  const logged = world.absences.find(
-    (a) => a.staffId === holder.id && a.start <= held.date && held.date <= a.end,
-  );
-  if (kind && logged)
-    return refuse(`${holder.name} is already logged ${ABSENCE_PHRASE[logged.kind]} ${day}.`);
-  const { post } = postLeftBy(world, held);
-  const absence = kind && { staffId: holder.id, start: held.date, end: held.date, kind };
-  const after = without(world, [held]);
-  const bookings = new Bookings(
-    absence ? { ...after, absences: [...after.absences, { ...absence, id: 0 }] } : after,
-  );
-  const hard =
-    cover.id === holder.id
-      ? { kind: 'same_day' as const, shift: held.shift }
-      : findHardBlocker(bookings, cover, post);
-  if (hard) return refuse(`${describeBlocker(cover, post, hard)}, so ${firstName(holder)} stays on.`);
-  const stretched = stretches(bookings, cover, post) ?? [];
-  const why = `${stretched.length ? 'Agreed to cover' : 'Covering'} for ${firstName(holder)} by request`;
-  const reason = stretched.length ? `${why} (${describeStretch(stretched, post).join('; ')})` : why;
-  const when = formatShift(held.date, held.shift);
-  const [summary, does] = absence
-    ? [`${holder.name} ${ABSENCE_PHRASE[absence.kind]} ${day}; ${firstName(cover)} covers`, null]
-    : [
-        `${firstName(cover)} took ${firstName(holder)}'s ${when}`,
-        `${firstName(cover)} takes ${firstName(holder)}'s ${when}`,
-      ];
-  return done(
-    { remove: [held], add: [{ ...post, staffId: cover.id, reason }], absences: absence ? [absence] : [] },
-    summary,
-    [],
-    [],
-    does ?? summary,
-  );
+  return { post, blocker: findBlocker(new Bookings(without(world, [from])), to, post, true) };
 }
 
 /**
@@ -531,7 +492,12 @@ export interface Target {
  * left any shift they hold that day: certified posts first, the first they can
  * take. Assigning, the cover question and the one-move repair all use it.
  */
-export function placement(world: World, staff: Staff, target: Target): { post: Post } | { reason: string } {
+export function placement(
+  world: World,
+  staff: Staff,
+  target: Target,
+  named = false,
+): { post: Post } | { reason: string } {
   const { date, shift } = target;
   const current = bookingOn(world, staff, date);
   if (current?.shift === shift)
@@ -545,7 +511,7 @@ export function placement(world: World, staff: Staff, target: Target): { post: P
     const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
     return { reason: `${formatShift(date, shift)} has no open ${what}` };
   }
-  const tried = fits.map((p) => ({ p, blocker: findBlocker(bookings, staff, p) }));
+  const tried = fits.map((p) => ({ p, blocker: findBlocker(bookings, staff, p, named) }));
   const fit = tried.find((t) => !t.blocker);
   if (fit) return { post: fit.p };
   // A certification one post needs says less than what stops them from every post (leave, rest).
@@ -570,7 +536,7 @@ export function planAssign(
   today: IsoDate | null = null,
 ): Plan {
   const { date, shift } = target;
-  const place = placement(world, staff, target);
+  const place = placement(world, staff, target, true);
   if (!('post' in place)) {
     const hint = place.reason.includes('no open') ? ' Raise the total first.' : '';
     return refuse(`${place.reason}.${hint}`);
@@ -590,7 +556,12 @@ export function planAssign(
       return refuse(
         `${firstName(staff)} isn't working ${formatDay(date)}, so nobody needs to cover for them.`,
       );
-    return done({ add: [placed] }, `${firstName(staff)} on ${describePost(post)}`);
+    return done(
+      { add: [placed] },
+      `${firstName(staff)} on ${describePost(post)}`,
+      [],
+      saidNo(world, staff, post),
+    );
   }
 
   const [opening] = opened(world, [current]);
@@ -609,7 +580,7 @@ export function planAssign(
   const freed = opening ?? spare(current);
   const eligible = rank(bookings, world.staff, freed).eligible;
   if (backfill) {
-    const blocker = findBlocker(bookings, backfill, freed);
+    const blocker = findBlocker(bookings, backfill, freed, true);
     if (blocker)
       return refuse(
         `${describeBlocker(backfill, freed, blocker)}, so ${firstName(staff)} stays on ${current.shift}.`,
@@ -631,20 +602,38 @@ export function planAssign(
   );
 }
 
+/** A no they gave for this exact post, said in the preview that books them anyway because the manager named them. */
+function saidNo(world: World, staff: Staff, post: Post): string[] {
+  return new Bookings(world).declined(staff.id, post)
+    ? [
+        `${firstName(staff)} said no to ${describePost(post)}; booked anyway because you named ${firstName(staff)}.`,
+      ]
+    : [];
+}
+
 /**
- * Books someone the manager says agreed to an open post. Their agreement covers
- * what's theirs to give, their usual availability and their contracted hours,
- * and nothing else: a hard rule refuses it as it would any booking. Nobody is
- * contacted; the manager's word is the record, kept in the reason.
+ * Books someone the manager says agreed to an open post: with `skill` given,
+ * exactly that post, otherwise the first open one that fits, certified first.
+ * Their agreement covers what's theirs to give, a no they gave before, their
+ * usual availability and their contracted hours, and nothing else: a hard rule
+ * refuses it as it would any booking. Nobody is contacted; the manager's word is
+ * the record, kept in the reason.
  */
-export function planAgreed(world: World, staff: Staff, target: Target): Plan {
+export function planAgreed(world: World, staff: Staff, target: Target & { skill?: Skill | null }): Plan {
   const { date, shift } = target;
   const fits = openPosts(world, [date])
-    .filter((p) => p.shift === shift && (target.role === null || p.role === target.role))
+    .filter(
+      (p) =>
+        p.shift === shift &&
+        (target.role === null || p.role === target.role) &&
+        (target.skill === undefined || p.skill === target.skill),
+    )
     .sort(comparePosts);
   const [first] = fits;
   if (!first) {
-    const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
+    const what = target.role
+      ? `${ROLE_LABEL[target.role]}${target.skill ? ` (${SKILL_LABEL[target.skill]})` : ''} post`
+      : 'post';
     return refuse(`${formatShift(date, shift)} has no open ${what}, so nothing changed.`);
   }
   const bookings = new Bookings(world);
@@ -661,7 +650,7 @@ export function planAgreed(world: World, staff: Staff, target: Target): Plan {
   }
   const blocker = findHardBlocker(bookings, staff, first);
   return refuse(
-    `${blocker ? describeBlocker(staff, first, blocker) : 'That post is taken'}. Agreeing stretches usual availability and contracted hours, nothing else, so nothing changed.`,
+    `${blocker ? describeBlocker(staff, first, blocker) : 'That post is taken'}. A yes can take back a no and stretch usual availability or contracted hours, nothing else, so nothing changed.`,
   );
 }
 

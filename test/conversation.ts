@@ -32,6 +32,15 @@ export async function conversation(translator: Translator | null = null, now = n
     show: (monday: string) => (week = monday),
     say: async (message: string) =>
       last((await respond(store, translator, { message, head: headChange(store), week }, now)).messages),
+    /** Presses a reply's button and sends the message it drafts, as the web app does. */
+    press: async (reply: MessageView, label: string) => {
+      const choice = reply.details.choices?.find((c) => c.label === label);
+      if (!choice) throw new Error(`No "${label}" button`);
+      return last(
+        (await respond(store, translator, { message: choice.message, head: headChange(store), week }, now))
+          .messages,
+      );
+    },
     /** Presses Apply on the waiting preview. */
     apply: () => {
       const waiting = pending();

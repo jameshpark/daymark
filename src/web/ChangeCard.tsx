@@ -9,6 +9,7 @@ import {
   WEEKDAY_NAMES,
   type Absence,
   type Assignment,
+  type OfferStatus,
   type Role,
   type RuleCounts,
 } from '../domain/model';
@@ -28,6 +29,8 @@ interface Line {
 
 const COLLAPSED = 8;
 
+/** How an ask's state reads on a change card. */
+const ASK_STATE: Record<OfferStatus, string> = { asked: 'asked', agreed: 'said yes', declined: 'said no' };
 /**
  * Whether a gap a reply raised is open now. One outside the week on screen can't be
  * checked from here, and one a preview projects isn't real until Apply.
@@ -117,6 +120,11 @@ export function ChangeCard({
       key: `d${o.date}${o.shift}${o.role}`,
       tone: 'rule' as const,
       text: `${formatDay(o.date)} ${o.shift} only: ${o.before ? counts(o.role, o.before) : 'weekly rule'} → ${o.after ? counts(o.role, o.after) : 'weekly rule'}`,
+    })),
+    ...(diff?.offers ?? []).map((o) => ({
+      key: `k${o.id}${o.staffId}${o.post.date}${o.post.shift}`,
+      tone: 'rule' as const,
+      text: `${name(o.staffId)} ${o.after ? ASK_STATE[o.after] : 'not asked'}: ${describePost(o.post)}`,
     })),
     ...(diff?.availability ?? []).map((a) => ({
       key: `u${a.staffId}`,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   absenceKindSchema,
   isoDateSchema,
+  offerStatusSchema,
   roleSchema,
   shiftSchema,
   skillSchema,
@@ -65,6 +66,15 @@ export const diffSchema = z.object({
       role: roleSchema,
       before: countsSchema.nullable(),
       after: countsSchema.nullable(),
+    }),
+  ),
+  offers: z.array(
+    z.object({
+      id: z.number().int(),
+      staffId: z.string(),
+      post: z.object(postShape),
+      before: offerStatusSchema.nullable(),
+      after: offerStatusSchema.nullable(),
     }),
   ),
   // Changes logged before availability could change have none.
@@ -189,8 +199,6 @@ export const chatRequestSchema = z.object({
   head: z.number().int().min(0),
   /** Monday of the week on screen, where bare weekdays resolve. */
   week: isoDateSchema,
-  /** The call a drafted choice carried, when the message is that draft unchanged. */
-  call: callSchema.optional(),
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 

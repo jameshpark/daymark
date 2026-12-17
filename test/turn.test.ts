@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Edit, World } from '../src/domain/model';
 import { planCallout, planSwap } from '../src/scheduler/plans';
+import { execute, OPERATIONS } from '../src/server/operations';
 import { Store } from '../src/server/db';
 import * as repo from '../src/server/repo';
 import { runTurn, STALE_REPLY, type Outcome } from '../src/server/turn';
@@ -46,6 +47,7 @@ const blank: Edit = {
   rules: [],
   overrides: [],
   availability: [],
+  offers: [],
 };
 const addOn = (date: string, staffId: string): Edit => ({
   ...blank,
@@ -173,4 +175,39 @@ test('the transcript, cards, undo target and schedule survive a restart', async 
   assert.equal(repo.undoTarget(reopened)?.summary, 'Ana Test on Mon Dec 14 night');
   send(reopened, 'undo that', { kind: 'undo', from: MON });
   assert.ok(!repo.loadWorld(reopened).assignments.some((a) => a.date === MON));
+});
+
+test('an operation marked read-only that returns a change throws instead of writing', async () => {
+  const { store } = await Store.open(null);
+  const world = repo.loadWorld(store);
+  const ctx = { today: '2026-12-16', week: MON, from: MON };
+  const op = OPERATIONS.who_is_working;
+  const run = op.run;
+  op.run = () => ({
+    kind: 'write',
+    summary: 'x',
+    does: 'x',
+    text: 'x',
+    notes: [],
+    edit: {
+      add: [],
+      remove: [],
+      absences: [],
+      absencesRemoved: [],
+      rules: [],
+      overrides: [],
+      availability: [],
+      offers: [],
+    },
+  });
+  try {
+    assert.throws(() => execute('who_is_working', { start: '2026-12-16' }, world, ctx), /read-only/);
+  } finally {
+    op.run = run;
+  }
+  const readOnly = Object.entries(OPERATIONS)
+    .filter(([, o]) => o.readOnly)
+    .map(([n]) => n);
+  assert.ok(!readOnly.includes('asked') && !readOnly.includes('agreed') && !readOnly.includes('declined'));
+  assert.ok(readOnly.includes('ask_staff'));
 });

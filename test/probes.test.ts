@@ -80,8 +80,8 @@ test('no message writes by itself: each one answers, asks or previews', async ()
 
 test('asking, a request and an observation are told apart', async () => {
   const { say } = await demo();
-  const ask = await say('Can you ask Caleb to cover for Maria Saturday?');
-  assert.equal(ask.details.outreach?.to, 'Caleb Reed');
+  const ask = await say('Can you ask Nina to work Sunday day?');
+  assert.equal(ask.details.outreach?.to, 'Nina Shah');
   assert.equal(ask.details.proposal, undefined);
   assert.match(
     (await say('Maria requested Saturday off')).details.proposal?.summary ?? '',
@@ -91,7 +91,7 @@ test('asking, a request and an observation are told apart', async () => {
   const both = await say('Sam is out sick on Friday, ask Lily to cover');
   assert.deepEqual(
     both.details.choices?.map((c) => c.message),
-    ['Sam Torres called out sick Fri Dec 18', "Ask Lily Chen to cover Sam Torres's sick leave Fri Dec 18"],
+    ['Sam Torres called out sick Fri Dec 18'],
   );
 });
 
@@ -166,16 +166,13 @@ test('every drafted command reads back as the change it names', async () => {
   }
   // The ways to close a gap, and what asking and a refused cover draft.
   const fill = await say('Fill all open shifts');
-  for (const f of fill.details.fixes ?? []) reads(f.message ?? '', f.kind === 'ask' ? 'agreed' : 'assign');
-  reads((await say('Ask Ben to cover for Maria Saturday')).details.suggestion?.message ?? '', 'agreed', {
-    staff: 'Ben Hall',
-  });
+  for (const f of fill.details.fixes ?? []) reads(f.message ?? '', f.kind === 'ask' ? 'ask_staff' : 'assign');
+  for (const c of (await say('Ask Nina to work Sunday day')).details.choices ?? []) {
+    const name = c.call?.operation ?? '';
+    reads(c.message, name, { staff: 'Nina Shah' });
+  }
   for (const c of (await say('Sam is out sick on Friday, ask Lily to cover')).details.choices ?? [])
-    reads(
-      c.message,
-      c.message.startsWith('Ask') ? 'ask_staff' : 'callout',
-      c.message.startsWith('Ask') ? { kind: 'sick', absent: 'Sam Torres' } : {},
-    );
+    reads(c.message, 'callout');
   for (const c of (await say('Maria is out Saturday, Lily will cover')).details.choices ?? [])
     reads(c.message, 'callout');
   assert.deepEqual(wrong, []);
@@ -184,14 +181,14 @@ test('every drafted command reads back as the change it names', async () => {
 test('an old draft sent after the schedule moved is planned again at its cost now, before anything changes', async () => {
   const { store, say, accept, world } = await demo();
   const fill = await accept('Fill all open shifts');
-  const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message?.startsWith('Grace'));
+  const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message?.includes('Grace'));
   assert.match(grace?.text ?? '', /32\/40h/);
   await accept('Friday day needs 2 RNs');
   await accept('Put Grace on Friday day RN');
   const head = headChange(store);
   const before = world();
   const again = await say(grace?.message ?? '');
-  assert.match(again.details.proposal?.diff.added[0]?.reason ?? '', /overtime, 40 → 48h/);
+  assert.match(again.text, /A yes means [^.]*overtime, 40 → 48h/);
   assert.equal(headChange(store), head);
   assert.deepEqual(world(), before);
 });

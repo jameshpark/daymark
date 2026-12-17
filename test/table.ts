@@ -152,13 +152,19 @@ export const ROWS: Row[] = [
   // Someone the manager says agreed: availability and contracted hours stretch, nothing else does.
   {
     message: 'Nina Shah agreed to work Sun Dec 20 day RN',
-    expect: { write: ['+nina-shah 2026-12-20 day RN'] },
+    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
   },
-  { message: 'Nina agreed to work Sunday day', expect: { write: ['+nina-shah 2026-12-20 day RN'] } },
-  { message: 'Grace said yes to Sunday day as RN', expect: { write: ['+grace-lee 2026-12-20 day RN'] } },
+  {
+    message: 'Nina agreed to work Sunday day',
+    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
+  },
+  {
+    message: 'Grace said yes to Sunday day as RN',
+    expect: { write: ['offer grace-lee 2026-12-20 day RN none->agreed', '+grace-lee 2026-12-20 day RN'] },
+  },
   {
     message: 'Tessa agreed to work Sunday day',
-    expect: { asks: 'Tessa is out sick Sun Dec 20. Agreeing stretches usual availability' },
+    expect: { asks: 'Tessa is out sick Sun Dec 20. A yes can take back a no and stretch usual availability' },
   },
   {
     message: 'Owen agreed to work Sunday day',
@@ -410,7 +416,7 @@ export const ROWS: Row[] = [
   {
     message: "Nina's happy to pick up Sunday day",
     model: { call: ['agreed', { staff: 'Nina Shah', date: '2026-12-20', shift: 'day' }] },
-    expect: { write: ['+nina-shah 2026-12-20 day RN'] },
+    expect: { write: ['offer nina-shah 2026-12-20 day RN none->agreed', '+nina-shah 2026-12-20 day RN'] },
   },
   {
     message: 'Tessa can come in Sunday day after all',
@@ -552,7 +558,7 @@ export const down: Translator = {
   }),
 };
 
-/** A change as rows: "+staff date shift role[ skill]", "-...", "away staff start end kind", "rule day shift role a->b", "override date shift role a->b". */
+/** A change as rows: "+staff date shift role[ skill]", "-...", "away staff start end kind", "rule day shift role a->b", "override date shift role a->b", "offer staff date shift role a->b". */
 export function rowsOf(diff: Diff): string[] {
   const post = (sign: string) => (a: Diff['added'][number]) =>
     `${sign}${a.staffId} ${a.date} ${a.shift} ${a.role}${a.skill ? ` ${a.skill}` : ''}`;
@@ -571,6 +577,10 @@ export function rowsOf(diff: Diff): string[] {
       return `override ${o.date} ${o.shift} ${o.role} ${counts(o.before)}->${counts(o.after)}`;
     }),
     ...diff.availability.map((a) => `usual ${a.staffId} ${a.before.length}->${a.after.length}`),
+    ...diff.offers.map(
+      (o) =>
+        `offer ${o.staffId} ${o.post.date} ${o.post.shift} ${o.post.role} ${o.before ?? 'none'}->${o.after ?? 'none'}`,
+    ),
     ...diff.removed.map(post('-')),
     ...diff.added.map(post('+')),
   ];

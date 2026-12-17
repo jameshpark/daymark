@@ -122,7 +122,7 @@ test('"agreed" books past availability and hours, with the reason, and never pas
   ] as const) {
     const refused = planAgreed(w, staff(id), target);
     assert.equal(refused.ok, false, id);
-    assert.ok(!refused.ok && refused.reason.startsWith(`${says}. Agreeing stretches`), id);
+    assert.ok(!refused.ok && refused.reason.startsWith(`${says}. A yes can take back a no`), id);
   }
   const full = afterEdit(
     w,
@@ -136,6 +136,7 @@ test('"agreed" books past availability and hours, with the reason, and never pas
           rules: [],
           overrides: [],
           availability: [],
+          offers: [],
         },
   );
   assert.deepEqual(planAgreed(full, staff('tired'), target), {
@@ -162,7 +163,7 @@ test('fixes put the fewest people and changed shifts first, and say who has to a
       [
         'Ask Cy Test: usually off Tuesday days, 0/24h',
         "Needs Cy's OK; changes no existing shift",
-        'Cy Test agreed to work Tue Dec 15 day RN',
+        'Ask Cy Test to work Tue Dec 15 day RN',
       ],
       [
         'Move Ana from Tue Dec 15 evening to day, and Cy covers the evening (0/24h)',

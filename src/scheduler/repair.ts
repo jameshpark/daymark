@@ -91,9 +91,9 @@ export function noRepair(world: World, gap: Post): string {
 /** People listed to ask for one gap. */
 const ASKS = 3;
 
-/** "Nina Shah agreed to work Sun Dec 20 day RN": the command that books someone who said yes. */
-export function agreedCommand(staff: Staff, post: Post): string {
-  return `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+/** "Ask Nina Shah to work Sun Dec 20 day RN": the command that drafts an ask. */
+export function askCommand(staff: Staff, post: Post): string {
+  return `Ask ${staff.name} to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
 }
 
 /**
@@ -111,17 +111,10 @@ export function fixesFor(
     .slice(0, ASKS)
     .map((ask) => ({
       text: `Ask ${ask.staff.name}: ${describeAsk(ask, gap)}`,
-      ...(holder
-        ? {
-            cost: `Needs ${firstName(ask.staff)}'s OK; takes ${firstName(holder.staff)} off it`,
-            label: `Ask ${firstName(ask.staff)}`,
-            message: `Ask ${ask.staff.name} to cover for ${holder.staff.name} ${formatShift(gap.date, holder.held.shift)}`,
-          }
-        : {
-            cost: `Needs ${firstName(ask.staff)}'s OK; changes no existing shift`,
-            label: `${firstName(ask.staff)} agreed`,
-            message: agreedCommand(ask.staff, gap),
-          }),
+      cost: `Needs ${firstName(ask.staff)}'s OK; ${holder ? `takes ${firstName(holder.staff)} off it` : 'changes no existing shift'}`,
+      label: `Ask ${firstName(ask.staff)}`,
+      // A held shift isn't open to ask about until the holder's leave is recorded.
+      message: holder ? null : askCommand(ask.staff, gap),
       kind: 'ask' as const,
     }));
   const repair = findRepair(world, gap);

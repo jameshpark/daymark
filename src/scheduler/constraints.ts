@@ -20,11 +20,10 @@ import {
 } from '../domain/model';
 
 /**
- * A rule a person would break by taking a post. Role, certification, a no
- * they've already given for that post, leave, one shift a day and rest are
- * hard: nothing bends them. Usual availability and
- * contracted hours are askable: the person can agree to stretch them, and only
- * the manager's word that they did books past them.
+ * A rule a person would break by taking a post. Role, certification, leave, one
+ * shift a day and rest are hard: nothing bends them. A no they gave for this
+ * exact post, usual availability and contracted hours are askable: the person can
+ * change their mind or agree to stretch, and only the manager's word books past them.
  */
 export type Blocker =
   | { kind: 'role' }
@@ -36,10 +35,10 @@ export type Blocker =
   | { kind: 'rest'; date: IsoDate; shift: Shift; hours: number }
   | { kind: 'hours'; booked: number; max: number };
 
-export type Askable = Extract<Blocker, { kind: 'unavailable' | 'hours' }>;
+export type Askable = Extract<Blocker, { kind: 'declined' | 'unavailable' | 'hours' }>;
 
 export function isAskable(blocker: Blocker): blocker is Askable {
-  return blocker.kind === 'unavailable' || blocker.kind === 'hours';
+  return blocker.kind === 'declined' || blocker.kind === 'unavailable' || blocker.kind === 'hours';
 }
 
 /** Who works when and who is away, indexed by person. Planning code books and releases on its own copy. */
@@ -62,7 +61,7 @@ export class Bookings {
     return this.of(staffId).find((s) => s.date === date);
   }
 
-  /** They were asked about this dated shift and role and said no. */
+  /** They were asked about this exact post and said no. */
   declined(staffId: string, post: Post): boolean {
     return this.noes.has(noKey(staffId, post));
   }
@@ -89,7 +88,7 @@ export class Bookings {
   }
 }
 
-const noKey = (staffId: string, p: Post) => `${staffId} ${p.date} ${p.shift} ${p.role}`;
+const noKey = (staffId: string, p: Post) => `${staffId} ${p.date} ${p.shift} ${p.role} ${p.skill}`;
 
 function span(date: IsoDate, shift: Shift): [number, number] {
   const start = dayNumber(date) * 24 + SHIFT_INFO[shift].start;
@@ -135,9 +134,14 @@ function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Bloc
   if (booked + SHIFT_HOURS > staff.maxHours) yield { kind: 'hours', booked, max: staff.maxHours };
 }
 
-/** The first rule taking the post would break, or null when the person can simply take it. */
-export function findBlocker(bookings: Bookings, staff: Staff, post: Post): Blocker | null {
-  return blockers(bookings, staff, post).next().value ?? null;
+/**
+ * The first rule taking the post would break, or null when the person can simply
+ * take it. `named`: the manager picked this person, which overrides a no they gave.
+ */
+export function findBlocker(bookings: Bookings, staff: Staff, post: Post, named = false): Blocker | null {
+  for (const blocker of blockers(bookings, staff, post))
+    if (!named || blocker.kind !== 'declined') return blocker;
+  return null;
 }
 
 /** The first rule taking the post would break that no agreement bends. */

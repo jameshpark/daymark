@@ -114,7 +114,7 @@ const overtime = (a: Ask) => a.hours + SHIFT_HOURS > OVERTIME_HOURS;
  * Who the manager could ask for a post nobody can simply take: people only
  * askable rules stop. PRN staff first, since picking up extra shifts is what
  * they're on the team for, then the lowest share of contracted hours, with
- * overtime last.
+ * overtime later and anyone who already said no to this post last.
  */
 export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post): Ask[] {
   const asks: Ask[] = [];
@@ -123,9 +123,10 @@ export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post
     if (stretched) asks.push({ ...candidate(bookings, person, post), stretched });
   }
   const prn = (a: Ask) => Number(a.staff.employment !== 'prn');
+  const no = (a: Ask) => Number(a.stretched.some((b) => b.kind === 'declined'));
   const rest = KEYS.filter(([key]) => key !== 'core').map(([, compare]) => compare);
   return asks.sort((a, b) => {
-    const first = Number(overtime(a)) - Number(overtime(b)) || prn(a) - prn(b);
+    const first = no(a) - no(b) || Number(overtime(a)) - Number(overtime(b)) || prn(a) - prn(b);
     return first || rest.reduce((order, compare) => order || compare(a, b), 0);
   });
 }
@@ -133,6 +134,7 @@ export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post
 /** What taking `post` stretches: "usually off Sunday days", "past contract, 24 → 32h", "overtime, 40 → 48h". */
 export function describeStretch(stretched: readonly Askable[], post: Post): string[] {
   return stretched.map((b) => {
+    if (b.kind === 'declined') return 'said no';
     if (b.kind === 'unavailable')
       return `usually off ${WEEKDAY_NAMES[weekdayOf(post.date) - 1]} ${post.shift}s`;
     const after = b.booked + SHIFT_HOURS;

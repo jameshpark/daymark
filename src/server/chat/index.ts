@@ -164,7 +164,10 @@ const bare = (text: string) =>
 function chosen(store: Store, message: string): Choice | null {
   const last = listMessages(store).at(-1);
   if (last?.role !== 'assistant') return null;
-  return last.details.choices?.find((c) => bare(c.label) === bare(message)) ?? null;
+  return (
+    last.details.choices?.find((c) => bare(c.label) === bare(message) || bare(c.message) === bare(message)) ??
+    null
+  );
 }
 
 function nothingToCancel(store: Store): Outcome {
@@ -212,7 +215,7 @@ export async function respond(
   if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
 
   const choice = chosen(store, message);
-  const call = request.call ?? choice?.call;
+  const call = choice?.call;
   if (call && isOperation(call.operation)) {
     const local: Interpretation = { kind: 'call', name: call.operation, input: call.input };
     return runTurn(store, turn, propose(local, { intent: 'command', local, read: true }, ctx, request.head));

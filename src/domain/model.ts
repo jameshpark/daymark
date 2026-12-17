@@ -132,21 +132,16 @@ export const offerStatusSchema = z.enum(OFFER_STATUSES);
 export type OfferStatus = z.infer<typeof offerStatusSchema>;
 
 /**
- * The manager asked someone to work one dated post, and what they said. `holder`
- * is whose shift it is when someone is leaving it, and `kind` why they're out
- * when they're out at all; with no holder the post was simply open. A yes books
- * exactly this post, and a no keeps them off it.
+ * The manager asked someone to work one exact post, by date, shift, role and
+ * certification, and what they said. A yes books that post and no other; a no
+ * puts them last for it. Why anyone is away is an absence, never part of an offer.
  */
 export interface Offer {
   id: number;
   staffId: string;
   post: Post;
-  holderId: string | null;
-  kind: AbsenceKind | null;
   status: OfferStatus;
 }
-export type OfferDraft = Omit<Offer, 'id' | 'status'>;
-
 /** Every row the scheduler reasons over. Small enough to load whole for each turn. */
 export interface World {
   staff: readonly Staff[];
@@ -194,6 +189,15 @@ export interface OverrideChange {
   after: RuleCounts | null;
 }
 
+/** An offer as it changes; a null side is no row. New rows have no id until they're written. */
+export interface OfferChange {
+  id: number | null;
+  staffId: string;
+  post: Post;
+  before: OfferStatus | null;
+  after: OfferStatus | null;
+}
+
 /** Someone's usual availability, whole, before and after. */
 export interface AvailabilityChange {
   staffId: string;
@@ -211,4 +215,5 @@ export interface Edit {
   rules: RuleChange[];
   overrides: OverrideChange[];
   availability: AvailabilityChange[];
+  offers: OfferChange[];
 }

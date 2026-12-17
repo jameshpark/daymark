@@ -109,21 +109,16 @@ CREATE TABLE message (
   details    TEXT NOT NULL
 );
 
--- Who the manager asked to work a dated post and what they answered. holder_id is
--- whose shift it was and kind why they're out, when someone was leaving it.
+-- Who the manager asked to work one exact post and what they answered. Written
+-- and undone through the change log like every other fact.
 CREATE TABLE offer (
-  id        INTEGER PRIMARY KEY,
-  at        TEXT NOT NULL,
-  staff_id  TEXT NOT NULL REFERENCES staff (id),
-  date      TEXT NOT NULL,
-  shift     TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
-  role      TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
-  skill     TEXT CHECK (skill IN ${among(SKILLS)}),
-  holder_id TEXT REFERENCES staff (id),
-  kind      TEXT CHECK (kind IN ${among(ABSENCE_KINDS)}),
-  status    TEXT NOT NULL CHECK (status IN ${among(OFFER_STATUSES)}),
-  CHECK (kind IS NULL OR holder_id IS NOT NULL),
-  CHECK (holder_id IS NULL OR holder_id <> staff_id)
+  id       INTEGER PRIMARY KEY,
+  staff_id TEXT NOT NULL REFERENCES staff (id),
+  date     TEXT NOT NULL,
+  shift    TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
+  role     TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
+  skill    TEXT CHECK (skill IN ${among(SKILLS)}),
+  status   TEXT NOT NULL CHECK (status IN ${among(OFFER_STATUSES)})
 );
 
 -- The demo's today, written when the demo is seeded, so the story reads the same on any day.
@@ -134,7 +129,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 5;
+const VERSION = 6;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

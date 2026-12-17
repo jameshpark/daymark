@@ -73,17 +73,17 @@ async function tour(wall: Date) {
       [
         'Ask Nina Shah: usually off Sunday days, 8/24h',
         "Needs Nina's OK; changes no existing shift",
-        'Nina agreed',
+        'Ask Nina',
       ],
       [
         'Ask James Wu: usually off Sunday days, 24/32h',
         "Needs James's OK; changes no existing shift",
-        'James agreed',
+        'Ask James',
       ],
       [
         'Ask Grace Lee: usually off Sunday days, 32/40h',
         "Needs Grace's OK; changes no existing shift",
-        'Grace agreed',
+        'Ask Grace',
       ],
       [
         'Move Owen from Sun Dec 20 night to day, and Nina covers the night (8/24h, prefers nights)',
@@ -92,8 +92,10 @@ async function tour(wall: Date) {
       ],
     ],
   );
-  assert.equal(fixes[0]?.message, 'Nina Shah agreed to work Sun Dec 20 day RN');
-  const agreed = await send(fixes[0]?.message ?? '');
+  assert.equal(fixes[0]?.message, 'Ask Nina Shah to work Sun Dec 20 day RN');
+  const ask = await send(fixes[0]?.message ?? '');
+  assert.equal(ask.messages.at(-1)?.details.outreach?.to, 'Nina Shah');
+  const agreed = await send('Nina agreed to work Sun Dec 20 day RN');
   assert.equal(
     agreed.reply,
     "Nina agreed to work Sun Dec 20 day RN. Nina's Sun Dec 20 day would have no backup. One trade gives it one: Owen Brooks takes Elena's Sat Dec 19 night (Owen 16 → 24h of 40h), so Elena could cover Nina. It changes Elena's and Owen's shifts.",
@@ -557,28 +559,19 @@ test('asking someone drafts a message and books nothing; a request off is an app
   const say = async (message: string) =>
     (await respond(store, null, { message, head: headChange(store), week: MON }, NOW)).messages.at(-1);
 
-  const lily = await say('Ask Lily to cover for Maria Saturday');
-  assert.match(
-    lily?.text ?? '',
-    /^No: Lily isn't certified for memory care\. Instead: Caleb Reed .* and Ben Hall .* could\.$/,
-  );
+  const lily = await say('Ask Tessa to work Sunday day');
+  assert.match(lily?.text ?? '', /^No: Tessa is out sick Sun Dec 20\. .*Instead: /);
   const nina = await say('Check with Nina about Sunday day RN');
   assert.deepEqual(nina?.details.outreach, {
     to: 'Nina Shah',
     text: 'Hi Nina, could you work Sun Dec 20 day (7am-3pm) as RN? Let me know either way.',
   });
-  assert.deepEqual(nina?.details.suggestion, {
-    label: 'Nina agreed',
-    message: 'Nina Shah agreed to work Sun Dec 20 day RN',
-  });
-  const caleb = await say("See if Caleb can cover Maria's Saturday");
-  assert.equal(caleb?.details.suggestion?.message, 'Caleb Reed agreed to work Sat Dec 19 day CNA');
-  // The message to the person asked never says why the shift is open.
-  assert.doesNotMatch(caleb?.details.outreach?.text ?? '', /Maria|sick/);
-  assert.match(
-    (await say('Caleb said no'))?.text ?? '',
-    /^OK, Caleb said no to Sat Dec 19 day CNA · memory care for Maria\. Nothing is booked\. Who could instead: Ben Hall \([^)]*\) could\.$/,
+  assert.deepEqual(
+    nina?.details.choices?.map((c) => c.label),
+    ['Mark as asked', 'Nina agreed', 'Nina said no'],
   );
+  const caleb = await say("See if Caleb can cover Maria's Saturday");
+  assert.match(caleb?.text ?? '', /^No change made\. Maria Garcia is still on Sat Dec 19 day CNA/);
   for (const reply of [lily, nina, caleb]) assert.equal(reply?.details.proposal, undefined);
 
   const request = await say('Sam requested Friday off');
@@ -590,12 +583,12 @@ test('asking someone drafts a message and books nothing; a request off is an app
   assert.deepEqual(have?.details.choices, [
     { label: 'Make it the rule', message: 'Saturdays need 3 CNAs on day shift' },
   ]);
-  // Asks and answers are recorded; the schedule itself is untouched.
-  assert.deepEqual({ ...world(), offers: [] }, { ...before, offers: [] });
+  // Drafting asks records nothing.
+  assert.deepEqual(world(), before);
   assert.equal(headChange(store), 0);
 });
 
-test('a manager decision: a refused cover, an ask, a no, a yes after another change, then apply, refill and undo', async () => {
+test('a manager decision: a refused cover, a held post, a handoff after another change, then apply, refill and undo', async () => {
   const { store, world, holder } = await demo();
   const sat = '2026-12-19';
   const say = async (message: string) => {
@@ -636,16 +629,12 @@ test('a manager decision: a refused cover, an ask, a no, a yes after another cha
   await agree('refused cover');
 
   const askCaleb = await say('Ask Caleb to cover for Maria Saturday');
-  assert.equal(askCaleb.details.outreach?.to, 'Caleb Reed');
-  await say('Caleb said no');
+  assert.match(askCaleb.text, /^No change made\. Maria Garcia is still on Sat Dec 19 day CNA/);
   assert.equal(headChange(store), 0);
-  await agree('declined');
+  await agree('held post');
 
-  const askBen = await say('Ask Ben to cover for Maria Saturday');
-  const yes = askBen.details.suggestion?.message ?? '';
-  assert.equal(yes, 'Ben Hall agreed to work Sat Dec 19 day CNA');
-
-  // Something unrelated lands before Ben answers: his yes is planned against the schedule as it is then.
+  const yes = "Give Maria's Saturday to Ben";
+  // Something unrelated lands first: the handoff is planned against the schedule as it is then.
   const swap = await say('Swap Jordan and Priya on Tuesday');
   assert.ok(decide(swap)?.change);
   const plan = await say(yes);

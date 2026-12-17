@@ -174,58 +174,41 @@ test('a booked worker who "can\'t work" a day is a call-out preview', async () =
   );
 });
 
-test('a no keeps that person off the post: the reply names who is next and the fill skips them', async () => {
+test('a no keeps that person last for the post: the reply names who is next and the fill skips them', async () => {
   const c = await conversation();
   const ask = await c.say('Ask Hannah to work Thursday day');
   assert.equal(ask.details.outreach?.to, 'Hannah Schmidt');
+  assert.deepEqual(c.world().offers, []);
+
+  const no = await c.press(ask, 'Hannah said no');
+  assert.equal(no.text, 'Hannah Schmidt said no to Thu Dec 17 day CNA');
+  const next = no.details.notes?.join(' ') ?? '';
+  assert.match(next, /^Who could instead: Jordan Park/);
+  assert.doesNotMatch(next, /Hannah Schmidt \(/);
+  c.apply();
   assert.deepEqual(
     c.world().offers.map((o) => [o.staffId, o.post.date, o.post.shift, o.post.role, o.status]),
-    [['hannah-schmidt', '2026-12-17', 'day', 'CNA', 'asked']],
+    [['hannah-schmidt', '2026-12-17', 'day', 'CNA', 'declined']],
   );
 
-  const no = await c.say('Hannah said no');
-  assert.match(
-    no.text,
-    /^OK, Hannah said no to Thu Dec 17 day CNA\. Nothing is booked\. Who could instead: Jordan Park/,
-  );
-  assert.doesNotMatch(no.text, /Hannah Schmidt \(/);
-  assert.equal(no.details.suggestion?.message, 'Ask Jordan Park to work Thu Dec 17 day CNA');
-  assert.deepEqual(
-    c.world().offers.map((o) => o.status),
-    ['declined'],
-  );
-  assert.equal(c.head(), 0);
-
-  assert.doesNotMatch((await c.say('Who can cover Thursday day CNA?')).text, /Hannah/);
-  assert.match(
-    (await c.say('Ask Hannah to work Thursday day')).text,
-    /^No: Hannah already said no to Thu Dec 17 day/,
-  );
+  const who = (await c.say('Who can cover Thursday day CNA?')).text;
+  assert.ok(!who.includes('Hannah') || /Hannah Schmidt[^.]*said no/.test(who), who);
+  assert.match((await c.say('Ask Hannah to work Thursday day')).text, /Hannah said no to it before/);
   await c.say('Fill Thursday');
   c.apply();
   assert.deepEqual(c.holders('2026-12-17', 'day', 'CNA').includes('hannah-schmidt'), false);
   assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('jordan-park'));
 });
 
-test('a yes books exactly the post asked about, and covering PTO logs PTO', async () => {
+test('a held shift is not open to ask about: leave comes first, and its preview shows the cover', async () => {
   const c = await conversation();
-  const ask = await c.say("Ask Ben to cover Maria's PTO Saturday");
-  assert.equal(ask.details.suggestion?.message, 'Ben Hall agreed to work Sat Dec 19 day CNA');
-  const [offer] = c.world().offers;
-  assert.deepEqual(offer && [offer.staffId, offer.holderId, offer.kind, offer.post.shift, offer.post.skill], [
-    'ben-hall',
-    'maria-garcia',
-    'pto',
-    'day',
-    'memory_care',
-  ]);
-
-  const yes = await c.say('Ben agreed');
-  assert.equal(yes.text, 'Maria Garcia on PTO Sat Dec 19; Ben covers');
-  assert.equal(c.world().offers[0]?.status, 'asked', 'a preview records nothing');
+  const held = await c.say("Ask Ben to cover Maria's PTO Saturday");
+  assert.match(held.text, /^No change made\. Maria Garcia is still on Sat Dec 19 day CNA/);
+  assert.deepEqual(c.world().offers, []);
+  assert.equal(c.pending(), null);
+  const leave = await c.press(held, 'Maria is on PTO');
+  assert.match(leave.text, /^Maria Garcia on PTO Sat Dec 19/);
   c.apply();
-  assert.ok(c.holders('2026-12-19', 'day', 'CNA').includes('ben-hall'));
-  assert.ok(!c.holders('2026-12-19', 'day', 'CNA').includes('maria-garcia'));
   assert.deepEqual(
     c
       .world()
@@ -233,31 +216,45 @@ test('a yes books exactly the post asked about, and covering PTO logs PTO', asyn
       .map((a) => [a.start, a.end, a.kind]),
     [['2026-12-19', '2026-12-19', 'pto']],
   );
-  assert.equal(c.world().offers[0]?.status, 'agreed');
 });
 
-test('asking with no reason given hands the shift over and invents no absence', async () => {
+test('a yes books exactly the post asked about; asking stores nothing until it is marked', async () => {
   const c = await conversation();
-  await c.say('Ask Ben to cover for Maria Saturday');
-  assert.equal((await c.say('Ben said yes')).text, "Ben takes Maria's Sat Dec 19 day");
+  const head = c.head();
+  const draft = await c.say('Ask Rose to work Thursday day');
+  assert.match(draft.details.outreach?.text ?? '', /^Hi Rose, could you work Thu Dec 17 day/);
+  assert.deepEqual(c.world().offers, [], 'a draft records nothing');
+  assert.equal(c.head(), head);
+  await c.press(draft, 'Mark as asked');
+  assert.deepEqual(c.world().offers, [], 'a preview records nothing');
   c.apply();
-  assert.ok(c.holders('2026-12-19', 'day', 'CNA').includes('ben-hall'));
+  const [offer] = c.world().offers;
   assert.deepEqual(
-    c.world().absences.filter((a) => a.staffId === 'maria-garcia'),
-    [],
+    offer && [offer.staffId, offer.post.date, offer.post.shift, offer.post.role, offer.status],
+    ['rose-baker', '2026-12-17', 'day', 'CNA', 'asked'],
   );
+
+  await c.say('Rose agreed');
+  assert.equal(c.world().offers[0]?.status, 'asked', 'a preview records nothing');
+  c.apply();
+  assert.ok(c.holders('2026-12-17', 'day', 'CNA').includes('rose-baker'));
+  assert.equal(c.world().offers[0]?.status, 'agreed');
+  await c.say('undo');
+  assert.equal(c.world().offers[0]?.status, 'asked', 'Undo takes the yes back with the booking');
+  assert.ok(!c.holders('2026-12-17', 'day', 'CNA').includes('rose-baker'));
 });
 
 test('a yes after the post was filled another way books nothing and asks again', async () => {
   const c = await conversation();
-  await c.say('Ask Rose to work Thursday day');
+  await c.press(await c.say('Ask Rose to work Thursday day'), 'Mark as asked');
+  c.apply();
   await c.say('Put Hannah on Thursday day');
   c.apply();
   const head = c.head();
   const stale = await c.say('Rose agreed');
   assert.equal(
     stale.text,
-    "Nothing changed. Rose was asked about Thu Dec 17 day CNA, and it's changed since: Thu Dec 17 day has no open CNA post. Ask Rose again about what's open now?",
+    "Nothing changed. Rose was asked about Thu Dec 17 day CNA, and it's changed since: that post isn't open anymore. Ask Rose again about what's open now?",
   );
   assert.equal(stale.details.proposal, undefined);
   assert.equal(c.pending(), null);
@@ -270,7 +267,11 @@ test('a yes after the post was filled another way books nothing and asks again',
 
 test('"can\'t work" is a no to the ask when free that day, and asks which when also booked', async () => {
   const c = await conversation();
-  await c.say('Ask Rose to work Thursday day');
+  assert.match(
+    (await c.say('I asked Rose about Thursday day')).text,
+    /^Asked Rose Baker about Thu Dec 17 day CNA/,
+  );
+  c.apply();
   const evening = coverageOn(c.world(), '2026-12-17').find((x) => x.shift === 'evening' && x.role === 'CNA');
   await c.say(`Thursdays need ${(evening?.rule.total ?? 0) + 1} CNAs on evening shift`);
   c.apply();
@@ -281,8 +282,11 @@ test('"can\'t work" is a no to the ask when free that day, and asks which when a
     ['2026-12-17 evening CNA'],
   );
   assert.deepEqual(
-    c.world().offers.map((o) => o.status),
-    ['asked'],
+    c.world().offers.map((o) => [o.post.shift, o.status]),
+    [
+      ['day', 'asked'],
+      ['evening', 'agreed'],
+    ],
   );
 
   const head = c.head();
@@ -293,18 +297,19 @@ test('"can\'t work" is a no to the ask when free that day, and asks which when a
   );
   assert.deepEqual(
     which.details.choices?.map((x) => x.message),
-    ['Rose Baker called out sick Thu Dec 17', 'Rose Baker said no to Thu Dec 17 day'],
+    ['Rose Baker called out sick Thu Dec 17', 'Rose Baker said no to Thu Dec 17 day CNA'],
   );
   assert.equal(c.head(), head);
   assert.equal(c.pending(), null);
 
   assert.match(
-    (await c.say('Rose Baker said no to Thu Dec 17 day')).text,
-    /^OK, Rose said no to Thu Dec 17 day CNA/,
+    (await c.press(which, 'No to Thu Dec 17 day CNA')).text,
+    /^Rose Baker said no to Thu Dec 17 day CNA/,
   );
+  c.apply();
   assert.deepEqual(
     c.world().offers.map((o) => o.status),
-    ['declined'],
+    ['declined', 'agreed'],
   );
   assert.deepEqual(
     c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-17')),
@@ -312,7 +317,7 @@ test('"can\'t work" is a no to the ask when free that day, and asks which when a
   );
 });
 
-test('a no-backup post offers asks that work today: ask, then a yes takes the holder off', async () => {
+test('a held post has no ask to draft: its holder is off it first', async () => {
   const c = await conversation();
   await c.say('Fill all open shifts');
   c.apply();
@@ -324,25 +329,10 @@ test('a no-backup post offers asks that work today: ask, then a yes takes the ho
   const held = world.assignments.find((a) => thin.includes(a.id));
   assert.ok(held, 'the seed has a post with no direct backup');
   const holder = world.staff.find((s) => s.id === held.staffId);
-  const v = inspectView(world, held);
-  const [ask] = v.fixes;
+  const [ask] = inspectView(world, held).fixes;
   assert.equal(ask?.kind, 'ask');
-  assert.match(ask?.message ?? '', new RegExp(`^Ask .* to cover for ${holder?.name} `));
+  assert.equal(ask?.message, null);
   assert.match(ask?.cost ?? '', new RegExp(`takes ${holder?.name.split(' ')[0]} off it$`));
-
-  const drafted = await c.say(ask?.message ?? '');
-  const to = drafted.details.outreach?.to ?? '';
-  assert.ok(to);
-  await c.say(`${to.split(' ')[0]} agreed`);
-  c.apply();
-  const after = c.world().assignments.filter((a) => a.date === held.date && a.shift === held.shift);
-  const id = (name: string) => c.world().staff.find((s) => s.name === name)?.id;
-  assert.ok(after.some((a) => a.staffId === id(to)));
-  assert.ok(!after.some((a) => a.staffId === held.staffId));
-  assert.deepEqual(
-    c.world().absences.filter((a) => a.staffId === held.staffId && a.start === held.date),
-    [],
-  );
 });
 
 test('a preview that leaves a post with no backup offers one trade that gives it one, drafted once applied', async () => {
@@ -629,29 +619,6 @@ test("undoing a draft week's first fill tells nobody they're off, and the screen
   assert.equal(back.change && whoToTell(back.change.diff, staff, '2026-12-16').notices.length, 2);
 });
 
-test('a yes to an ask whose post has moved since books nothing and offers to ask again', async () => {
-  const c = await conversation(null, new Date(2026, 11, 14, 9));
-  const ask = await c.say('Ask Rose to cover for Jordan Tuesday');
-  assert.deepEqual(ask.details.suggestion, {
-    label: 'Rose agreed',
-    message: 'Rose Baker agreed to work Tue Dec 15 day CNA',
-  });
-  await c.say('Swap Jordan and Priya Tuesday');
-  c.apply();
-  const head = c.head();
-  const yes = await c.say('Rose Baker agreed to work Tue Dec 15 day CNA');
-  assert.equal(
-    yes.text,
-    "Nothing changed. Rose was asked about Tue Dec 15 day CNA for Jordan, and it's changed since: Tue Dec 15 day has no open CNA post. Ask Rose again about what's open now?",
-  );
-  assert.equal(yes.details.proposal, undefined);
-  assert.equal(c.head(), head);
-  assert.deepEqual(
-    c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-15')),
-    [],
-  );
-});
-
 test("a manager's everyday questions and requests read as meant with no model", async () => {
   const c = await conversation();
   const cases: [string, string | RegExp][] = [
@@ -673,7 +640,7 @@ test("a manager's everyday questions and requests read as meant with no model", 
     ],
     [
       'Maria needs Saturday off, ask Ben to cover',
-      'Asking Ben Hall books nothing, so which first: log Maria Garcia out and fill it now, or ask Ben Hall before anything changes?',
+      "Maria Garcia's shift isn't open to ask Ben Hall about until it's logged as leave. Log it first? The preview shows who could cover, and you can ask Ben Hall about anything it leaves open.",
     ],
     [
       'Make Hana available on weekends',

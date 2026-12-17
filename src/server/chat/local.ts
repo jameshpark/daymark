@@ -812,8 +812,6 @@ function namedKind(scope: Scope): AbsenceKind | null {
   if (words.has('sick') || words.has('ill')) return 'sick';
   return words.has('pto') || words.has('vacation') ? 'pto' : null;
 }
-/** How an ask names someone's leave so it reads back as the same kind. */
-const LEAVE: Record<AbsenceKind, string> = { sick: 'sick leave', pto: 'PTO', personal: 'personal leave' };
 function askStaff(p: Parts): Interpretation | null {
   const [to, w] = [p.name('to'), when(p, 'when')];
   const absent = p.name('who') ?? p.name('whose') ?? p.name('who2') ?? p.name('who3');
@@ -826,14 +824,12 @@ function askStaff(p: Parts): Interpretation | null {
       ? `cover for ${absent} ${d}`
       : `work ${d}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
   const date = oneDate(w, `Which day should I ask ${to} about?`, (d) => `Ask ${to} to ${what(d)}`);
-  const kind = absent ? namedKind(p.scope) : null;
   return call('ask_staff', {
     staff: to,
     date,
     ...(shift ? { shift } : {}),
     ...(role ? { role } : {}),
     ...(absent ? { absent } : {}),
-    ...(kind ? { kind } : {}),
   });
 }
 const REACH =
@@ -847,7 +843,22 @@ OUTREACH.push([
   ),
   askStaff,
 ]);
-// "Sam is out Friday, ask Lily to cover", "Sam needs Friday off, ask Lily to cover": two steps, so it asks which comes first.
+// "I asked Caleb about Saturday day CNA": the ask is out, so it's recorded as waiting.
+OUTREACH.push([
+  new RegExp(
+    `^(?:i|we) (?:asked|texted|messaged|called|pinged|checked with) (?<to>${N})${IF_THEY}${WILLING}(?: ${DOING})? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?$`,
+  ),
+  (p) => {
+    const [to, w] = [p.name('to'), when(p, 'when')];
+    const roles = [...p.take('role'), ...p.take('role2')].flatMap((t) => (t.kind === 'r' ? [t.role] : []));
+    const [role, ...moreRoles] = [...new Set([...roles, ...w.roles])];
+    const [shift, ...moreShifts] = w.shifts;
+    if (moreRoles.length || moreShifts.length) return null;
+    const date = oneDate(w, `Which day did you ask ${to} about?`, (d) => `I asked ${to} about ${d}`);
+    return call('asked', { staff: to, date, ...(shift ? { shift } : {}), ...(role ? { role } : {}) });
+  },
+]);
+// "Sam is out Friday, ask Lily to cover": Sam's shift isn't open to ask about until Sam is logged out.
 OUTREACH.push([
   new RegExp(
     `^(?<who>${N}) (?:(?:${OUT})(?: (?:on|for|from))?|(?<needs>needs|wants|requested|asked for|is taking|will take)) (?<when>${WHEN})(?<off> off)?(?: (?:and|so|then))* (?:ask|check with|see if) (?<to>${N})(?: (?:to|can|if (?:she|he|they) can))? ${DOING}(?: (?:for (?:her|him|them)|it|her shift|his shift|their shift))?$`,
@@ -855,14 +866,12 @@ OUTREACH.push([
   (p) => {
     if (p.matched('needs') !== p.matched('off')) return null;
     const [who, to, w] = [p.name('who'), p.name('to'), when(p, 'when')];
-    const days = formatDates(w.dates);
     throw new Ask(
-      `Asking ${to} books nothing, so which first: log ${who} out and fill it now, or ask ${to} before anything changes?`,
+      `${who}'s shift isn't open to ask ${to} about until it's logged as leave. Log it first? The preview shows who could cover, and you can ask ${to} about anything it leaves open.`,
       [
-        { label: `Log ${who} out, find cover`, message: `${who} ${ABSENT[absenceKind(p.scope)]} ${days}` },
         {
-          label: `Ask ${to} first`,
-          message: `Ask ${to} to cover ${who}'s ${LEAVE[absenceKind(p.scope)]} ${days}`,
+          label: `Log ${who} out`,
+          message: `${who} ${ABSENT[absenceKind(p.scope)]} ${formatDates(w.dates)}`,
         },
       ],
     );

@@ -68,6 +68,7 @@ for (const monday of [MON, '2026-12-28']) {
       rules: [],
       overrides: [],
       availability: [],
+      offers: [],
     });
     const gap = gaps[0]?.post;
     assert.ok(gap);

@@ -23,9 +23,7 @@ import {
   type AssignmentDraft,
   type CoverageRule,
   type IsoDate,
-  type Offer,
-  type OfferDraft,
-  type OfferStatus,
+  type OfferChange,
   type OverrideChange,
   type Staff,
   type UsualShift,
@@ -86,8 +84,6 @@ const offerRow = z.object({
   shift: shiftSchema,
   role: roleSchema,
   skill: skillSchema.nullable(),
-  holder_id: z.string().nullable(),
-  kind: absenceKindSchema.nullable(),
   status: offerStatusSchema,
 });
 
@@ -131,25 +127,31 @@ export function loadWorld(store: Store): World {
       id: o.id,
       staffId: o.staff_id,
       post: { date: o.date, shift: o.shift, role: o.role, skill: o.skill },
-      holderId: o.holder_id,
-      kind: o.kind,
       status: o.status,
     })),
   };
 }
 
-/** Records that the manager asked someone about a post. */
-export function insertOffer(store: Store, o: OfferDraft): Offer {
+/** Writes one offer change: a new row (or one restored under its old id), a new status, or the row gone. */
+export function saveOffer(store: Store, o: OfferChange): number {
+  if (o.after === null) {
+    store.run('DELETE FROM offer WHERE id = ?', [o.id]);
+    return o.id ?? 0;
+  }
+  if (o.before !== null) {
+    store.run('UPDATE offer SET status = ? WHERE id = ?', [o.after, o.id]);
+    return o.id ?? 0;
+  }
   const { post } = o;
-  const id = store.run(
-    "INSERT INTO offer (at, staff_id, date, shift, role, skill, holder_id, kind, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asked')",
-    [new Date().toISOString(), o.staffId, post.date, post.shift, post.role, post.skill, o.holderId, o.kind],
-  );
-  return { ...o, id, status: 'asked' };
-}
-
-export function saveOfferStatus(store: Store, id: number, status: OfferStatus): void {
-  store.run('UPDATE offer SET status = ? WHERE id = ?', [status, id]);
+  return store.run('INSERT INTO offer VALUES (?, ?, ?, ?, ?, ?, ?)', [
+    o.id,
+    o.staffId,
+    post.date,
+    post.shift,
+    post.role,
+    post.skill,
+    o.after,
+  ]);
 }
 
 /** The demo's today, when the database was seeded as a demo. */
