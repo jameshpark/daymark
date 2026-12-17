@@ -556,6 +556,13 @@ function leftover(scope: Scope): Interpretation {
       text: `Say who you mean by name. I read each message on its own, so I don't know who "${pronoun}" is.`,
     };
   }
+  if (/^(@d\d+ ?)+$/.test(scope.shape)) {
+    const when = formatDates(scope.dates);
+    return {
+      kind: 'reply',
+      text: `I read each message on its own, so say what should happen on ${when}, like "Maria is out ${when}" or "Fill ${when}".`,
+    };
+  }
   if (scope.roles && RELATIVE.test(scope.shape)) {
     return { kind: 'reply', text: 'Give the total per shift, like "Friday nights need 2 RNs".' };
   }

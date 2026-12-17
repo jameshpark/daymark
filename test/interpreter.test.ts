@@ -335,6 +335,11 @@ const asks: [string, string, string[]][] = [
     [],
   ],
   [
+    'December 26',
+    'I read each message on its own, so say what should happen on Sat Dec 26, like "Maria is out Sat Dec 26" or "Fill Sat Dec 26".',
+    [],
+  ],
+  [
     'Put her on nights',
     'Say who you mean by name. I read each message on its own, so I don\'t know who "her" is.',
     [],
