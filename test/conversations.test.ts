@@ -930,3 +930,15 @@ test('someone only their hours or usual days keep off a post is a yes if they ag
   assert.match(caleb.text, /Ask Caleb Reed: overtime, 40 → 48h/);
   assert.match((await c.say('Can Lily cover for Maria Saturday?')).text, /^No: /);
 });
+
+test('a no to a named shift is recorded even when the ask was made off the app', async () => {
+  const c = await conversation();
+  assert.deepEqual(c.world().offers, []);
+  const no = await c.say('Hannah Schmidt said no to Thu Dec 17 day CNA');
+  assert.equal(no.text, 'Hannah Schmidt said no to Thu Dec 17 day CNA');
+  c.apply();
+  assert.deepEqual(
+    c.world().offers.map((o) => [o.staffId, o.post.date, o.post.shift, o.post.role, o.status]),
+    [['hannah-schmidt', '2026-12-17', 'day', 'CNA', 'declined']],
+  );
+});

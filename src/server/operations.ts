@@ -1034,6 +1034,12 @@ export const OPERATIONS = {
         const post = { date: input.date, shift: input.shift, role: input.role, skill: input.skill };
         return decline(world, staff, null, post);
       }
+      // A shift named without its role reads as the post they'd have been asked about, as an ask does.
+      if (input.date && input.shift) {
+        editable(ctx, [input.date]);
+        const booking = postToAsk(world, staff, { ...input, date: input.date });
+        if (typeof booking !== 'string') return decline(world, staff, null, postOf(booking));
+      }
       const when = input.date
         ? ` for ${input.shift ? formatShift(input.date, input.shift) : formatDay(input.date)}`
         : '';
