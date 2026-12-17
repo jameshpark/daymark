@@ -416,7 +416,8 @@ select:hover {
 }
 .draft-note button,
 .options button,
-.fix button {
+.fix button,
+.choice {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -431,7 +432,8 @@ select:hover {
 }
 .draft-note button:hover,
 .options button:hover,
-.fix button:hover {
+.fix button:hover,
+.choice:hover {
   border-color: var(--pine-bright);
   background: #f1f9f5;
 }
@@ -965,7 +967,8 @@ h2 {
   font-size: 12px;
   color: var(--muted);
 }
-.line.add i {
+.line.add i,
+.line.filled i {
   color: #0d6a52;
   background: #d9f1e6;
 }
@@ -1015,11 +1018,16 @@ h2 {
   text-align: left;
   color: var(--pine);
 }
+.drafts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 16px 35px;
+}
 .suggestion {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin: -6px 0 16px 35px;
   padding: 8px 14px;
   border-radius: 10px;
   font-size: 13px;
@@ -1335,7 +1343,7 @@ article section h3::before {
     padding-block: 4px;
   }
   .card,
-  .suggestion {
+  .drafts {
     margin-left: 0;
   }
   .ghost,
@@ -1654,7 +1662,7 @@ article section h3::before {
     padding: 14px;
   }
   .card,
-  .suggestion {
+  .drafts {
     margin-left: 0;
   }
   form {

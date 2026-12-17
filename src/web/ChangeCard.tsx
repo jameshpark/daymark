@@ -5,8 +5,8 @@ import { ABSENCE_PHRASE, ROLE_LABEL, WEEKDAY_NAMES, type Absence, type Assignmen
 import { describePost } from '../domain/text';
 import { shortName } from './ui';
 
-type Tone = 'add' | 'remove' | 'rule' | 'open';
-const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!' };
+type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
+const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!', filled: '✓' };
 
 interface Line {
   key: string;
@@ -21,10 +21,12 @@ interface Props {
   change: ChangeView | null;
   gaps: NonNullable<Details['gaps']>;
   staff: StaffView[];
+  /** False once a later change filled the gap; the line then says so instead of raising it. */
+  stillOpen: (gap: Props['gaps'][number]) => boolean;
 }
 
 /** What one turn left open, then what it wrote, line by line. Undo lives under the composer. */
-export function ChangeCard({ change, gaps, staff }: Props) {
+export function ChangeCard({ change, gaps, staff, stillOpen }: Props) {
   const [expanded, setExpanded] = useState(false);
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
@@ -37,12 +39,21 @@ export function ChangeCard({ change, gaps, staff }: Props) {
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 
   const lines: Line[] = [
-    ...gaps.map((g) => ({
-      key: `o${g.date}${g.shift}${g.role}${g.skill}`,
-      tone: 'open' as const,
-      text: `Still open: ${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`,
-      why: g.reason,
-    })),
+    ...gaps.map((g) => {
+      const post = `${describePost(g)}${g.count > 1 ? ` ×${g.count}` : ''}`;
+      return stillOpen(g)
+        ? {
+            key: `o${g.date}${g.shift}${g.role}${g.skill}`,
+            tone: 'open' as const,
+            text: `Still open: ${post}`,
+            why: g.reason,
+          }
+        : {
+            key: `o${g.date}${g.shift}${g.role}${g.skill}`,
+            tone: 'filled' as const,
+            text: `Filled since: ${post}`,
+          };
+    }),
     ...(diff?.absencesAdded ?? []).map((a) => ({ key: `a${a.id}`, tone: 'add' as const, text: away(a) })),
     ...(diff?.absencesRemoved ?? []).map((a) => ({
       key: `x${a.id}`,

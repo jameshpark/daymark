@@ -10,10 +10,12 @@ import {
   WandSparkles,
 } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
-import { MAX_MESSAGE, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
-import { formatWeek, weekStartOf } from '../domain/dates';
+import { MAX_MESSAGE, type Details, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
+import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
 import { plural } from '../domain/text';
 import { ChangeCard } from './ChangeCard';
+
+type Gap = NonNullable<Details['gaps']>[number];
 
 const STARTERS = [
   { icon: WandSparkles, text: 'Fill all open shifts' },
@@ -64,6 +66,14 @@ export function Chat({
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const when =
     schedule.week === weekStartOf(schedule.today) ? 'this week' : `for ${formatWeek(schedule.week)}`;
+  const days = weekDates(schedule.week);
+  /** A gap in another week can't be checked from here, so it counts as open. */
+  const stillOpen = (g: Gap) =>
+    !days.includes(g.date) ||
+    schedule.cells.some(
+      (c) =>
+        c.date === g.date && c.shift === g.shift && c.role === g.role && c.openSkilled + c.openGeneral > 0,
+    );
 
   return (
     <aside>
@@ -114,7 +124,14 @@ export function Chat({
               {m.text}
             </div>
           ) : (
-            <Reply key={m.id} message={m} schedule={schedule} onSuggest={onSuggest} />
+            <Reply
+              key={m.id}
+              message={m}
+              newest={m === messages.at(-1)}
+              schedule={schedule}
+              stillOpen={stillOpen}
+              onSuggest={onSuggest}
+            />
           ),
         )}
         {pending && (
@@ -181,12 +198,24 @@ export function Chat({
 
 interface ReplyProps {
   message: MessageView;
+  /** The last message in the chat, so its drafts still answer the latest state. */
+  newest: boolean;
   schedule: ScheduleView;
+  stillOpen: (gap: Gap) => boolean;
   onSuggest: (text: string) => void;
 }
 
-function Reply({ message: { text, change, details }, schedule, onSuggest }: ReplyProps) {
-  const { gaps = [], suggestion, fallback } = details;
+function Reply({ message: { text, change, details }, newest, schedule, stillOpen, onSuggest }: ReplyProps) {
+  const { gaps = [], suggestion, choices, fallback } = details;
+  const [gap] = gaps;
+  // A fix stays offered while the post it fills is open; any other draft only until the next message.
+  const drafts = gap
+    ? suggestion && stillOpen(gap)
+      ? [suggestion]
+      : []
+    : newest
+      ? (choices ?? (suggestion ? [suggestion] : []))
+      : [];
   return (
     <div>
       <div className="reply">
@@ -196,11 +225,23 @@ function Reply({ message: { text, change, details }, schedule, onSuggest }: Repl
           {fallback && <small>{fallback}</small>}
         </div>
       </div>
-      {(change || gaps.length > 0) && <ChangeCard change={change} gaps={gaps} staff={schedule.staff} />}
-      {suggestion && (
-        <button type="button" className="suggestion" onClick={() => onSuggest(suggestion.message)}>
-          <PencilLine size={14} /> {suggestion.label}
-        </button>
+      {(change || gaps.length > 0) && (
+        <ChangeCard change={change} gaps={gaps} staff={schedule.staff} stillOpen={stillOpen} />
+      )}
+      {drafts.length > 0 && (
+        <div className="drafts">
+          {drafts.map((d) => (
+            <button
+              key={d.message}
+              type="button"
+              className={drafts.length > 1 ? 'choice' : 'suggestion'}
+              title={d.message}
+              onClick={() => onSuggest(d.message)}
+            >
+              <PencilLine size={14} /> {d.label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

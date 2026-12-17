@@ -151,6 +151,10 @@ try {
       ]),
     said(reply),
   );
+  check(
+    'the used fix is no longer offered',
+    (await page.getByRole('button', { name: 'Use this fix' }).count()) === 0,
+  );
   await shot('03-fix');
 
   let head = v.head;
@@ -251,7 +255,7 @@ try {
       (await page.evaluate(() => document.activeElement?.tagName)) === 'TEXTAREA',
     drafted,
   );
-  await page.getByRole('button', { name: 'Next week' }).click();
+  await page.getByRole('button', { name: 'Next week', exact: true }).click();
   await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
   await page.getByLabel('Message the schedule assistant').focus();
   reply = await turn(page, () => page.keyboard.press('Enter'));
@@ -271,7 +275,7 @@ try {
     said(reply),
   );
 
-  await page.getByRole('button', { name: 'Next week' }).click();
+  await page.getByRole('button', { name: 'Next week', exact: true }).click();
   await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
   reply = await turn(page, 'Fill all open shifts');
   const next = await week(addDays(first.week, 7));
@@ -291,7 +295,14 @@ try {
     !reply?.change && choices.length === 2 && (reply?.text ?? '').includes('?'),
     said(reply),
   );
-  reply = await turn(page, choices[0]?.message ?? '');
+  head = (await week()).head;
+  await page.locator('.choice').first().click();
+  check(
+    'a choice drafts its message into the composer without sending it',
+    (await page.getByLabel('Message the schedule assistant').inputValue()) === choices[0]?.message &&
+      (await week()).head === head,
+  );
+  reply = await turn(page, () => page.keyboard.press('Enter'));
   check(
     'sending the first draft (the Saturday on screen) logs leave on that date only',
     exactly(reply, [`away maria-garcia ${nextSat} ${nextSat}`]),
