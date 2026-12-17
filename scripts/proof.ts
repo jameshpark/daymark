@@ -365,12 +365,21 @@ try {
     (await week()).head === head &&
       !reply?.details.proposal &&
       reply?.details.outreach?.to === 'Nina Shah' &&
-      outreach.includes('Hi Nina') &&
-      outreach.includes('nothing is sent'),
+      outreach.includes('Hi Nina'),
     outreach,
   );
-  await page.getByRole('button', { name: 'Nina agreed' }).click();
-  reply = await change(page, () => page.keyboard.press('Enter'), 'Nina agreed');
+  const answers = page.locator('.card').last().locator('.answers');
+  check(
+    'the ask card answers with a yes and a no of its own',
+    (await answers.getByRole('button').allInnerTexts()).join(' | ') === 'Said yes | Said no',
+    (await answers.getByRole('button').allInnerTexts()).join(' | '),
+  );
+  reply = await change(
+    page,
+    () => answers.getByRole('button', { name: 'Nina said yes' }).click(),
+    'Nina agreed',
+  );
+  check('the answer buttons retire once she has answered', (await page.locator('.answers').count()) === 0);
   v = await week();
   check(
     'her yes books Nina past her usual days and records the yes, nothing else',
@@ -439,8 +448,11 @@ try {
     said(reply),
   );
   await shot('04-ask');
-  await page.getByRole('button', { name: 'Caleb said no' }).click();
-  reply = await change(page, () => page.keyboard.press('Enter'), 'Caleb said no');
+  reply = await change(
+    page,
+    () => page.getByRole('button', { name: 'Caleb said no' }).click(),
+    'Caleb said no',
+  );
   check(
     'his no is recorded, books nothing, and ranks him last',
     exactly(reply, [`offer caleb-reed ${sat} day CNA none->declined`]) &&
@@ -453,8 +465,7 @@ try {
   );
   await page.locator('.history > div').last().getByRole('button', { name: 'Ask Ben' }).click();
   await turn(page, () => page.keyboard.press('Enter'));
-  await page.getByRole('button', { name: 'Ben agreed' }).click();
-  reply = await change(page, () => page.keyboard.press('Enter'), 'Ben agreed');
+  reply = await change(page, () => page.getByRole('button', { name: 'Ben said yes' }).click(), 'Ben agreed');
   check(
     'Ben’s yes books exactly the post he was asked about',
     exactly(reply, [`+ben-hall ${sat} day CNA`, `offer ben-hall ${sat} day CNA none->agreed`]),

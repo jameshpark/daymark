@@ -289,7 +289,6 @@ export function Tell({
           <li key={line}>{line}</li>
         ))}
       </ul>
-      {quote && <small>Drafts, nothing is sent.</small>}
     </div>
   );
 }

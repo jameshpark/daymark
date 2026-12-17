@@ -33,8 +33,8 @@ Then the hard Saturday. Memory care is the scarce certification, and on Saturday
 
 2. Type "This Saturday day shift needs 3 CNAs, 2 with memory care", **Enter**. The preview reads "Day CNA 2 (1 memory care) → 3 (2 memory care) on Sat Dec 19 only" and adds one open post. **Apply**.
 3. Type "Maria is on PTO Saturday", **Enter**. The preview strikes Maria through and offers **Ask Ben** and **Ask Caleb**. **Apply**: two memory care posts are open on Saturday.
-4. Click **Ask Caleb**, **Enter**. You get a message to send and nothing is booked. Click **Caleb said no**, **Enter**, **Apply**: Caleb now ranks last for that post.
-5. Click **Ask Ben**, **Enter**, then **Ben agreed**, **Enter**, **Apply**: Ben is on Saturday day. Caleb calls back: type "Caleb agreed", **Enter**, **Apply**. Saturday is full, and each change card's **Details** lists who to tell.
+4. Click **Ask Caleb**, **Enter**. You get a message to send and nothing is booked. Click **Said no** on the card, then **Apply**: Caleb now ranks last for that post.
+5. Click **Ask Ben**, **Enter**, then **Said yes** on the card and **Apply**: Ben is on Saturday day. Caleb calls back: type "Caleb agreed", **Enter**, **Apply**. Saturday is full, and each change card's **Details** lists who to tell.
 6. Type "Ben called out sick Saturday", **Enter**. Maria's PTO stays. The preview shows the arithmetic, "4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts", and offers **Draft an outside-cover request**. **Apply**.
 7. Click **Draft an outside-cover request**, **Enter**: a dated request with the shift, role, certification and hours, and a **Copy** button. Nothing is sent or booked.
 8. Press **Undo**. The reply names what it reversed, Ben is back on Saturday, and the request reads "Out of date". Reload: the schedule, the chat and the undo target are still there.

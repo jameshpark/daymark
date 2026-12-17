@@ -6,7 +6,7 @@ import { draftOutOfDate, outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
-import { datesLine, firstChanged, gapState, weekToShow } from '../src/web/ui';
+import { askAnswers, datesLine, firstChanged, gapState, weekToShow } from '../src/web/ui';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 import { rowsOf } from './table';
@@ -1319,4 +1319,30 @@ test("a no is to the shift, whichever post's certification the ask named: the fi
     maria.filter((a) => a.date === '2026-12-26'),
     [],
   );
+});
+
+test('an ask card answers with its own yes and no while it is the newest reply and current, and the answer still waits for Apply', async () => {
+  const c = await conversation();
+  const ask = await c.say('Ask Nina about Sunday day');
+  const answers = askAnswers(ask, true, false);
+  assert.deepEqual(
+    [answers?.yes.label, answers?.no.label],
+    ['Nina agreed', 'Nina said no'],
+    'the card offers exactly the reply’s agreed and said-no choices',
+  );
+  assert.equal(askAnswers(ask, true, true), null, 'an out-of-date ask offers no answer');
+  assert.equal(askAnswers(ask, false, false), null, 'an ask a later reply followed offers no answer');
+
+  const head = c.head();
+  const shifts = c.shifts('nina-shah');
+  const yes = await c.press(ask, answers?.yes.label ?? '');
+  assert.equal(c.head(), head, 'pressing yes writes nothing');
+  assert.deepEqual(c.shifts('nina-shah'), shifts, 'pressing yes books nobody');
+  assert.deepEqual(
+    yes.details.proposal?.diff.offers.map((o) => `${o.staffId} ${o.post.date} ${o.post.shift} ${o.after}`),
+    ['nina-shah 2026-12-20 day agreed'],
+    'the yes previews her answer to the post she was asked about',
+  );
+  c.apply();
+  assert.deepEqual(c.holders('2026-12-20', 'day', 'RN'), ['nina-shah'], 'Apply books her on it');
 });

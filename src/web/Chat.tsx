@@ -19,7 +19,7 @@ import {
 import { draftOutOfDate, outOfDate } from '../domain/tell';
 import { ChangeCard, Tell, withoutGapIntro, type GapState } from './ChangeCard';
 import { Fixes } from './Fixes';
-import { gapState as gapNow } from './ui';
+import { askAnswers, gapState as gapNow } from './ui';
 
 type Gap = NonNullable<Details['gaps']>[number];
 
@@ -126,6 +126,7 @@ export function Chat({
               gapState={(g) => gapNow(schedule, messages, g, i)}
               busy={!!pending}
               onSuggest={onSuggest}
+              onSend={onSend}
               onApply={onApply}
               onCancel={onCancel}
             />
@@ -225,6 +226,8 @@ interface ReplyProps {
   /** A message is on its way, so Apply waits. */
   busy: boolean;
   onSuggest: (text: string) => void;
+  /** Sends a choice the reply offered, as is. */
+  onSend: (text: string, drafted?: boolean) => void;
   onApply: (messageId: number) => void;
   onCancel: (messageId: number) => void;
 }
@@ -241,7 +244,9 @@ function Reply(props: ReplyProps) {
     handler,
     schedule,
     gapState,
+    busy,
     onSuggest,
+    onSend,
   } = props;
   const { text, change, details } = message;
   const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach, request } = details;
@@ -250,7 +255,10 @@ function Reply(props: ReplyProps) {
   // only lists them, as they're drafted against the schedule once it's applied. Any other draft
   // lasts until the next message.
   const fixing = !proposal && !retired && gap && gapState(gap) === 'open' ? fixes : [];
-  const drafts = gap || !newest ? [] : (choices ?? (suggestion ? [suggestion] : []));
+  const answers = askAnswers(message, newest, draftStale);
+  const drafts = (gap || !newest ? [] : (choices ?? (suggestion ? [suggestion] : []))).filter(
+    (d) => d !== answers?.yes && d !== answers?.no,
+  );
   // The card lists the open post and its ways, and an Apply's preview already gave its summary.
   const lead = applied && change ? text.replace(`${change.summary}.`, '') : text;
   const said = (gap ? withoutGapIntro(lead) : lead).trim();
@@ -272,6 +280,25 @@ function Reply(props: ReplyProps) {
             blocked={draftStale ? 'Out of date' : null}
             quote
           />
+          {answers && (
+            <div className="answers">
+              {[
+                { choice: answers.yes, icon: Check, said: 'Said yes' },
+                { choice: answers.no, icon: X, said: 'Said no' },
+              ].map(({ choice, icon: Icon, said }) => (
+                <button
+                  key={said}
+                  type="button"
+                  aria-label={choice.label.replace(/ agreed$/, ' said yes')}
+                  disabled={busy}
+                  onClick={() => onSend(choice.message, true)}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                  {said}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {request && (
@@ -316,7 +343,8 @@ function Reply(props: ReplyProps) {
             <button
               key={d.message}
               type="button"
-              className={drafts.length > 1 ? 'choice' : 'suggestion'}
+              // Beside an ask's own yes and no, what's left is secondary.
+              className={drafts.length > 1 || answers ? 'choice' : 'suggestion'}
               title={d.message}
               onClick={() => onSuggest(d.message)}
             >

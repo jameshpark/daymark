@@ -80,3 +80,16 @@ export function firstChanged(change: { diff: Diff } | null, days: readonly IsoDa
       rules.some((r) => r.weekday === weekdayOf(d)),
   );
 }
+
+/**
+ * The yes and the no an ask's card answers with: its reply's own "agreed" and
+ * "said no" choices. The server takes a pressed choice as exactly its call only
+ * from the newest reply, so they show while the ask is newest and still current.
+ */
+export function askAnswers(message: MessageView, newest: boolean, stale: boolean) {
+  if (!message.details.outreach || !newest || stale) return null;
+  const answer = (operation: string) => message.details.choices?.find((c) => c.call?.operation === operation);
+  const yes = answer('agreed');
+  const no = answer('declined');
+  return yes && no ? { yes, no } : null;
+}
