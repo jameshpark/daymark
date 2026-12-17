@@ -26,6 +26,7 @@ import {
   type Offer,
   type OfferDraft,
   type OfferStatus,
+  type OverrideChange,
   type Staff,
   type UsualShift,
   type World,
@@ -56,6 +57,14 @@ const ruleRow = z.object({
   shift: shiftSchema,
   role: roleSchema,
   effective_from: isoDateSchema,
+  total: z.number().int(),
+  skill: skillSchema.nullable(),
+  skilled: z.number().int(),
+});
+const overrideRow = z.object({
+  date: isoDateSchema,
+  shift: shiftSchema,
+  role: roleSchema,
   total: z.number().int(),
   skill: skillSchema.nullable(),
   skilled: z.number().int(),
@@ -111,6 +120,7 @@ export function loadWorld(store: Store): World {
     rules: store
       .all('SELECT * FROM coverage_rule ORDER BY weekday, shift, role, effective_from', null, ruleRow)
       .map(({ effective_from, ...r }) => ({ ...r, from: effective_from })),
+    overrides: store.all('SELECT * FROM coverage_override ORDER BY date, shift, role', null, overrideRow),
     absences: store
       .all('SELECT * FROM absence ORDER BY start_date, id', null, absenceRow)
       .map((a) => ({ id: a.id, staffId: a.staff_id, start: a.start_date, end: a.end_date, kind: a.kind })),
@@ -200,6 +210,24 @@ export function replaceRules(
     key.role,
   ]);
   for (const r of rows) saveRule(store, r);
+}
+
+/** Sets one date's counts for a shift and role, or with null puts the weekly rule back. */
+export function saveOverride(store: Store, o: OverrideChange): void {
+  store.run('DELETE FROM coverage_override WHERE date = ? AND shift = ? AND role = ?', [
+    o.date,
+    o.shift,
+    o.role,
+  ]);
+  if (!o.after) return;
+  store.run('INSERT INTO coverage_override VALUES (?, ?, ?, ?, ?, ?)', [
+    o.date,
+    o.shift,
+    o.role,
+    o.after.total,
+    o.after.skill,
+    o.after.skilled,
+  ]);
 }
 
 /** Inserts an absence, or restores a deleted one under its old id. */

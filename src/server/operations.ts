@@ -669,7 +669,7 @@ export const OPERATIONS = {
   set_coverage: operation({
     description:
       'Set how many people of a role a shift needs on given weekdays. Totals per shift, never increments. ' +
-      'For a one-off on particular dates, pass them as only and the rule goes back after each. ' +
+      'For a one-off on particular dates, pass them as only: those dates alone change, and the weekly rule is untouched. ' +
       'Set fill to true only if the manager also asks to fill the new openings.',
     readOnly: false,
     input: z.strictObject({
@@ -697,6 +697,10 @@ export const OPERATIONS = {
         .optional()
         .describe('Only for a one-off: the dates it holds on, one per weekday; days is then ignored'),
       fill: z.boolean().default(false),
+      confirmed: z
+        .boolean()
+        .optional()
+        .describe('Only when the manager confirmed a total above everyone who works the role'),
     }),
     run: (world, input, ctx) => {
       if (ctx.week < ctx.from) {
@@ -724,6 +728,27 @@ export const OPERATIONS = {
           skilled: r.skilled ?? null,
         })),
       );
+      // Demand is demand, but a total above everyone who could ever work it is checked once.
+      const beyond = input.confirmed
+        ? undefined
+        : targets.find((t) => t.total > world.staff.filter((s) => s.roles.includes(t.role)).length);
+      if (beyond) {
+        const role = ROLE_LABEL[beyond.role];
+        const holders = world.staff.filter((s) => s.roles.includes(beyond.role)).length;
+        return {
+          ...reply(
+            `No change made. ${plural(beyond.total, role)} is more than the ${plural(holders, 'person', 'people')} on the team who work as ${role}, so at least ${beyond.total - holders} would stay open every time. Set it anyway?`,
+            false,
+          ),
+          details: choices([
+            {
+              label: 'Set it anyway',
+              message: 'Set it anyway',
+              call: { operation: 'set_coverage', input: { ...input, confirmed: true } },
+            },
+          ]),
+        };
+      }
       const fillDates = input.fill ? (only ?? weekDates(ctx.week)).filter((d) => d >= ctx.today) : null;
       return fromPlan(world, planCoverage(world, targets, { from, fillDates, ...(only ? { only } : {}) }));
     },

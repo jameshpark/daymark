@@ -66,6 +66,7 @@ for (const monday of [MON, '2026-12-28']) {
       absences: [],
       absencesRemoved: [],
       rules: [],
+      overrides: [],
       availability: [],
     });
     const gap = gaps[0]?.post;

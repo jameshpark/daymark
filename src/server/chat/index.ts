@@ -5,6 +5,7 @@ import {
   type CancelRequest,
   type ChatRequest,
   type ChatResponse,
+  type Choice,
   type ModeView,
 } from '../../domain/api';
 import { localIsoDate, weekStartOf } from '../../domain/dates';
@@ -159,11 +160,11 @@ const bare = (text: string) =>
     .replace(/[.!?]+$/, '')
     .trim();
 
-/** "night" right after "Which shift?" is that choice: an answer that is exactly one of the last reply's choices sends its message. */
-function chosen(store: Store, message: string): string | null {
+/** "night" right after "Which shift?" is that choice: an answer that is exactly one of the last reply's choices sends it. */
+function chosen(store: Store, message: string): Choice | null {
   const last = listMessages(store).at(-1);
   if (last?.role !== 'assistant') return null;
-  return last.details.choices?.find((c) => bare(c.label) === bare(message))?.message ?? null;
+  return last.details.choices?.find((c) => bare(c.label) === bare(message)) ?? null;
 }
 
 function nothingToCancel(store: Store): Outcome {
@@ -210,7 +211,13 @@ export async function respond(
   }
   if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
 
-  const meant = chosen(store, message) ?? message;
+  const choice = chosen(store, message);
+  const call = request.call ?? choice?.call;
+  if (call && isOperation(call.operation)) {
+    const local: Interpretation = { kind: 'call', name: call.operation, input: call.input };
+    return runTurn(store, turn, propose(local, { intent: 'command', local, read: true }, ctx, request.head));
+  }
+  const meant = choice?.message ?? message;
   const reading = read(meant, ctx, loadWorld(store).staff);
   if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
   if (reading.read || !translator) {

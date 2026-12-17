@@ -17,13 +17,15 @@ import { earliestDate } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
 
-/** The week on screen, clamped to the weeks with shifts or leave in them, plus the next one to plan. */
+/** The week on screen, clamped to the weeks with shifts, leave or a dated requirement in them, plus the next one to plan. */
 export function scheduleView(store: Store, requested: IsoDate | null, today: IsoDate): ScheduleView {
   const world = loadWorld(store);
   const from = weekStartOf(today);
   const dates = [
     ...world.assignments.map((a) => a.date),
     ...world.absences.flatMap((a) => [a.start, a.end]),
+    ...world.overrides.map((o) => o.date),
+    ...world.rules.map((r) => r.from).filter((d) => d >= from),
   ].sort();
   const first = weekStartOf(dates[0] ?? from);
   const last = [addDays(from, 7), weekStartOf(dates.at(-1) ?? from)].sort().at(-1) ?? from;
@@ -65,9 +67,7 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
       hours: inWeek.filter((a) => a.staffId === s.id).length * SHIFT_HOURS,
     })),
     cells,
-    removed: closed
-      ? 0
-      : days.filter((d) => d >= today).reduce((n, d) => n + removedOn(world.rules, d, week), 0),
+    removed: closed ? 0 : days.filter((d) => d >= today).reduce((n, d) => n + removedOn(world, d, week), 0),
     absences: world.absences.filter((a) => a.end >= week && a.start <= addDays(week, 6)),
     head: headChange(store),
     undo: undo && { id: undo.id, summary: undo.summary },

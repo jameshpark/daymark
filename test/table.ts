@@ -266,7 +266,7 @@ export const ROWS: Row[] = [
   { message: 'one more RN Friday nights', expect: { nothing: true } },
   {
     message: 'This Saturday only we need 3 CNAs on day shift',
-    expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sat day CNA 3->2 memory_care 1->1'] },
+    expect: { write: ['override 2026-12-19 day CNA weekly->3(1 memory_care)'] },
   },
   { message: 'Maria is out next Saturday', expect: { asks: 'Do you mean Sat Dec 19 or Sat Dec 26?' } },
   {
@@ -552,7 +552,7 @@ export const down: Translator = {
   }),
 };
 
-/** A change as rows: "+staff date shift role[ skill]", "-...", "away staff start end kind", "rule day shift role a->b". */
+/** A change as rows: "+staff date shift role[ skill]", "-...", "away staff start end kind", "rule day shift role a->b", "override date shift role a->b". */
 export function rowsOf(diff: Diff): string[] {
   const post = (sign: string) => (a: Diff['added'][number]) =>
     `${sign}${a.staffId} ${a.date} ${a.shift} ${a.role}${a.skill ? ` ${a.skill}` : ''}`;
@@ -564,6 +564,11 @@ export function rowsOf(diff: Diff): string[] {
       return `rule ${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3).toLowerCase()} ${r.shift} ${r.role} ${r.before.total}->${r.after.total}${
         skill ? ` ${skill} ${r.before.skilled}->${r.after.skilled}` : ''
       }`;
+    }),
+    ...diff.overrides.map((o) => {
+      const counts = (c: Diff['overrides'][number]['after']) =>
+        c ? `${c.total}${c.skill ? `(${c.skilled} ${c.skill})` : ''}` : 'weekly';
+      return `override ${o.date} ${o.shift} ${o.role} ${counts(o.before)}->${counts(o.after)}`;
     }),
     ...diff.availability.map((a) => `usual ${a.staffId} ${a.before.length}->${a.after.length}`),
     ...diff.removed.map(post('-')),

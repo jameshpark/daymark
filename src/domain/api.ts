@@ -58,6 +58,15 @@ export const diffSchema = z.object({
       after: countsSchema,
     }),
   ),
+  overrides: z.array(
+    z.object({
+      date: isoDateSchema,
+      shift: shiftSchema,
+      role: roleSchema,
+      before: countsSchema.nullable(),
+      after: countsSchema.nullable(),
+    }),
+  ),
   // Changes logged before availability could change have none.
   availability: z
     .array(z.object({ staffId: z.string(), before: z.array(windowSchema), after: z.array(windowSchema) }))
@@ -65,8 +74,16 @@ export const diffSchema = z.object({
 });
 export type Diff = z.infer<typeof diffSchema>;
 
-const choiceSchema = z.object({ label: z.string(), message: z.string() });
-/** A complete message the manager could send next. The web app drafts it; it never runs on click. */
+/** An operation and its input, exactly as a button means it. */
+const callSchema = z.object({ operation: z.string(), input: z.unknown() });
+export type Call = z.infer<typeof callSchema>;
+
+const choiceSchema = z.object({ label: z.string(), message: z.string(), call: callSchema.optional() });
+/**
+ * A complete message the manager could send next. The web app drafts it; it never
+ * runs on click. With `call`, sending the draft unchanged runs that call, so a
+ * button means exactly the post or answer it was made for, never a rereading of its text.
+ */
 export type Choice = z.infer<typeof choiceSchema>;
 
 /**
@@ -172,6 +189,8 @@ export const chatRequestSchema = z.object({
   head: z.number().int().min(0),
   /** Monday of the week on screen, where bare weekdays resolve. */
   week: isoDateSchema,
+  /** The call a drafted choice carried, when the message is that draft unchanged. */
+  call: callSchema.optional(),
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 

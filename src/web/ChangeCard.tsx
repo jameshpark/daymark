@@ -113,6 +113,11 @@ export function ChangeCard({
       tone: 'rule' as const,
       text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift} from ${formatDay(r.from)}: ${counts(r.role, r.before)} → ${counts(r.role, r.after)}`,
     })),
+    ...(diff?.overrides ?? []).map((o) => ({
+      key: `d${o.date}${o.shift}${o.role}`,
+      tone: 'rule' as const,
+      text: `${formatDay(o.date)} ${o.shift} only: ${o.before ? counts(o.role, o.before) : 'weekly rule'} → ${o.after ? counts(o.role, o.after) : 'weekly rule'}`,
+    })),
     ...(diff?.availability ?? []).map((a) => ({
       key: `u${a.staffId}`,
       tone: 'rule' as const,

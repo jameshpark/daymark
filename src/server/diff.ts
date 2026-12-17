@@ -12,6 +12,7 @@ export function applyEdit(store: Store, edit: Edit): Diff {
   for (const a of edit.remove) repo.deleteAssignment(store, a.id);
   for (const a of edit.absencesRemoved) repo.deleteAbsence(store, a.id);
   for (const r of edit.rules) saveAfter(store, r);
+  for (const o of edit.overrides) repo.saveOverride(store, o);
   for (const a of edit.availability) repo.replaceAvailability(store, a.staffId, a.after);
   return {
     removed: edit.remove,
@@ -19,6 +20,7 @@ export function applyEdit(store: Store, edit: Edit): Diff {
     absencesAdded: edit.absences.map((a) => repo.insertAbsence(store, a)),
     absencesRemoved: edit.absencesRemoved,
     rules: edit.rules,
+    overrides: edit.overrides,
     availability: edit.availability,
   };
 }
@@ -27,6 +29,7 @@ export function applyDiff(store: Store, diff: Diff): void {
   for (const a of diff.removed) repo.deleteAssignment(store, a.id);
   for (const a of diff.absencesRemoved) repo.deleteAbsence(store, a.id);
   for (const r of diff.rules) saveAfter(store, r);
+  for (const o of diff.overrides) repo.saveOverride(store, o);
   for (const a of diff.availability) repo.replaceAvailability(store, a.staffId, a.after);
   for (const a of diff.absencesAdded) repo.insertAbsence(store, a);
   for (const a of diff.added) repo.insertAssignment(store, a);
@@ -47,8 +50,8 @@ export function invertDiff(diff: Diff): Diff {
     removed: diff.added,
     absencesAdded: diff.absencesRemoved,
     absencesRemoved: diff.absencesAdded,
-    // Backwards, so a one-off's second row comes out while its first still holds.
     rules: diff.rules.map((r) => ({ ...r, before: r.after, after: r.before })).reverse(),
+    overrides: diff.overrides.map((o) => ({ ...o, before: o.after, after: o.before })),
     availability: diff.availability.map((a) => ({ ...a, before: a.after, after: a.before })),
   };
 }
@@ -62,6 +65,7 @@ export function earliestDate(diff: Diff): IsoDate | null {
     ...[...diff.added, ...diff.removed].map((a) => a.date),
     ...changedLeave(diff),
     ...diff.rules.map((r) => r.from),
+    ...diff.overrides.map((o) => o.date),
   ];
   return dates.sort()[0] ?? null;
 }
@@ -83,6 +87,7 @@ export function plannedDiff(edit: Edit): Diff {
     absencesAdded: edit.absences.map((a, i) => ({ ...a, id: -1 - i })),
     absencesRemoved: edit.absencesRemoved,
     rules: edit.rules,
+    overrides: edit.overrides,
     availability: edit.availability,
   });
 }
@@ -94,6 +99,7 @@ export function isEmptyEdit(edit: Edit): boolean {
     !edit.absences.length &&
     !edit.absencesRemoved.length &&
     !edit.rules.length &&
+    !edit.overrides.length &&
     !edit.availability.length
   );
 }

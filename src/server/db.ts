@@ -63,6 +63,18 @@ CREATE TABLE coverage_rule (
   PRIMARY KEY (weekday, shift, role, effective_from)
 );
 
+-- Counts for one date's shift and role, over the weekly rule for that date only.
+CREATE TABLE coverage_override (
+  date    TEXT NOT NULL,
+  shift   TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
+  role    TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
+  total   INTEGER NOT NULL CHECK (total >= 0),
+  skill   TEXT CHECK (skill IN ${among(SKILLS)}),
+  skilled INTEGER NOT NULL DEFAULT 0 CHECK (skilled BETWEEN 0 AND total),
+  CHECK ((skill IS NULL) = (skilled = 0)),
+  PRIMARY KEY (date, shift, role)
+);
+
 CREATE TABLE assignment (
   id       INTEGER PRIMARY KEY,
   date     TEXT NOT NULL,
@@ -122,7 +134,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 4;
+const VERSION = 5;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

@@ -103,6 +103,13 @@ export interface CoverageRule {
   skilled: number;
 }
 
+/** Counts for one role on one date's shift that hold on that date alone, over whatever the weekly rule says. */
+export interface CoverageOverride extends RuleCounts {
+  date: IsoDate;
+  shift: Shift;
+  role: Role;
+}
+
 /** One position on a dated shift. `skill` is set when the post needs that certification. */
 export interface Post {
   date: IsoDate;
@@ -144,6 +151,7 @@ export type OfferDraft = Omit<Offer, 'id' | 'status'>;
 export interface World {
   staff: readonly Staff[];
   rules: readonly CoverageRule[];
+  overrides: readonly CoverageOverride[];
   absences: readonly Absence[];
   assignments: readonly Assignment[];
   offers: readonly Offer[];
@@ -177,6 +185,15 @@ export interface RuleChange {
   after: RuleCounts;
 }
 
+/** One date's counts for a shift and role, before and after; null is no override, so the weekly rule holds. */
+export interface OverrideChange {
+  date: IsoDate;
+  shift: Shift;
+  role: Role;
+  before: RuleCounts | null;
+  after: RuleCounts | null;
+}
+
 /** Someone's usual availability, whole, before and after. */
 export interface AvailabilityChange {
   staffId: string;
@@ -192,5 +209,6 @@ export interface Edit {
   /** Leave taken back, whole rows; what remains of a longer stretch comes back in `absences`. */
   absencesRemoved: Absence[];
   rules: RuleChange[];
+  overrides: OverrideChange[];
   availability: AvailabilityChange[];
 }

@@ -3,6 +3,7 @@ import {
   ROLES,
   SHIFTS,
   type Assignment,
+  type CoverageOverride,
   type CoverageRule,
   type IsoDate,
   type Post,
@@ -48,8 +49,11 @@ function latest(rules: readonly CoverageRule[], key: RuleKey, date: IsoDate): Co
     .reduce<CoverageRule | null>((best, r) => (!best || r.from > best.from ? r : best), null);
 }
 
-/** The rule that holds on `date`: the latest one for its weekday shift and role that starts on or before it. */
-export function ruleFor(
+/** What sets demand: the weekly rules and the dated overrides on top of them. */
+export type Demand = Pick<World, 'rules' | 'overrides'>;
+
+/** The weekly rule on `date`: the latest one for its weekday shift and role that starts on or before it. */
+export function weeklyRule(
   rules: readonly CoverageRule[],
   date: IsoDate,
   shift: Shift,
@@ -59,18 +63,41 @@ export function ruleFor(
   return latest(rules, { weekday, shift, role }, date) ?? { weekday, shift, role, from: date, ...NO_RULE };
 }
 
+export function overrideOn(
+  overrides: readonly CoverageOverride[],
+  date: IsoDate,
+  shift: Shift,
+  role: Role,
+): CoverageOverride | undefined {
+  return overrides.find((o) => o.date === date && o.shift === shift && o.role === role);
+}
+
 /**
- * Required posts on `date` that a rule starting on or after `since` took away:
- * shown apart, so a removed requirement never reads as a filled post.
+ * What one role on one dated shift needs: that date's override when there is
+ * one, otherwise the weekly rule. Every reader of demand goes through here.
  */
-export function removedOn(rules: readonly CoverageRule[], date: IsoDate, since: IsoDate): number {
+export function ruleFor(demand: Demand, date: IsoDate, shift: Shift, role: Role): CoverageRule {
+  const o = overrideOn(demand.overrides, date, shift, role);
+  if (!o) return weeklyRule(demand.rules, date, shift, role);
+  return { weekday: weekdayOf(date), shift, role, from: date, ...countsOf(o) };
+}
+
+/**
+ * Required posts on `date` that a change made on or after `since` took away: a
+ * weekly rule starting then, or an override below the weekly rule. Shown apart,
+ * so a removed requirement never reads as a filled post.
+ */
+export function removedOn(demand: Demand, date: IsoDate, since: IsoDate): number {
   let removed = 0;
   for (const shift of SHIFTS) {
     for (const role of ROLES) {
-      const rule = ruleFor(rules, date, shift, role);
-      if (rule.from < since || rule.from > date) continue;
-      const held = latest(rules, rule, addDays(rule.from, -1)) ?? NO_RULE;
-      removed += Math.max(0, held.total - rule.total);
+      const weekly = weeklyRule(demand.rules, date, shift, role);
+      const o = overrideOn(demand.overrides, date, shift, role);
+      if (o) removed += Math.max(0, weekly.total - o.total);
+      else if (weekly.from >= since && weekly.from <= date) {
+        const held = latest(demand.rules, weekly, addDays(weekly.from, -1)) ?? NO_RULE;
+        removed += Math.max(0, held.total - weekly.total);
+      }
     }
   }
   return removed;
@@ -94,7 +121,7 @@ export function withRule(rules: readonly CoverageRule[], change: RuleChange): Co
   return [...others, { weekday, shift, role, from, ...change.after }];
 }
 
-type Schedule = Pick<World, 'staff' | 'rules' | 'assignments'>;
+type Schedule = Pick<World, 'staff' | 'rules' | 'overrides' | 'assignments'>;
 
 /**
  * The one allocation everything reads: the certified posts go to booked people
@@ -109,7 +136,7 @@ export function coverageOn(world: Schedule, date: IsoDate): Coverage[] {
   const out: Coverage[] = [];
   for (const shift of SHIFTS) {
     for (const role of ROLES) {
-      const rule = ruleFor(world.rules, date, shift, role);
+      const rule = ruleFor(world, date, shift, role);
       const assigned = onDate.filter((a) => a.shift === shift && a.role === role);
       if (rule.total === 0 && assigned.length === 0) continue;
       const { skill } = rule;

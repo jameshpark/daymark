@@ -11,10 +11,10 @@ export const ROLE_COLOR: Record<Role, string> = { RN: 'green', LPN: 'blue', CNA:
  */
 export function weekToShow(change: ChangeView, shown: IsoDate): IsoDate {
   if (change.kind === 'undo') return shown;
-  const { added, removed, absencesAdded, absencesRemoved } = change.diff;
-  const dates = [...added, ...removed].map((a) => a.date);
+  const { added, removed, absencesAdded, absencesRemoved, overrides, rules } = change.diff;
+  const dates = [...added, ...removed, ...overrides].map((a) => a.date);
   const starts = [...absencesAdded, ...absencesRemoved].map((a) => a.start);
-  const touched = [...dates, ...starts].sort();
+  const touched = [...dates, ...starts, ...rules.map((r) => r.from)].sort();
   if (touched.length === 0 || touched.some((d) => d >= shown && d <= addDays(shown, 6))) return shown;
   return weekStartOf(touched[0] ?? shown);
 }
@@ -24,6 +24,7 @@ export function datesLine(diff: Diff, week: IsoDate): string | null {
   const days = [
     ...diff.added.map((a) => a.date),
     ...diff.removed.map((a) => a.date),
+    ...diff.overrides.map((o) => o.date),
     ...[...diff.absencesAdded, ...diff.absencesRemoved].flatMap(({ start, end }) => {
       const span: string[] = [];
       for (let d = start; d <= end; d = addDays(d, 1)) span.push(d);

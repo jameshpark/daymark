@@ -149,7 +149,10 @@ test('questions, negations and refusals change nothing', async () => {
     ["Don't fill anything yet", /^OK, I won't change anything\.$/],
     ['never mind', /^No preview is waiting, so there's nothing to cancel\.$/],
     ['Fill last week', /^Dec 7 – 13 is closed; I can change this week and later\.$/],
-    ['12 RNs every night', /^Only 6 people work as RN, so 12 can never be met\. Pick up to 6\.$/],
+    [
+      '12 RNs every night',
+      /^No change made\. 12 RNs is more than the 6 people on the team who work as RN, so at least 6 would stay open every time\. Set it anyway\?$/,
+    ],
     ['Zelda called out Saturday', /^I don't know anyone named Zelda\./],
     ['Swap Jordan and Lily on Tuesday', /^Lily isn't working Tue Dec 15/],
     ['x'.repeat(501), /^That's over 500 characters/],

@@ -109,7 +109,7 @@ test('a rule that drops a post says it removes a requirement, and the week never
   assert.equal(scheduleView(c.store, '2026-12-21', '2026-12-17').removed, 0);
 });
 
-test('a dated need holds on that date only: the next week keeps the rule, and undo puts the rows back', async () => {
+test('a dated need is an override: other weeks keep the rule, a weekly edit leaves it alone, and undo takes it back', async () => {
   const c = await conversation();
   const dayCna = (date: string) =>
     coverageOn(c.world(), date).find((x) => x.shift === 'day' && x.role === 'CNA')?.rule.total;
@@ -119,23 +119,27 @@ test('a dated need holds on that date only: the next week keeps the rule, and un
   const preview = await c.say('Saturday Dec 19 needs 4 CNAs on day shift');
   assert.equal(preview.text, 'Day CNA 2 → 4 on Sat Dec 19 only · this week: adds 2 CNA posts, 2 open');
   assert.deepEqual(preview.details.notes, [
-    'For Sat Dec 19 only; every other week keeps the rule.',
+    'For Sat Dec 19 only; every other week keeps its rule.',
     'Dec 14 – 20: adds 2 CNA posts, 2 open.',
   ]);
   c.apply();
+  assert.deepEqual(c.world().overrides, [
+    { date: '2026-12-19', shift: 'day', role: 'CNA', total: 4, skill: 'memory_care', skilled: 1 },
+  ]);
+  assert.deepEqual(c.world().rules, rules);
   assert.deepEqual(
     ['2026-12-12', '2026-12-19', '2026-12-20', '2026-12-26', '2027-01-02'].map(dayCna),
     [2, 4, 2, 2, 2],
   );
-  const fill = await c.say('Fill Saturday');
-  assert.equal(
-    fill.details.proposal?.diff.added.filter((a) => a.shift === 'day' && a.role === 'CNA').length,
-    2,
-  );
-  await c.say('Cancel');
 
+  // A standing rule changes every Saturday but the one with its own requirement.
+  await c.say('Saturdays need 3 CNAs on day shift');
+  c.apply();
+  assert.deepEqual(['2026-12-19', '2026-12-26', '2027-01-02'].map(dayCna), [4, 3, 3]);
+  await c.say('Undo');
   await c.say('Undo');
   assert.deepEqual(c.world().rules, rules);
+  assert.deepEqual(c.world().overrides, []);
 });
 
 test('a one-off says which date when none is named, and one date per weekday', async () => {
