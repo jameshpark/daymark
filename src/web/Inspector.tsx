@@ -1,7 +1,7 @@
 import { MessageSquarePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { InspectView, ScheduleView } from '../domain/api';
-import { dayName, formatDay } from '../domain/dates';
+import { formatDay, formatShift } from '../domain/dates';
 import { ROLE_LABEL, SHIFT_INFO, firstName, postLabel, type Assignment, type Post } from '../domain/model';
 import { api } from './api';
 import { Drawer } from './Drawer';
@@ -23,11 +23,11 @@ interface Props {
 export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
-  const day = dayName(post.date);
+  // The date is spelled out, so the draft books this post whichever week is on screen when it's sent.
   const command = (name: string) =>
     person
-      ? `Give ${person.name}'s ${day} to ${name}`
-      : `Put ${name} on ${day} ${post.shift} as ${ROLE_LABEL[post.role]}`;
+      ? `Give ${person.name}'s ${formatDay(post.date)} to ${name}`
+      : `Put ${name} on ${formatShift(post.date, post.shift)} as ${ROLE_LABEL[post.role]}`;
 
   useEffect(() => {
     if (schedule.closed) return;

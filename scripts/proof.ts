@@ -236,6 +236,34 @@ try {
     said(reply),
   );
 
+  // An inspector draft names its date, so moving to another week before sending can't move the booking.
+  await page
+    .locator('.row:has(> .shift.day) > .cell:nth-child(7) .position.empty[title^="CNA"]')
+    .first()
+    .click();
+  const option = page.locator('.options li').first();
+  const assignee = await option.locator('b').innerText();
+  await option.getByRole('button').click();
+  const drafted = await page.getByLabel('Message the schedule assistant').inputValue();
+  check(
+    'an inspector draft names the date and lands in a focused composer',
+    drafted.includes(formatDay(sat)) &&
+      (await page.evaluate(() => document.activeElement?.tagName)) === 'TEXTAREA',
+    drafted,
+  );
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await page.locator('.coverage b', { hasText: /^0 of / }).waitFor();
+  await page.getByLabel('Message the schedule assistant').focus();
+  reply = await turn(page, () => page.keyboard.press('Enter'));
+  v = await week();
+  const assigneeId = v.staff.find((s) => s.name === assignee)?.id ?? assignee;
+  check(
+    'sent from next week, it books the date it was drafted for',
+    exactly(reply, [`+${assigneeId} ${sat} day CNA`]) &&
+      (await page.locator('.date b').first().innerText()) === String(Number(first.week.slice(8))),
+    said(reply),
+  );
+
   reply = await turn(page, 'Fill last week');
   check(
     'a closed week is refused',
