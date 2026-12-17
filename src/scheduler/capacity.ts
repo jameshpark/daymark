@@ -20,13 +20,15 @@ import { Bookings } from './constraints';
 import { ruleFor, weeklyRule } from './coverage';
 
 /**
- * A date whose posts for a role, or for one certification in it, outnumber the
- * people who could possibly work them. Each person works one shift a day, so
- * however the day is arranged, at least `need - can.length` posts stay open.
- * This is a bound from the roster, never a search that came up empty.
+ * A date, or one shift on it, whose posts for a role, or for one certification
+ * in it, outnumber the people who could possibly work them. Each person works
+ * one shift a day, so however the day is arranged, at least `need - can.length`
+ * posts stay open. This is a bound from the roster, never a search that came up empty.
  */
 export interface Shortage {
   date: IsoDate;
+  /** The one shift the bound is for, when leave for that shift alone proves it; null for the whole day. */
+  shift: Shift | null;
   /** Read from the standing rules, so it holds on every date with that weekday. */
   weekly: boolean;
   role: Role;
@@ -45,8 +47,10 @@ export interface Shortage {
 /**
  * The proven shortages on a date. Weekly reads the standing rules alone, with
  * nobody away, for a rule that repeats; otherwise it's the date's own demand
- * with that day's leave. Only leave rules someone out: hours, usual days and an
- * earlier no are theirs to waive, and rest depends on shifts that could move.
+ * with that day's leave, first for the whole day and then, when leave covers
+ * only some shifts, for each shift on its own. Only leave rules someone out:
+ * hours, usual days and an earlier no are theirs to waive, and rest depends on
+ * shifts that could move.
  */
 export function shortages(world: World, date: IsoDate, weekly = false): Shortage[] {
   const bookings = new Bookings(world);
@@ -61,7 +65,7 @@ export function shortages(world: World, date: IsoDate, weekly = false): Shortage
         need: (r: (typeof rules)[number]) => (r.skill === skill ? r.skilled : 0),
       })),
     ];
-    return groups.flatMap(({ skill, need }) => {
+    return groups.flatMap(({ skill, need }): Shortage[] => {
       const shifts = rules.filter((r) => need(r) > 0).map((r) => r.shift);
       const total = rules.reduce((n, r) => n + need(r), 0);
       const holders = world.staff.filter(
@@ -71,9 +75,29 @@ export function shortages(world: World, date: IsoDate, weekly = false): Shortage
         ? []
         : holders.filter((s) => shifts.every((shift) => bookings.absenceOn(s.id, date, shift)));
       const can = holders.filter((s) => !out.includes(s));
-      return total > can.length
-        ? [{ date, weekly, role, skill, shifts, need: total, holders, out, can }]
-        : [];
+      if (total > can.length)
+        return [{ date, weekly, role, skill, shift: null, shifts, need: total, holders, out, can }];
+      // Leave for one shift only: that shift alone can still be short.
+      return rules.flatMap((r) => {
+        const off = holders.filter((s) => !weekly && bookings.absenceOn(s.id, date, r.shift));
+        const free = holders.filter((s) => !off.includes(s));
+        return need(r) > free.length
+          ? [
+              {
+                date,
+                weekly,
+                role,
+                skill,
+                shift: r.shift,
+                shifts: [r.shift],
+                need: need(r),
+                holders,
+                out: off,
+                can: free,
+              },
+            ]
+          : [];
+      });
     });
   });
 }
@@ -81,9 +105,9 @@ export function shortages(world: World, date: IsoDate, weekly = false): Shortage
 /** The shortage, if any, that keeps posts like this one open on its date. */
 export function shortageFor(
   world: World,
-  post: { date: IsoDate; role: Role; skill: Skill | null },
+  post: { date: IsoDate; shift: Shift; role: Role; skill: Skill | null },
 ): Shortage | undefined {
-  const found = shortages(world, post.date);
+  const found = shortages(world, post.date).filter((s) => s.shifts.includes(post.shift));
   return (
     found.find((s) => s.role === post.role && post.skill && s.skill === post.skill) ??
     found.find((s) => s.role === post.role && s.skill === null)
@@ -109,7 +133,11 @@ export function describeShortage(s: Shortage): string {
     : s.can.length
       ? `; ${who} can cover at most ${s.can.length} of the ${s.need} ${post}s`
       : `, so nobody is left for ${plural(s.need, post)}`;
-  const day = s.weekly ? `Every ${WEEKDAY_NAMES[weekdayOf(s.date) - 1]}` : formatDay(s.date);
+  const day = s.weekly
+    ? `Every ${WEEKDAY_NAMES[weekdayOf(s.date) - 1]}`
+    : s.shift
+      ? formatShift(s.date, s.shift)
+      : formatDay(s.date);
   return `${day} is short at least ${s.need - s.can.length}: ${hold}${out}${cover}.`;
 }
 

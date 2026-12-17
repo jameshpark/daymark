@@ -132,6 +132,26 @@ test('leave for one shift leaves the person able to work the others, so it prove
   assert.deepEqual(outside(await c.say('Who can cover Saturday day CNA?')), []);
 });
 
+test('leave for one shift that leaves too few for that shift proves a shortage on that shift', async () => {
+  const c = await conversation();
+  for (const message of [
+    'This Saturday day shift needs 3 CNAs, 3 with memory care',
+    'Maria is out Saturday day',
+    'Ben is out Saturday day',
+  ]) {
+    await c.say(message);
+    c.apply();
+  }
+  assert.deepEqual(shortages(c.world(), SAT).map(describeShortage), [
+    'Sat Dec 19 day is short at least 1: 4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts.',
+  ]);
+  const cover = await c.say('Who can cover Saturday day CNA?');
+  assert.deepEqual(
+    outside(cover).map((f) => f.message),
+    ['Draft an outside-cover request for Sat Dec 19 day CNA with memory care'],
+  );
+});
+
 test('Undo of the leave that made the shortage takes the shortage back, and the request drafted retires', async () => {
   const { c } = await hardSaturday();
   const request = await c.say('Draft an outside-cover request for Sat Dec 19 day CNA with memory care');
