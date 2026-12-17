@@ -126,9 +126,12 @@ export const ROWS: Row[] = [
     },
   },
   {
-    message: 'Take Leo off Tuesday evening',
+    message: 'Take Leo off Thursday evening',
     expect: {
-      write: ['-leo-scott 2026-12-15 evening CNA memory_care', '+rose-baker 2026-12-15 evening CNA'],
+      write: [
+        '-leo-scott 2026-12-17 evening CNA memory_care',
+        '+caleb-reed 2026-12-17 evening CNA memory_care',
+      ],
     },
   },
   {

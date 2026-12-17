@@ -785,7 +785,7 @@ export const OPERATIONS = {
       const end = dates.at(-1) ?? input.start;
       const outcome = fromPlan(
         world,
-        planCallout(world, staff, input.start, end, input.kind, cover, input.requested ?? false),
+        planCallout(world, staff, input.start, end, input.kind, cover, input.requested ?? false, ctx.today),
       );
       return outcome.kind === 'write'
         ? withOvernight(world, outcome, staff, input.start, end, input.kind)
@@ -843,7 +843,10 @@ export const OPERATIONS = {
       editable(ctx, [input.date]);
       const replacement = input.replacement ? person(world, input.replacement) : null;
       const staff = person(world, input.staff);
-      return fromPlan(world, planReplace(world, staff, input.date, replacement, input.shift ?? null));
+      return fromPlan(
+        world,
+        planReplace(world, staff, input.date, replacement, input.shift ?? null, ctx.today),
+      );
     },
   }),
 
@@ -864,7 +867,10 @@ export const OPERATIONS = {
       const backfill = input.backfill ? person(world, input.backfill) : null;
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
       const staff = person(world, input.staff);
-      return fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null));
+      return fromPlan(
+        world,
+        planAssign(world, staff, target, backfill, input.backfillShift ?? null, ctx.today),
+      );
     },
   }),
 
@@ -948,7 +954,10 @@ export const OPERATIONS = {
           };
         }
         editable(ctx, [booked.date]);
-        return fromPlan(world, planCallout(world, staff, booked.date, booked.date, input.out));
+        return fromPlan(
+          world,
+          planCallout(world, staff, booked.date, booked.date, input.out, null, false, ctx.today),
+        );
       }
       const [offer, ...more] = asks;
       if (more.length) return whichAsk(staff, asks, 'say no to', no);

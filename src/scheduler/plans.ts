@@ -127,6 +127,23 @@ export function opened(world: World, removed: readonly Assignment[]): Post[] {
   });
 }
 
+/**
+ * A day already past is a record of what was worked: nobody is picked for it,
+ * though the manager can still name who worked.
+ */
+function passedNote(world: World, posts: readonly Post[], leaving: Staff): string {
+  const dates = [...new Set(posts.map((p) => p.date))].sort();
+  const [first] = posts;
+  const example =
+    first &&
+    rank(new Bookings(world), world.staff, first).eligible.find((c) => c.staff.id !== leaving.id)?.staff;
+  const record =
+    first && example
+      ? ` To record who worked, name them: "Put ${example.name} on ${formatShift(first.date, first.shift)}".`
+      : '';
+  return `${formatDates(dates)} ${dates.length === 1 ? 'has' : 'have'} passed, so nobody is picked to cover ${posts.length === 1 ? 'it' : 'them'}.${record}`;
+}
+
 const span = (start: IsoDate, end: IsoDate) =>
   start === end ? formatDay(start) : `${formatDay(start)} – ${formatDay(end)}`;
 
@@ -178,6 +195,7 @@ export function planCallout(
   kind: AbsenceKind,
   cover: Staff | null = null,
   requested = false,
+  today: IsoDate | null = null,
 ): Plan {
   const when = span(start, end);
   const logged = world.absences.find((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
@@ -243,10 +261,17 @@ export function planCallout(
       `${does}; ${firstName(cover)} covers`,
     );
   }
-  const { added, gaps } = fill(after, posts);
-  const notes = held.length
-    ? []
-    : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`];
+  const past = posts.filter((p) => today && p.date < today);
+  const { added, gaps } = fill(
+    after,
+    posts.filter((p) => !past.includes(p)),
+  );
+  const notes = [
+    ...(held.length
+      ? []
+      : [`${firstName(staff)} wasn't scheduled ${when}; logged ${firstName(staff)} out anyway.`]),
+    ...(past.length ? [passedNote(after, past, staff)] : []),
+  ];
   return done({ absences: [absence], remove: held, add: added }, summary, gaps, notes, does);
 }
 
@@ -417,6 +442,7 @@ export function planReplace(
   date: IsoDate,
   replacement: Staff | null,
   shift: Shift | null = null,
+  today: IsoDate | null = null,
 ): Plan {
   const current = bookingOn(world, staff, date);
   if (!current) return refuse(`${firstName(staff)} isn't scheduled ${formatDay(date)}.`);
@@ -425,12 +451,13 @@ export function planReplace(
   }
   const [freed] = opened(world, [current]);
   const when = formatShift(date, current.shift);
-  if (!freed && !replacement) {
+  const passed = today !== null && date < today;
+  if ((!freed || passed) && !replacement) {
     return done(
       { remove: [current] },
       `Took ${firstName(staff)} off ${when}`,
       [],
-      [overNote(current)],
+      [freed ? passedNote(without(world, [current]), [freed], staff) : overNote(current)],
       `Takes ${firstName(staff)} off ${when}`,
     );
   }
@@ -517,6 +544,7 @@ export function planAssign(
   target: Target,
   backfill: Staff | null,
   backfillShift: Shift | null = null,
+  today: IsoDate | null = null,
 ): Plan {
   const { date, shift } = target;
   const place = placement(world, staff, target);
@@ -543,12 +571,13 @@ export function planAssign(
   }
 
   const [opening] = opened(world, [current]);
-  if (!opening && !backfill) {
+  const passed = today !== null && date < today;
+  if ((!opening || passed) && !backfill) {
     return done(
       { remove: [current], add: [placed] },
       `Moved ${firstName(staff)} to ${formatShift(date, shift)}`,
       [],
-      [overNote(current)],
+      [opening ? passedNote(without(world, [current]), [opening], staff) : overNote(current)],
       `Moves ${firstName(staff)} to ${formatShift(date, shift)}`,
     );
   }

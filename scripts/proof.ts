@@ -514,14 +514,14 @@ try {
   );
 
   const before = open(v);
-  reply = await change(page, 'Take Leo off Tuesday evening', 'replace');
+  reply = await change(page, 'Take Leo off Thursday evening', 'replace');
   v = await week();
   check(
     'replace takes Leo off and one person fills his place',
     open(v) === before &&
       wrote(reply).length === 2 &&
-      wrote(reply).includes(`-leo-scott ${tue} evening CNA`) &&
-      wrote(reply).some((r) => r.startsWith('+') && r.endsWith(`${tue} evening CNA`)),
+      wrote(reply).includes(`-leo-scott ${thu} evening CNA`) &&
+      wrote(reply).some((r) => r.startsWith('+') && r.endsWith(`${thu} evening CNA`)),
     said(reply),
   );
 

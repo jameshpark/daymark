@@ -429,6 +429,34 @@ test('a day out after a night shift says the night stays booked and asks whether
   assert.ok(c.holders('2026-12-18', 'night', 'CNA').includes('caleb-reed'));
 });
 
+test('a day already past is a record: taking someone off picks nobody for it, and the manager names who worked', async () => {
+  const c = await conversation();
+  const off = await c.say('Remove Lily from Monday');
+  assert.equal(off.text, 'Takes Lily off Mon Dec 14 day');
+  assert.deepEqual(off.details.proposal?.diff.added, []);
+  assert.deepEqual(off.details.notes, [
+    'Mon Dec 14 has passed, so nobody is picked to cover it. To record who worked, name them: "Put Hannah Schmidt on Mon Dec 14 day".',
+  ]);
+  c.apply();
+  assert.deepEqual(c.holders('2026-12-14', 'day', 'CNA'), ['maria-garcia']);
+  // The day short a CNA is what was worked, not something to fill.
+  assert.match((await c.say('What is open?')).text, /^3 open shifts Dec 14 – 20:/);
+  assert.equal((await c.say('Put Hannah Schmidt on Mon Dec 14 day')).text, 'Hannah on Mon Dec 14 day CNA');
+  c.apply();
+  assert.deepEqual(c.holders('2026-12-14', 'day', 'CNA').sort(), ['hannah-schmidt', 'maria-garcia']);
+
+  // Leave that starts in the past covers only the days still ahead.
+  const out = await c.say('Maria called out sick Monday through Wednesday');
+  assert.equal(out.text, 'Maria Garcia out sick Mon Dec 14 – Wed Dec 16');
+  assert.deepEqual(
+    out.details.proposal?.diff.added.map((a) => [a.staffId, a.date, a.shift]),
+    [['ava-wilson', '2026-12-16', 'day']],
+  );
+  assert.deepEqual(out.details.notes, [
+    'Mon Dec 14 has passed, so nobody is picked to cover it. To record who worked, name them: "Put Ava Wilson on Mon Dec 14 day".',
+  ]);
+});
+
 test('undoing a split of leave that began in a closed week takes back only the day it freed', async () => {
   const c = await conversation();
   insertAbsence(c.store, { staffId: 'ben-hall', start: '2026-12-10', end: '2026-12-16', kind: 'pto' });
