@@ -495,10 +495,15 @@ export function placement(world: World, staff: Staff, target: Target): { post: P
     const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
     return { reason: `${formatShift(date, shift)} has no open ${what}` };
   }
-  const post = fits.find((p) => !findBlocker(bookings, staff, p));
-  if (post) return { post };
-  const blocker = findBlocker(bookings, staff, first);
-  return { reason: blocker ? describeBlocker(staff, first, blocker) : 'That post is taken' };
+  const tried = fits.map((p) => ({ p, blocker: findBlocker(bookings, staff, p) }));
+  const fit = tried.find((t) => !t.blocker);
+  if (fit) return { post: fit.p };
+  // A certification one post needs says less than what stops them from every post (leave, rest).
+  const { p, blocker } = tried.find((t) => t.blocker?.kind !== 'skill') ?? {
+    p: first,
+    blocker: tried[0]?.blocker,
+  };
+  return { reason: blocker ? describeBlocker(staff, p, blocker) : 'That post is taken' };
 }
 
 /**

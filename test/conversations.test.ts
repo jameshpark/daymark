@@ -476,6 +476,11 @@ test('a named certification is checked: someone without it gets a no and who hol
     (await c.say("What's open Thursday with memory care?")).text,
     'No open shifts needing memory care Thu Dec 17.',
   );
+  // The reason given is what stops Lily from every post that shift, not the certification one of them needs.
+  assert.match(
+    (await c.say('Can Lily cover Mon Dec 21 evening CNA?')).text,
+    /^No: Lily is on PTO Mon Dec 21\. /,
+  );
   assert.equal(c.head(), 0);
 });
 
