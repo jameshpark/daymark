@@ -92,7 +92,7 @@ export interface MessageView {
 export const MAX_MESSAGE = 500;
 
 export const chatRequestSchema = z.object({
-  message: z.string().min(1).max(4000),
+  message: z.string().trim().min(1).max(4000),
   /** The newest change the tab has seen. A turn from an older view is refused. */
   head: z.number().int().min(0),
   /** Monday of the week on screen, where bare weekdays resolve. */
@@ -109,7 +109,7 @@ export interface ChatResponse {
 
 export interface ModeView {
   kind: 'local' | 'model';
-  /** "Claude · claude-sonnet-5-5", or why the local interpreter is answering. */
+  /** "Claude · claude-opus-5-5", or why the local interpreter is answering. */
   label: string;
 }
 
