@@ -266,9 +266,13 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                     (c) => c.date === date && c.shift === shift && visible(c),
                   );
                   const slots = cells.flatMap((c) => positions(c, filter === 'open', schedule.closed));
-                  // The preview's picks sit in the open slots they'd fill; any beyond those show after.
+                  // The preview's picks sit in the open slots they'd fill; any beyond those, including posts
+                  // the preview itself adds, show after.
                   const incoming = (proposed?.added ?? []).filter(
-                    (a) => a.date === date && a.shift === shift && cells.some((c) => c.role === a.role),
+                    (a) =>
+                      a.date === date &&
+                      a.shift === shift &&
+                      (filter === 'all' || filter === a.role || cells.some((c) => c.role === a.role)),
                   );
                   const into = new Map<string, Assignment>();
                   for (const slot of slots.filter((s) => !s.holder)) {
@@ -330,7 +334,7 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                             +{c.over} {ROLE_LABEL[c.role]} over
                           </span>
                         ))}
-                      {cells.length === 0 && <span className="blank">–</span>}
+                      {cells.length === 0 && extra.length === 0 && <span className="blank">–</span>}
                     </div>
                   );
                 })}

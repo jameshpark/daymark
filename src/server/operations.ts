@@ -1196,8 +1196,10 @@ export const OPERATIONS = {
       const asks = world.offers.filter((o) => o.staffId === staff.id && o.post.date >= ctx.today);
       if (!asks.length) return reply(`${staff.name} hasn't been asked about anything coming up.`);
       const said = { asked: 'was asked about', agreed: 'said yes to', declined: 'said no to' } as const;
+      const open = (o: Offer) => openPosts(world, [o.post.date]).some((p) => samePost(p, o.post));
+      const waiting = (o: Offer) => (open(o) ? ', no answer yet' : ", which isn't open anymore");
       const lines = asks.map(
-        (o) => `${said[o.status]} ${describePost(o.post)}${o.status === 'asked' ? ', no answer yet' : ''}`,
+        (o) => `${said[o.status]} ${describePost(o.post)}${o.status === 'asked' ? waiting(o) : ''}`,
       );
       return reply(`${staff.name} ${listOf(lines)}.`);
     },
