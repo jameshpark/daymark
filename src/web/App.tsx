@@ -122,6 +122,7 @@ export function App() {
           lastChange={lastChange}
           onWeek={(week) => void load(week)}
           onInspect={setFocus}
+          onDraft={draftCommand}
         />
         <Chat
           schedule={schedule}

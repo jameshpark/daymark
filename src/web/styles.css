@@ -386,6 +386,20 @@ select {
 select:hover {
   border-color: #8cb7a7;
 }
+.draft-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--soft);
+  background: linear-gradient(90deg, var(--pine-wash), #fbf5e0);
+}
+.draft-note b {
+  color: var(--pine-deep);
+}
+.draft-note button,
 .options button,
 .fix button {
   display: inline-flex;
@@ -400,6 +414,7 @@ select:hover {
   color: var(--pine);
   background: white;
 }
+.draft-note button:hover,
 .options button:hover,
 .fix button:hover {
   border-color: var(--pine-bright);
@@ -573,6 +588,12 @@ select:hover {
 }
 .position.empty:hover {
   box-shadow: 0 5px 12px -6px var(--warn);
+}
+.draft .position.empty {
+  --ink: #55655f;
+  border-color: #c5cfc8;
+  background: var(--rail);
+  animation: none;
 }
 .position.changed,
 .absence.changed {
@@ -1453,6 +1474,13 @@ article section h3::before {
     padding: 5px 26px 5px 9px;
     font-size: 12px;
     background-position: right 8px center;
+  }
+  .draft-note {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .draft-note p b {
+    display: block;
   }
   .grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));

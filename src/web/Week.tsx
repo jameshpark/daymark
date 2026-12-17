@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   Lock,
+  MessageSquarePlus,
   MoonStar,
   Plane,
   Plus,
@@ -64,9 +65,11 @@ interface Props {
   lastChange: ChangeView | null;
   onWeek: (week: IsoDate) => void;
   onInspect: (focus: Focus) => void;
+  /** Puts a command in the chat box. */
+  onDraft: (text: string) => void;
 }
 
-export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
+export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props) {
   const [filter, setFilter] = useState<Filter>('all');
   const [picked, setPicked] = useState<{ day: IsoDate; change: number | undefined }>();
   const days = weekDates(schedule.week);
@@ -81,6 +84,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
   const [range, year] = period(schedule.week);
+  const draft = !schedule.closed && total > 0 && open === total;
   // New assignments land one after another, in calendar order.
   const landing = new Map(
     [...(lastChange?.diff.added ?? [])]
@@ -165,7 +169,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
         </div>
       </div>
 
-      <div className="sheet">
+      <div className={draft ? 'sheet draft' : 'sheet'}>
         <div className="toolbar">
           <div className="legend">
             {ROLES.map((role) => (
@@ -187,6 +191,17 @@ export function Week({ schedule, lastChange, onWeek, onInspect }: Props) {
             ))}
           </select>
         </div>
+
+        {draft && (
+          <div className="draft-note">
+            <p>
+              <b>Nothing is scheduled yet.</b> Ask for a fill and every pick comes with its reason.
+            </p>
+            <button type="button" onClick={() => onDraft('Fill all open shifts')}>
+              <MessageSquarePlus size={14} /> Ask to fill this week
+            </button>
+          </div>
+        )}
 
         <div className="grid" key={schedule.week}>
           <div className="corner">Shift</div>
