@@ -308,6 +308,26 @@ h1 span {
 .coverage .warning {
   color: var(--warn);
 }
+.coverage em {
+  font-style: normal;
+  font-weight: 600;
+  color: #8a5a12;
+}
+.position.thin {
+  position: relative;
+}
+/* A post nobody else could take without asking: a quiet corner mark, not an alarm. */
+.position.thin::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid #c27c1a;
+  border-radius: 50%;
+  background: white;
+}
 .ring {
   position: relative;
   width: 46px;

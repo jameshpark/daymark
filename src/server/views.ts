@@ -2,8 +2,8 @@ import type { CellView, InspectView, ScheduleView } from '../domain/api';
 import { addDays, weekDates, weekStartOf } from '../domain/dates';
 import { SHIFT_HOURS, samePost, type IsoDate, type Post, type World } from '../domain/model';
 import { Bookings, describeBlocker } from '../scheduler/constraints';
-import { coverageOn, openPosts } from '../scheduler/coverage';
-import { describeCandidate, rank } from '../scheduler/rank';
+import { coverageOn, openPosts, type Coverage } from '../scheduler/coverage';
+import { describeCandidate, rank, whoToAsk } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import type { Store } from './db';
 import { earliestDate } from './diff';
@@ -40,6 +40,7 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
       openSkilled: closed ? 0 : c.openSkilled,
       openGeneral: closed ? 0 : c.openGeneral,
       over: closed ? 0 : c.over,
+      noBackup: closed ? [] : withoutBackup(world, c, today),
     })),
   );
   const inWeek = world.assignments.filter((a) => a.date >= week && a.date <= addDays(week, 6));
@@ -62,7 +63,7 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   };
 }
 
-/** Everyone not already on the post's shift and role. */
+/** Everyone not already on the post's shift and role, who could take it over or be asked to. */
 function others(world: World, post: Post) {
   const holders = new Set(
     world.assignments
@@ -70,6 +71,28 @@ function others(world: World, post: Post) {
       .map((a) => a.staffId),
   );
   return world.staff.filter((s) => !holders.has(s.id));
+}
+
+/**
+ * The people on a shift still to come whose post nobody else could take without
+ * bending a rule, askable ones included: if they call out, someone has to agree
+ * to something. Someone booked over the rule needs no backup.
+ */
+function withoutBackup(world: World, c: Coverage, today: IsoDate): number[] {
+  if (c.date < today) return [];
+  const bookings = new Bookings(world);
+  return c.assigned
+    .filter((a) => c.skilled.includes(a.id) || c.over === 0)
+    .filter((a) => {
+      const post = {
+        date: c.date,
+        shift: c.shift,
+        role: c.role,
+        skill: c.skilled.includes(a.id) ? c.rule.skill : null,
+      };
+      return rank(bookings, others(world, post), post).eligible.length === 0;
+    })
+    .map((a) => a.id);
 }
 
 /** Who else could take a post right now, best first, and the rule that stops everyone else in the role. */
@@ -86,5 +109,6 @@ export function inspectView(world: World, post: Post): InspectView {
     blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, post, b.blocker) })),
     fixes,
     noFix: open && stuck && !fixes.length ? noRepair(world, post) : null,
+    askable: !open && stuck ? whoToAsk(bookings, candidates, post).length : 0,
   };
 }

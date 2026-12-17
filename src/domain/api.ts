@@ -174,6 +174,8 @@ export interface CellView extends Post {
   openSkilled: number;
   openGeneral: number;
   over: number;
+  /** Ids of people booked on a shift still to come whose post nobody else could take without asking. */
+  noBackup: number[];
 }
 
 export interface ScheduleView {
@@ -205,4 +207,6 @@ export interface InspectView {
   fixes: FixView[];
   /** For an open post with no fix at all: what was searched. */
   noFix: string | null;
+  /** For a booked post nobody else can simply take: how many could if they agreed to a stretch. */
+  askable: number;
 }

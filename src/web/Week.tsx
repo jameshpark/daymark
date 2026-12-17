@@ -84,6 +84,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
   const staff = new Map(schedule.staff.map((s) => [s.id, s]));
   const total = schedule.cells.reduce((n, c) => n + required(c), 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
+  const thin = new Set(schedule.cells.flatMap((c) => c.noBackup));
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
   const [range, year] = period(schedule.week);
   const draft = !schedule.closed && total > 0 && open === total;
@@ -166,6 +167,9 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
             <span className={open ? 'warning' : ''}>
               {open ? <CircleAlert size={13} /> : <Check size={13} />}
               {open ? `${open} open` : 'Fully staffed'}
+              {thin.size > 0 && (
+                <em title="Nobody else could take these without asking">· {thin.size} with no backup</em>
+              )}
             </span>
           </div>
         </div>
@@ -251,6 +255,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
                             holder={p.holder}
                             name={p.holder && nameOf(p.holder.staffId)}
                             landing={p.holder ? landing.get(p.holder.id) : undefined}
+                            thin={!!p.holder && thin.has(p.holder.id)}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
                         ))}
@@ -346,16 +351,18 @@ interface PositionProps {
   name: string | null;
   /** Set when the last change put this person here: their place in the order the change lands. */
   landing: number | undefined;
+  /** Nobody else could take this post without asking. */
+  thin: boolean;
   onClick: () => void;
 }
 
-function Position({ post, holder, name, landing, onClick }: PositionProps) {
+function Position({ post, holder, name, landing, thin, onClick }: PositionProps) {
   return (
     <button
       type="button"
-      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'}`}
+      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'} ${thin ? 'thin' : ''}`}
       style={landing === undefined ? undefined : { animationDelay: `${Math.min(landing, 40) * 18}ms` }}
-      title={`${postLabel(post)} · ${name ?? 'Open'}`}
+      title={`${postLabel(post)} · ${name ?? 'Open'}${thin ? ' · No backup' : ''}`}
       onClick={onClick}
     >
       <strong>

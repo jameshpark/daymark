@@ -67,7 +67,11 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
         <>
           <h3>{holder ? 'Could cover instead' : 'Could cover'}</h3>
           {view.options.length === 0 ? (
-            <p className="note">Nobody {holder ? 'else ' : ''}can take it without breaking a rule.</p>
+            <p className="note">
+              {holder && view.askable > 0
+                ? 'Nobody else could take this without asking.'
+                : `Nobody ${holder ? 'else ' : ''}can take it without breaking a rule.`}
+            </p>
           ) : (
             <ol className="options">
               {view.options.map((o) => (

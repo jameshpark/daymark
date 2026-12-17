@@ -117,3 +117,25 @@ test('weeks with only leave in them can be reached', async () => {
   );
   assert.equal(scheduleView(store, '2026-12-28', TODAY).nextWeek, '2027-01-04');
 });
+
+test('after the tour fills the week, only the post nobody else could take without asking has no backup', async () => {
+  const store = await seeded();
+  const send = (message: string) =>
+    respond(store, null, { message, head: headChange(store), week: MON }, NOW);
+  const thin = () => scheduleView(store, MON, TODAY).cells.flatMap((c) => c.noBackup);
+
+  await send('Fill all open shifts');
+  assert.deepEqual(thin(), []);
+  await send('Nina Shah agreed to work Sun Dec 20 day RN');
+  const nina = loadWorld(store).assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20');
+  assert.deepEqual(thin(), [nina?.id]);
+  const post = { date: '2026-12-20', shift: 'day' as const, role: 'RN' as const, skill: null };
+  const inspect = inspectView(loadWorld(store), post);
+  assert.deepEqual([inspect.options, inspect.askable > 0], [[], true]);
+
+  // A shift already worked needs no backup, and a closed week shows none.
+  assert.deepEqual(
+    scheduleView(store, MON, '2026-12-21').cells.flatMap((c) => c.noBackup),
+    [],
+  );
+});
