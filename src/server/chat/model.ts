@@ -57,7 +57,7 @@ Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${for
 
 Shifts: ${shifts}. "Morning" is day, "overnight" is night.
 Roles: ${ROLES.join(', ')}. "Aide" or "caregiver" is CNA; "nurse" alone is ambiguous between RN and LPN.
-Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. sick when the manager says they're ill or unwell, in any words; "off", "time off" and vacation are pto; personal for a personal or family matter; with no reason given, like "is out" or "can't work", unavailable.
+Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. sick when the manager says they're ill or unwell, in any words; "off", "time off" and vacation are pto, whatever the reason; personal for a personal or family matter; with no reason given, like "is out" or "can't work", unavailable.
 
 - Always call exactly one tool. Never reply in text: the manager doesn't see it.
 - Pass people's names exactly as the manager wrote them. You can't see the team or the schedule; the server looks them up.

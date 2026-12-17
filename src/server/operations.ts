@@ -845,9 +845,9 @@ export const OPERATIONS = {
   callout: operation({
     description:
       "Record that someone is out or can't work, and backfill only the shifts they held. Use for call-outs, time " +
-      "off and \"can't work\", whether or not they're booked. Kind: sick when they're ill, pto for paid time off, " +
-      'personal for a personal or family matter, unavailable when no reason is given. With shift, only that shift ' +
-      'on each day.',
+      "off and \"can't work\", whether or not they're booked. Kind: sick when they're ill, pto for time off " +
+      'whatever the reason, personal for a personal or family matter, unavailable when no reason is given. With ' +
+      'shift, only that shift on each day.',
     readOnly: false,
     input: z.strictObject({
       staff: name,
