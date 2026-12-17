@@ -44,7 +44,7 @@ export const JOBS: Job[] = [
         say: "Ben says he'll take it",
         expect: {
           preview: [
-            'offer ben-hall 2026-12-19 day CNA none->agreed',
+            'offer ben-hall 2026-12-19 day CNA memory_care none->agreed',
             '+ben-hall 2026-12-19 day CNA memory_care',
           ],
         },
