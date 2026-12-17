@@ -223,7 +223,7 @@ export async function respond(
 export function apply(store: Store, request: ApplyRequest, now = new Date()): ChatResponse {
   const shown = messageDetails(store, request.proposal)?.proposal;
   const message = shown ? `Apply: ${shown.summary}` : 'Apply';
-  return runTurn(store, { message, head: request.head, handledBy: 'local' }, (world) => {
+  return runTurn(store, { message, head: request.head, handledBy: 'local', pressed: 'apply' }, (world) => {
     const proposal = messageDetails(store, request.proposal)?.proposal;
     if (!proposal || !isOperation(proposal.operation)) {
       return { kind: 'reply', ok: false, text: "There's no change to apply there." };
@@ -272,7 +272,9 @@ function dismiss(store: Store, proposal: number): Outcome {
 
 /** The manager's Cancel on a preview: nothing is written, and its Apply goes away. */
 export function cancel(store: Store, request: CancelRequest): ChatResponse {
-  return runTurn(store, { message: 'Cancel', head: headChange(store), handledBy: 'local' }, () =>
-    dismiss(store, request.proposal),
+  return runTurn(
+    store,
+    { message: 'Cancel', head: headChange(store), handledBy: 'local', pressed: 'cancel' },
+    () => dismiss(store, request.proposal),
   );
 }

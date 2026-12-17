@@ -89,6 +89,8 @@ export const detailsSchema = z.object({
   outreach: z.object({ to: z.string(), text: z.string() }).optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
+  /** On the manager's side: the button pressed, for a row the manager didn't type. */
+  pressed: z.enum(['apply', 'cancel']).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
   fallback: z.string().optional(),
   /**

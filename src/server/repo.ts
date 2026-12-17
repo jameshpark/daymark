@@ -265,14 +265,19 @@ export function saveDetails(store: Store, id: number, details: Details): void {
   store.run('UPDATE message SET details = ? WHERE id = ?', [JSON.stringify(details), id]);
 }
 
-/** The manager's last few messages, oldest first. Replies stay out: they name people and shifts. */
+/**
+ * The last few messages the manager typed, oldest first. Replies stay out (they
+ * name people and shifts), and so do Apply and Cancel, which only pressed a button.
+ */
 export function recentRequests(store: Store, limit: number): string[] {
   return store
     .all(
-      "SELECT text FROM message WHERE role = 'user' ORDER BY id DESC LIMIT ?",
-      [limit],
-      messageRow.pick({ text: true }),
+      "SELECT text, details FROM message WHERE role = 'user' ORDER BY id DESC",
+      null,
+      messageRow.pick({ text: true, details: true }),
     )
+    .filter((m) => !detailsSchema.parse(JSON.parse(m.details)).pressed)
+    .slice(0, limit)
     .map((m) => m.text)
     .reverse();
 }

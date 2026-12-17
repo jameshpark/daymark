@@ -39,6 +39,8 @@ export interface TurnInput {
   handledBy: HandledBy;
   /** Set when the model failed and the local interpreter answered; shown on the reply. */
   fallback?: string;
+  /** Set when the manager pressed a button rather than typing. */
+  pressed?: 'apply' | 'cancel';
 }
 
 export const STALE_REPLY =
@@ -57,7 +59,7 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
       text: input.message,
       handledBy: null,
       changeId: null,
-      details: {},
+      details: input.pressed ? { pressed: input.pressed } : {},
     });
     const say = (text: string, changeId: number | null = null, details: Details = {}) =>
       repo.insertMessage(store, {

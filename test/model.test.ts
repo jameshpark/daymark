@@ -152,11 +152,13 @@ test("the grammar's own question back isn't handed to the model", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("the prompt has the week and vocabulary, and carries only the manager's earlier messages", async () => {
+test('the prompt has the week and vocabulary, and carries only what the manager typed', async () => {
   const { translator, calls } = scripted([call('ask', { question: 'Who do you mean?' })]);
-  const { send, world } = await demo(translator);
+  const { send, applyTo, world } = await demo(translator);
 
-  await send('Fill all open shifts');
+  const fill = await send('Fill all open shifts');
+  // Apply is a button, not a message: its row names the people it booked.
+  applyTo(fill.last?.id ?? 0);
   await send("Who's working Saturday?");
   await send('Put her on nights');
   const [first] = calls;
