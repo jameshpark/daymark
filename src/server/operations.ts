@@ -67,7 +67,7 @@ import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, OVERTIME_HOURS, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
-import type { Outcome } from './turn';
+import { reply, type Outcome, type Reply } from './turn';
 
 /**
  * Everything a message can ask for, as typed operations. Both interpreters pick
@@ -155,16 +155,13 @@ function datesBetween(start: IsoDate, end: IsoDate | undefined): IsoDate[] {
   return daysFrom(start, end ?? start);
 }
 
-type Reply = Extract<Outcome, { kind: 'reply' }>;
-const reply = (text: string, ok = true): Reply => ({ kind: 'reply', ok, text });
-
 /**
  * A plan becomes a write whose reply is the server's own summary, or a refusal.
  * When it leaves a post nobody can take, the reply lists the ways to close it,
  * fewest people first: who could be asked, and one same-day move.
  */
 function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> {
-  if (!plan.ok) return { ...reply(plan.reason, false), details: choices(plan.choices ?? []) };
+  if (!plan.ok) return reply(plan.reason, false, choices(plan.choices ?? []));
   const notes = [...plan.notes];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
@@ -289,12 +286,10 @@ function whoCould(
       `${text} It would take one of these, fewest people first: ${fixes.map((f) => f.text).join('; ')}.`,
     );
   }
-  return {
-    kind: 'reply',
-    ok: true,
-    text: `${text} Ways to close it, fewest people first:`,
-    details: { gaps: [{ ...t.post, count: 1, reason: why }], fixes },
-  };
+  return reply(`${text} Ways to close it, fewest people first:`, true, {
+    gaps: [{ ...t.post, count: 1, reason: why }],
+    fixes,
+  });
 }
 
 type Asked = { date: IsoDate; shift?: Shift; role?: Role };
@@ -378,17 +373,15 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
     const held = world.assignments.find((a) => a.staffId === absent.id && a.date === q.date);
     if (held) {
       const day = formatDay(q.date);
-      return {
-        ...reply(
-          `No change made. ${absent.name} is still on ${describePost(held)}, so it isn't open to ask about yet. Record why ${firstName(absent)} is off first; the preview shows who could cover.`,
-          false,
-        ),
-        details: choices([
+      return reply(
+        `No change made. ${absent.name} is still on ${describePost(held)}, so it isn't open to ask about yet. Record why ${firstName(absent)} is off first; the preview shows who could cover.`,
+        false,
+        choices([
           { label: `${firstName(absent)} is on PTO`, message: `${absent.name} is on PTO ${day}` },
           { label: `${firstName(absent)} is out sick`, message: `${absent.name} is out sick ${day}` },
           { label: `${firstName(absent)} can't work`, message: `${absent.name} can't work ${day}` },
         ]),
-      };
+      );
     }
   }
   const booking = postToAsk(world, candidate, q);
@@ -407,18 +400,17 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
     prior === 'declined' ? ` ${first} said no to it before.` : '',
     booking.reason ? ` A yes means ${booking.reason}.` : '',
   ].join('');
-  return {
-    kind: 'reply',
-    ok: true,
-    text: `Here's a message asking ${candidate.name} about ${describePost(post)}.${before} Nothing is booked or recorded: mark it as asked once you've sent it, or tell me ${first}'s answer.`,
-    details: {
+  return reply(
+    `Here's a message asking ${candidate.name} about ${describePost(post)}.${before} Nothing is booked or recorded: mark it as asked once you've sent it, or tell me ${first}'s answer.`,
+    true,
+    {
       outreach: {
         to: candidate.name,
         text: `Hi ${first}, could you work ${formatShift(post.date, post.shift)} (${hours}) as ${postLabel(post)}? Let me know either way.`,
       },
       choices: answers(candidate, post, prior === 'asked'),
     },
-  };
+  );
 }
 
 const agreedTo = (staff: Staff, post: Post) =>
@@ -451,18 +443,17 @@ function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context, yes:
 
 function whichAsk(staff: Staff, asks: readonly Offer[], verb: 'agree to' | 'say no to'): Reply {
   const operation = verb === 'agree to' ? 'agreed' : 'declined';
-  return {
-    kind: 'reply',
-    ok: false,
-    text: `No change made. ${firstName(staff)} was asked about ${listOf(asks.map((o) => describePost(o.post)))}. Which did they ${verb}?`,
-    details: choices(
+  return reply(
+    `No change made. ${firstName(staff)} was asked about ${listOf(asks.map((o) => describePost(o.post)))}. Which did they ${verb}?`,
+    false,
+    choices(
       asks.map((o) => ({
         label: describePost(o.post),
         message: `${staff.name} ${verb === 'agree to' ? 'agreed to work' : 'said no to'} ${formatShift(o.post.date, o.post.shift)} ${ROLE_LABEL[o.post.role]}`,
         call: { operation, input: { staff: staff.name, offer: o.id } },
       })),
     ),
-  };
+  );
 }
 
 /** The ask an answer names: by its id from a button, or the one waiting that fits the words. */
@@ -534,18 +525,17 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
   // The reply already leads with "Nothing changed".
   const why =
     plan && !plan.ok ? plan.reason.replace(/,? so nothing changed\.$/, '.') : "that post isn't open anymore.";
-  return {
-    kind: 'reply',
-    ok: false,
-    text: `Nothing changed. ${firstName(staff)} was asked about ${describePost(post)}, and it's changed since: ${why} Ask ${firstName(staff)} again about what's open now?`,
-    details: choices([
+  return reply(
+    `Nothing changed. ${firstName(staff)} was asked about ${describePost(post)}, and it's changed since: ${why} Ask ${firstName(staff)} again about what's open now?`,
+    false,
+    choices([
       {
         label: `Ask ${firstName(staff)} again`,
         message: `Ask ${staff.name} to work ${formatDay(post.date)}`,
         call: { operation: 'ask_staff', input: { staff: staff.name, date: post.date } },
       },
     ]),
-  };
+  );
 }
 
 /**
@@ -590,12 +580,9 @@ function coverFor(
     };
   }
   const command = `Give ${absent.name}'s ${formatDay(q.date)} to ${candidate.name}`;
-  return {
-    kind: 'reply',
-    ok: true,
-    text: `Yes, ${candidate.name} could take ${firstName(absent)}'s ${describePost(post)}.`,
-    details: { suggestion: { label: 'Draft it', message: command } },
-  };
+  return reply(`Yes, ${candidate.name} could take ${firstName(absent)}'s ${describePost(post)}.`, true, {
+    suggestion: { label: 'Draft it', message: command },
+  });
 }
 
 /**
@@ -635,17 +622,12 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
       left && backfill
         ? `Not directly: ${candidate.name} works ${describePost(left)}. Moving ${firstName(candidate)} to the open ${describePost(placed)} works if ${nameOf(world, backfill.staffId)} covers the ${left.shift}. That changes ${firstName(candidate)}'s shift and adds ${firstName(world.staff.find((x) => x.id === backfill.staffId) ?? candidate)}'s, so ask both first.`
         : `Yes, ${candidate.name} could take the open ${describePost(placed)}.`;
-    return {
-      kind: 'reply',
-      ok: true,
-      text: [answer, ...plan.notes].join(' '),
-      details: {
-        suggestion: {
-          label: left && backfill ? 'Draft the move' : 'Draft it',
-          message: `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[placed.role]}`,
-        },
+    return reply([answer, ...plan.notes].join(' '), true, {
+      suggestion: {
+        label: left && backfill ? 'Draft the move' : 'Draft it',
+        message: `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[placed.role]}`,
       },
-    };
+    });
   }
   const [post] = open;
   if (post) {
@@ -662,17 +644,16 @@ function coverOpen(world: World, q: Asked, candidate: Staff | null, skill: Skill
   if (best) {
     const names = viable.map((t) => holder(t.from)?.name ?? '');
     const from = holder(best.from);
-    return {
-      kind: 'reply',
-      ok: true,
-      text: `${when} is full, but ${candidate.name} could take over from ${listOf(names, 'or')}.`,
-      details: {
+    return reply(
+      `${when} is full, but ${candidate.name} could take over from ${listOf(names, 'or')}.`,
+      true,
+      {
         suggestion: {
           label: 'Draft it',
           message: `Give ${from?.name ?? ''}'s ${formatDay(q.date)} to ${candidate.name}`,
         },
       },
-    };
+    );
   }
   const reasons = [
     ...new Set(tries.map((t) => (t.blocker ? describeBlocker(candidate, t.post, t.blocker) : ''))),
@@ -785,19 +766,17 @@ export const OPERATIONS = {
       if (beyond) {
         const role = ROLE_LABEL[beyond.role];
         const holders = world.staff.filter((s) => s.roles.includes(beyond.role)).length;
-        return {
-          ...reply(
-            `No change made. ${plural(beyond.total, role)} is more than the ${plural(holders, 'person', 'people')} on the team who work as ${role}, so at least ${beyond.total - holders} would stay open every time. Set it anyway?`,
-            false,
-          ),
-          details: choices([
+        return reply(
+          `No change made. ${plural(beyond.total, role)} is more than the ${plural(holders, 'person', 'people')} on the team who work as ${role}, so at least ${beyond.total - holders} would stay open every time. Set it anyway?`,
+          false,
+          choices([
             {
               label: 'Set it anyway',
               message: 'Set it anyway',
               call: { operation: 'set_coverage', input: { ...input, confirmed: true } },
             },
           ]),
-        };
+        );
       }
       const fillDates = input.fill ? (only ?? weekDates(ctx.week)).filter((d) => d >= ctx.today) : null;
       return fromPlan(world, planCoverage(world, targets, { from, fillDates, ...(only ? { only } : {}) }));
@@ -1011,15 +990,13 @@ export const OPERATIONS = {
       if (!input.shift) {
         const day = formatDay(input.date);
         const role = input.role ? ` ${ROLE_LABEL[input.role]}` : '';
-        return {
-          ...reply(
-            `No change made. Which shift did ${firstName(staff)} agree to ${day}: day, evening or night?`,
-            false,
-          ),
-          details: choices(
+        return reply(
+          `No change made. Which shift did ${firstName(staff)} agree to ${day}: day, evening or night?`,
+          false,
+          choices(
             SHIFTS.map((s) => ({ label: s, message: `${staff.name} agreed to work ${day} ${s}${role}` })),
           ),
-        };
+        );
       }
       const target = { date: input.date, shift: input.shift, role: input.role ?? null, skill: input.skill };
       const plan = planAgreed(world, staff, target);
@@ -1297,12 +1274,12 @@ export const OPERATIONS = {
       question: z.string().min(1).max(300),
       choices: z.array(z.string().min(1).max(200)).max(3).optional(),
     }),
-    run: (_world, input) => ({
-      kind: 'reply',
-      ok: false,
-      text: `No change made. ${input.question}`,
-      details: choices((input.choices ?? []).map((message) => ({ label: message, message }))),
-    }),
+    run: (_world, input) =>
+      reply(
+        `No change made. ${input.question}`,
+        false,
+        choices((input.choices ?? []).map((message) => ({ label: message, message }))),
+      ),
   }),
 };
 

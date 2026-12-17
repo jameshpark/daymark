@@ -321,9 +321,7 @@ export function planEndLeave(
   return done(
     { absencesRemoved: logged, absences: kept },
     `${staff.name} is no longer out ${listOf(freed)}`,
-    {
-      notes,
-    },
+    { notes },
   );
 }
 
@@ -531,10 +529,7 @@ export function planAssign(
     return done(
       { remove: [current], add: [placed] },
       `Moved ${firstName(staff)} to ${formatShift(date, shift)}`,
-      {
-        notes: [overNote(current)],
-        does: `Moves ${firstName(staff)} to ${formatShift(date, shift)}`,
-      },
+      { notes: [overNote(current)], does: `Moves ${firstName(staff)} to ${formatShift(date, shift)}` },
     );
   }
   const bookings = new Bookings(without(world, [current]));

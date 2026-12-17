@@ -17,7 +17,7 @@ import { choices, execute, isOperation, OPERATIONS, type Context, type Operation
 import { headChange, listMessages, loadWorld, messageDetails, recentRequests, undoTarget } from '../repo';
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
-import { runTurn, type Outcome } from '../turn';
+import { reply, runTurn, type Outcome } from '../turn';
 import { read, type Interpretation, type Reading } from './local';
 import { createTranslator, describeFailure, translate, type Translator } from './model';
 
@@ -52,19 +52,15 @@ function contextFor(week: string, now: Date): Context {
   return { today, week: weekStartOf(week), from: weekStartOf(today) };
 }
 
-const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome => ({
-  kind: 'reply',
-  ok: false,
-  text: interpretation.text,
-  details: choices(interpretation.choices ?? []),
-});
+const answer = (interpretation: Extract<Interpretation, { kind: 'reply' }>): Outcome =>
+  reply(interpretation.text, false, choices(interpretation.choices ?? []));
 
 /** A complete local reading: a command the grammar read in full, or a question it can answer. */
 function decide(interpretation: Interpretation, reading: Reading, ctx: Context) {
   return (world: World): Outcome => {
     if (interpretation.kind === 'reply') return answer(interpretation);
     if (reading.intent !== 'command' && !OPERATIONS[interpretation.name].readOnly) {
-      return { kind: 'reply', ok: false, text: "That reads like a question, so I haven't changed anything." };
+      return reply("That reads like a question, so I haven't changed anything.", false);
     }
     return execute(interpretation.name, interpretation.input, world, ctx);
   };
@@ -110,29 +106,23 @@ function preview(
   lead = '',
 ): Outcome {
   // Nothing to write, but what it found still stands: the gap and the ways to close it.
-  if (isEmptyEdit(outcome.edit))
-    return { kind: 'reply', ok: false, text: outcome.text, details: outcome.details };
+  if (isEmptyEdit(outcome.edit)) return reply(outcome.text, false, outcome.details);
   // A preview's action is its Apply; anything it suggests waits for the change to be written.
   const details = { ...outcome.details };
   delete details.suggestion;
-  return {
-    kind: 'reply',
-    ok: true,
-    text: `${lead}${headline(outcome)}`,
-    details: {
-      ...details,
-      ...(outcome.notes.length && { notes: outcome.notes }),
-      proposal: {
-        operation: call.name,
-        input: call.input,
-        week,
-        head,
-        summary: outcome.summary,
-        diff: plannedDiff(outcome.edit),
-        applied: null,
-      },
+  return reply(`${lead}${headline(outcome)}`, true, {
+    ...details,
+    ...(outcome.notes.length && { notes: outcome.notes }),
+    proposal: {
+      operation: call.name,
+      input: call.input,
+      week,
+      head,
+      summary: outcome.summary,
+      diff: plannedDiff(outcome.edit),
+      applied: null,
     },
-  };
+  });
 }
 
 /** What was read, planned against the schedule as the turn commits. Reads answer; a change comes back as a preview. */
@@ -165,13 +155,12 @@ function chosen(store: Store, message: string): Choice | null {
 
 function nothingToCancel(store: Store): Outcome {
   const target = undoTarget(store);
-  return {
-    kind: 'reply',
-    ok: false,
-    text: target
+  return reply(
+    target
       ? `No preview is waiting, so there's nothing to cancel. Applied changes stay until you undo them: Undo takes back "${target.summary}".`
       : "No preview is waiting, so there's nothing to cancel.",
-  };
+    false,
+  );
 }
 
 /**
@@ -197,7 +186,7 @@ export async function respond(
 
   if (message.length > MAX_MESSAGE) {
     const text = `That's over ${MAX_MESSAGE} characters. Send one change at a time.`;
-    return runTurn(store, turn, () => ({ kind: 'reply', ok: false, text }));
+    return runTurn(store, turn, () => reply(text, false));
   }
   if (CANCEL.test(message)) {
     return runTurn(store, turn, () => {
@@ -251,25 +240,16 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
   const message = shown ? `Apply: ${shown.summary}` : 'Apply';
   return runTurn(store, { message, head: request.head, handledBy: 'local', pressed: 'apply' }, (world) => {
     const proposal = messageDetails(store, request.proposal)?.proposal;
-    if (!proposal || !isOperation(proposal.operation)) {
-      return { kind: 'reply', ok: false, text: "There's no change to apply there." };
-    }
-    if (proposal.applied !== null) {
-      return { kind: 'reply', ok: false, text: 'That change is already applied.' };
-    }
-    if (proposal.cancelled) {
-      return {
-        kind: 'reply',
-        ok: false,
-        text: 'That change was cancelled. Send it again to see it planned now.',
-      };
-    }
+    if (!proposal || !isOperation(proposal.operation))
+      return reply("There's no change to apply there.", false);
+    if (proposal.applied !== null) return reply('That change is already applied.', false);
+    if (proposal.cancelled)
+      return reply('That change was cancelled. Send it again to see it planned now.', false);
     if (waiting(store) !== request.proposal) {
-      return {
-        kind: 'reply',
-        ok: false,
-        text: 'A newer preview replaced that one, so nothing was applied. Send it again to see it planned now.',
-      };
+      return reply(
+        'A newer preview replaced that one, so nothing was applied. Send it again to see it planned now.',
+        false,
+      );
     }
     const call = { name: proposal.operation, input: proposal.input };
     const outcome = execute(call.name, call.input, world, contextFor(proposal.week, now));
@@ -293,13 +273,10 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
 function dismiss(store: Store, proposal: number): Outcome {
   const shown = messageDetails(store, proposal)?.proposal;
   if (!shown || shown.applied !== null || shown.cancelled) {
-    return { kind: 'reply', ok: false, text: "There's no change waiting there." };
+    return reply("There's no change waiting there.", false);
   }
   return {
-    kind: 'reply',
-    ok: true,
-    text: `Cancelled: ${shown.summary}. Nothing changed.`,
-    details: { cancels: proposal },
+    ...reply(`Cancelled: ${shown.summary}. Nothing changed.`, true, { cancels: proposal }),
     dismisses: proposal,
   };
 }

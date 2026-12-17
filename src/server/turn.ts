@@ -32,6 +32,14 @@ export type Outcome =
   /** `from` is the first editable date; undo leaves closed weeks as worked. */
   | { kind: 'undo'; today: IsoDate };
 
+export type Reply = Extract<Outcome, { kind: 'reply' }>;
+export const reply = (text: string, ok = true, details?: Details): Reply => ({
+  kind: 'reply',
+  ok,
+  text,
+  ...(details && { details }),
+});
+
 export interface TurnInput {
   message: string;
   /** The newest change the sender had seen. */
