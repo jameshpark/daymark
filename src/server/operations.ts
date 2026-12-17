@@ -61,7 +61,7 @@ import {
   type Plan,
 } from '../scheduler/plans';
 import { backupTrade, waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
-import { describeCandidate, rank } from '../scheduler/rank';
+import { describeCandidate, OVERTIME_HOURS, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
 import type { Outcome } from './turn';
@@ -1004,17 +1004,33 @@ export const OPERATIONS = {
   hours: operation({
     description:
       "Answer each person's booked hours in the week on screen against their weekly hours: the most booked, " +
-      'core staff under their hours, or anyone over by agreement.',
+      'core staff under their hours, anyone over by agreement, or anyone past 40 hours (overtime).',
     readOnly: true,
-    input: z.strictObject({ which: z.enum(['most', 'under', 'over']).default('most') }),
+    input: z.strictObject({
+      which: z.enum(['most', 'under', 'over', 'overtime']).default('most'),
+      staff: name.optional().describe('One person, for "how many hours is Kevin working"'),
+    }),
     run: (world, input, ctx) => {
       const bookings = new Bookings(world);
       const rows = world.staff.map((staff) => ({ staff, booked: bookings.hoursInWeek(staff.id, ctx.week) }));
       const load = (r: (typeof rows)[number]) => `${r.staff.name} ${r.booked}/${r.staff.maxHours}h`;
       const week = formatWeek(ctx.week);
+      if (input.staff) {
+        const staff = person(world, input.staff);
+        const booked = bookings.hoursInWeek(staff.id, ctx.week);
+        return reply(`${staff.name} is booked ${booked} of ${staff.maxHours} hours ${week}.`);
+      }
       if (input.which === 'most') {
         const top = rows.toSorted((a, b) => b.booked - a.booked || a.staff.name.localeCompare(b.staff.name));
         return reply(`Most hours, ${week}: ${listOf(top.slice(0, 5).map(load))}.`);
+      }
+      if (input.which === 'overtime') {
+        const past = rows.filter((r) => r.booked > OVERTIME_HOURS);
+        return reply(
+          past.length
+            ? `Past ${OVERTIME_HOURS} hours, ${week}: ${listOf(past.map(load))}.`
+            : `Nobody is past ${OVERTIME_HOURS} hours ${week}, so nobody is on overtime.`,
+        );
       }
       if (input.which === 'over') {
         const over = rows.filter((r) => r.booked > r.staff.maxHours);

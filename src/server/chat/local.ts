@@ -209,6 +209,20 @@ command(
 );
 command(`^(?<a>${N}) (?:and|&) (?<b>${N}) (?:swap|switch|trade)(?: shifts)?(?: (?<when>${WHEN}))?$`, swap);
 
+/** "Hire a new CNA", "Add a new CNA named Tom": the roster isn't something chat changes, so say so rather than read a coverage change. */
+command(
+  `^(?:(?<hire>hire|onboard)|add|bring on|take on)(?: (?:a|an|one))?(?<new> new)? (?:(?<role>${R})|staff member|team member|employee|person|nurse|aide)(?<named> (?:named|called) (?<rest>.+))?$`,
+  (p) => {
+    p.take('role');
+    p.take('rest');
+    if (!p.matched('hire') && !p.matched('new') && !p.matched('named')) return null;
+    return {
+      kind: 'reply',
+      text: 'I can\'t add people to the team; the roster is fixed in this demo. I can change who works when, and anyone\'s usual days, like "Hannah can work weekends now".',
+    };
+  },
+);
+
 /** "Called off" is a call-out, so it's sick leave; "off" on its own is time off. */
 function absenceKind(scope: Scope): AbsenceKind {
   const words = new Set(scope.items.flatMap((i) => (i.kind === 'w' ? [i.word] : [])));
@@ -658,6 +672,16 @@ const QUESTIONS: [RegExp, Answer][] = [
     () => call('hours', { which: 'over' }),
   ],
   [
+    /^(?:who(?: 's| is| are)?|is anyone|is anybody|anyone|anybody)(?: (?:working|on|in|into|going into|getting))? overtime(?: @d\d+| this| next| week)*$/,
+    () => call('hours', { which: 'overtime' }),
+  ],
+  [
+    new RegExp(
+      `^how many (?:hours|shifts) (?:is|does|has|will|did) (?<who>${N})(?: (?:be|got|been))? (?:working|work|have|booked|scheduled|on|got|worked)(?: @d\\d+| this| next| week| for)*$`,
+    ),
+    (g, scope) => call('hours', { which: 'most', staff: nameIn(scope, g.who ?? '') }),
+  ],
+  [
     /^(?:do|did|will|are|have) we (?:have |got )?(?:enough|fully staffed|staffed|covered)(?: |$)/,
     (_g, scope) => listOpen(scope),
   ],
@@ -680,15 +704,16 @@ const QUESTIONS: [RegExp, Answer][] = [
     (g, scope) => (scope.datesNamed || g.absent || g.whose ? findCover(scope, g) : listOpen(scope)),
   ],
   [
-    /^(?:who|who 's|who is|who are|whos|who all)(?: all)? (?:working|on|scheduled|in|on shift|on duty|booked|here|coming in|on schedule)(?: @[ds]\d+| on| for| in| at| this| that| shift| schedule)*$|^who works(?: @[ds]\d+| on| for| in| at)*$/,
+    /^(?:who|who 's|who is|who are|whos|who all)(?: all)? (?:working|on|scheduled|in|on shift|on duty|booked|here|coming in|on schedule)(?: @[ds]\d+| on| for| in| at| this| that| shift| shifts| schedule| and|,)*$|^who works(?: @[ds]\d+| on| for| in| at| and|,)*$/,
     (_g, scope, ctx) => {
       const dates = scope.datesNamed ? scope.dates : [ctx.today];
       const [start = ctx.today, end = start] = [dates[0], dates.at(-1)];
-      const [shift] = scope.shifts ?? [];
+      // "Saturday day and night" shows the whole day rather than drop a shift.
+      const [shift, ...more] = scope.shifts ?? [];
       return call('who_is_working', {
         start,
         ...(end !== start ? { end } : {}),
-        ...(shift ? { shift } : {}),
+        ...(shift && !more.length ? { shift } : {}),
       });
     },
   ],
@@ -706,12 +731,7 @@ function findCover(scope: Scope, g: Groups): Interpretation {
   const [role] = scope.roles ?? [];
   const skill = scope.items.find((i) => i.kind === 'k');
   const absent = g.absent ?? g.whose ?? g.object;
-  const nameOf = (piece: string) => {
-    const [term] = termsIn(scope, piece);
-    return term?.kind === 'n'
-      ? (term.staff[0]?.name ?? '')
-      : piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
-  };
+  const nameOf = (piece: string) => nameIn(scope, piece);
   return call('find_cover', {
     date,
     ...(shift ? { shift } : {}),
@@ -720,6 +740,12 @@ function findCover(scope: Scope, g: Groups): Interpretation {
     ...(g.candidate ? { candidate: nameOf(g.candidate) } : {}),
     ...(skill ? { skill: skill.skill } : {}),
   });
+}
+
+/** The person a matched piece names, as the roster has them, or as typed when nobody matches. */
+function nameIn(scope: Scope, piece: string): string {
+  const [term] = termsIn(scope, piece);
+  return term?.kind === 'n' ? (term.staff[0]?.name ?? '') : piece.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
 function listOpen(scope: Scope): Interpretation {
@@ -821,12 +847,13 @@ OUTREACH.push([
   ),
   askStaff,
 ]);
-// "Sam is out Friday, ask Lily to cover": two steps, so it asks which comes first.
+// "Sam is out Friday, ask Lily to cover", "Sam needs Friday off, ask Lily to cover": two steps, so it asks which comes first.
 OUTREACH.push([
   new RegExp(
-    `^(?<who>${N}) (?:${OUT})(?: (?:on|for|from))? (?<when>${WHEN})(?: (?:and|so|then))* (?:ask|check with|see if) (?<to>${N})(?: (?:to|can|if (?:she|he|they) can))? ${DOING}(?: (?:for (?:her|him|them)|it|her shift|his shift|their shift))?$`,
+    `^(?<who>${N}) (?:(?:${OUT})(?: (?:on|for|from))?|(?<needs>needs|wants|requested|asked for|is taking|will take)) (?<when>${WHEN})(?<off> off)?(?: (?:and|so|then))* (?:ask|check with|see if) (?<to>${N})(?: (?:to|can|if (?:she|he|they) can))? ${DOING}(?: (?:for (?:her|him|them)|it|her shift|his shift|their shift))?$`,
   ),
   (p) => {
+    if (p.matched('needs') !== p.matched('off')) return null;
     const [who, to, w] = [p.name('who'), p.name('to'), when(p, 'when')];
     const days = formatDates(w.dates);
     throw new Ask(
@@ -921,6 +948,17 @@ OUTREACH.push([
     `^(?<who>${N}) (?:(?:can|could|is able to|is now able to|is available to|is free to)(?: (?:now|also))* (?:work|come in)|(?:is|'s) (?:now )?(?:available|free)(?: to work)?)${DAYS}${FROM_NOW}*$`,
   ),
   (p) => availability(p, true, /(?:^| )(?:now|from now on|going forward|again)(?: |$)/.test(p.scope.shape)),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?:make|mark|set) (?<who>${N})(?: as)? (?<un>un)?(?:available|free)(?: to work)?${DAYS}${FROM_NOW}*$`,
+  ),
+  (p) =>
+    availability(
+      p,
+      !p.matched('un'),
+      /(?:^| )(?:now|from now on|going forward|again|anymore|any more)(?: |$)/.test(p.scope.shape),
+    ),
 ]);
 OUTREACH.push([
   new RegExp(

@@ -616,3 +616,41 @@ test('a yes to an ask whose post has moved since books nothing and offers to ask
     [],
   );
 });
+
+test("a manager's everyday questions and requests read as meant with no model", async () => {
+  const c = await conversation();
+  const cases: [string, string | RegExp][] = [
+    [
+      'Can Lily cover Thursday day CNA with memory care?',
+      /^No: Lily Chen doesn't hold memory care\. Instead: /,
+    ],
+    ["Who's working Saturday day and night?", /^Sat Dec 19\nDay: .*\nEvening: .*\nNight: Elena Cruz \(RN\)/],
+    ["Who's working Friday and Sunday?", /^Fri Dec 18\n[\s\S]*\n\nSun Dec 20\n/],
+    ['How many hours is Kevin working?', 'Kevin Tran is booked 40 of 40 hours Dec 14 – 20.'],
+    ['Who is working overtime?', 'Nobody is past 40 hours Dec 14 – 20, so nobody is on overtime.'],
+    [
+      'Can you find someone to cover Kevin on Friday night?',
+      /^If Kevin can't make it, for Fri Dec 18 night CNA: /,
+    ],
+    [
+      'Add a new CNA named Tom Jones',
+      'I can\'t add people to the team; the roster is fixed in this demo. I can change who works when, and anyone\'s usual days, like "Hannah can work weekends now".',
+    ],
+    [
+      'Maria needs Saturday off, ask Ben to cover',
+      'Asking Ben Hall books nothing, so which first: log Maria Garcia out and fill it now, or ask Ben Hall before anything changes?',
+    ],
+    [
+      'Make Hana available on weekends',
+      'Hana Kim can work Saturday and Sunday day and evening shifts from Wed Dec 16',
+    ],
+  ];
+  for (const [message, expected] of cases) {
+    const head = c.head();
+    const reply = await c.say(message);
+    if (typeof expected === 'string') assert.equal(reply.text, expected, message);
+    else assert.match(reply.text, expected, message);
+    assert.equal(c.head(), head, message);
+  }
+  assert.equal(c.pending()?.proposal.operation, 'set_availability');
+});

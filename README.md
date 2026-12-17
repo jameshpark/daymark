@@ -49,7 +49,7 @@ No message writes. The local grammar, a model and the fallback all produce the s
 - Every reply says which reader handled it, under its text: "Read by the local interpreter", "Read by Claude · claude-opus-5-5" and the like, or the fallback and why. The badge under "Schedule assistant" says which model is configured.
 - The model sees a system prompt (today's date, the week on screen, the vocabulary and the rules above) and your last 4 messages, never the server's replies, the roster or the schedule.
 - If the provider fails, the grammar answers and the reply says so ("Answered by the local interpreter: Anthropic returned 429").
-- Not supported, with or without a model: more than one change per message, "except", conditions ("If Maria is out Saturday, have Caleb cover" is only answered), languages other than English, and without a model "her" or "him" for a person.
+- Not supported, with or without a model: adding people to the team (it says so), more than one change per message, "except", conditions ("If Maria is out Saturday, have Caleb cover" is only answered), languages other than English, and without a model "her" or "him" for a person.
 
 ## Scope
 
