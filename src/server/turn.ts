@@ -1,4 +1,4 @@
-import type { ChatResponse, Details, HandledBy } from '../domain/api';
+import type { ChatResponse, Details, HandledBy, Proposal } from '../domain/api';
 import { formatDay, weekStartOf } from '../domain/dates';
 import type { Edit, IsoDate, World } from '../domain/model';
 import type { Store } from './db';
@@ -99,8 +99,6 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
   });
 }
-
-type Proposal = NonNullable<Details['proposal']>;
 
 function markProposal(
   store: Store,

@@ -97,15 +97,7 @@ export function plannedDiff(edit: Edit): Diff {
   });
 }
 
+/** An edit is empty when every part of it is. */
 export function isEmptyEdit(edit: Edit): boolean {
-  return (
-    !edit.add.length &&
-    !edit.remove.length &&
-    !edit.absences.length &&
-    !edit.absencesRemoved.length &&
-    !edit.rules.length &&
-    !edit.overrides.length &&
-    !edit.offers.length &&
-    !edit.availability.length
-  );
+  return Object.values(edit).every((rows: unknown[]) => !rows.length);
 }

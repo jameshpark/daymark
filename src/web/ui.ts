@@ -1,5 +1,13 @@
 import type { ChangeView, Diff } from '../domain/api';
-import { addDays, formatDates, formatRange, formatWeek, runsOf, weekStartOf } from '../domain/dates';
+import {
+  addDays,
+  daysFrom,
+  formatDates,
+  formatRange,
+  formatWeek,
+  runsOf,
+  weekStartOf,
+} from '../domain/dates';
 import type { IsoDate, Role } from '../domain/model';
 
 export const ROLE_COLOR: Record<Role, string> = { RN: 'green', LPN: 'blue', CNA: 'purple', MED_TECH: 'gold' };
@@ -22,14 +30,8 @@ export function weekToShow(change: ChangeView, shown: IsoDate): IsoDate {
 /** The days a change touches, and the other weeks among them, which the calendar isn't showing. */
 export function datesLine(diff: Diff, week: IsoDate): string | null {
   const days = [
-    ...diff.added.map((a) => a.date),
-    ...diff.removed.map((a) => a.date),
-    ...diff.overrides.map((o) => o.date),
-    ...[...diff.absencesAdded, ...diff.absencesRemoved].flatMap(({ start, end }) => {
-      const span: string[] = [];
-      for (let d = start; d <= end; d = addDays(d, 1)) span.push(d);
-      return span;
-    }),
+    ...[...diff.added, ...diff.removed, ...diff.overrides].map((a) => a.date),
+    ...[...diff.absencesAdded, ...diff.absencesRemoved].flatMap(({ start, end }) => daysFrom(start, end)),
   ];
   const dated = [...new Set(days)].sort();
   const [first, last] = [dated[0], dated.at(-1)];
