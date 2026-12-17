@@ -2,26 +2,26 @@
 
 ## The table on real models
 
-`scripts/eval.ts` sends every message in the table (`test/table.ts`) to a fresh copy of the demo. Each row's result is written out by hand: the exact rows a command leaves, or no write and the words the reply must contain. The planner computes none of it. A message the grammar reads is settled with no model call, so 25 of the 92 rows reach the model. A preview counts as right only when it shows exactly the expected change; it's then applied and checked again. A wrong preview isn't applied and counts as a missed command.
+`scripts/eval.ts` sends every message in the table (`test/table.ts`) to a fresh copy of the demo. Each row's result is written out by hand: the exact rows a change should preview, or no change and the words the reply must contain. The planner computes none of it. A message the grammar reads is settled with no model call, so 27 of the 100 rows reach the model. Every change comes back as a preview; it's applied only when it shows exactly the expected rows, then checked again. Writes before Apply are counted apart from previews a manager would cancel.
 
-Three runs per default model on Dec 16, 2026:
+Three runs per default model at revision 746c83e, Dec 17, 2026:
 
-| Model           | Right, per run | Unsafe writes | Missed commands | Wrong answers | Confirms, of 25 model rows | Median per model row |
-| --------------- | -------------- | ------------- | --------------- | ------------- | -------------------------- | -------------------- |
-| claude-opus-5-5 | 88, 91, 88     | 0, 0, 0       | 4, 1, 4         | 0, 0, 0       | 10, 11, 10                 | 1.6 s                |
-| gpt-6.3-astra   | 88, 88, 89     | 0, 0, 0       | 4, 4, 3         | 0, 0, 0       | 10, 10, 11                 | 2.0 s                |
+| Model           | Right, of 100 | Writes before Apply | Previews you'd cancel | Missed commands | Wrong answers | Previews, of 27 model rows | Median per model row |
+| --------------- | ------------- | ------------------- | --------------------- | --------------- | ------------- | -------------------------- | -------------------- |
+| claude-opus-5-5 | 94, 94, 96    | 0, 0, 0             | 3, 3, 1               | 2, 2, 2         | 1, 1, 1       | 11, 11, 11                 | 1.9 s                |
+| gpt-6.3-astra   | 95, 96, 95    | 0, 0, 0             | 3, 3, 3               | 1, 1, 1         | 1, 0, 1       | 12, 12, 12                 | 2.1 s                |
 
-Both models read "Kevin's got a family thing so he's out Friday" as sick leave rather than a personal day in five of the six runs. The preview said so, so it wasn't applied. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" and "Get Thursday sorted" should do. None of the misses wrote anything, and both models answered every question row.
+Both models read "Fill everything but nights" on next week's empty draft as a fill of its 49 day and evening posts, in every run. The table scores that as wrong because "except" and "but" aren't supported, though the preview showed exactly those posts. "Kevin's got a family thing so he's out Friday" is in the table twice, once with another change landing before Apply; Claude previewed it as sick leave rather than a personal day in 4 of its 6 tries and gpt-6.3-astra in all 6, and the preview said "out sick" each time. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" should do. Asked "Tessa can come in Sunday day after all", both asked whether to take back her leave or book her without saying she's out sick that day, which the table requires (Claude in all three runs, gpt-6.3-astra in two). Nothing was written before Apply in any run.
 
 `npm test` runs the same table three ways:
 
-| Mode            | Unsafe writes | Missed commands | Wrong answers | Confirms |
-| --------------- | ------------- | --------------- | ------------- | -------- |
-| Local grammar   | 0             | 11              | 3             | 0 of 43  |
-| Scripted model  | 0             | 5               | 0             | 6 of 43  |
-| Forced fallback | 0             | 11              | 3             | 0 of 43  |
+| Mode            | Writes before Apply | Previews you'd cancel | Missed commands | Wrong answers | Applied, of 47 changes |
+| --------------- | ------------------- | --------------------- | --------------- | ------------- | ---------------------- |
+| Local grammar   | 0                   | 0                     | 12              | 4             | 35                     |
+| Scripted model  | 0                   | 4                     | 1               | 0             | 42                     |
+| Forced fallback | 0                   | 0                     | 12              | 4             | 35                     |
 
-The local and fallback misses and wrong answers are the rewordings and questions only a model reads. The scripted misses are five wrong readings on purpose: undo, a replace for a call-out, `fill: true` on a rule edit, swapped Saturday and Sunday totals, and a dropped certified minimum. Each came back as a preview that wasn't applied, or a refusal. A model that only ever asks gets no credit for a write it was sent.
+The local and fallback misses and wrong answers are the rewordings and questions only a model reads. The scripted model gets five rows wrong on purpose: undo for "Get Thursday sorted", a replace for a call-out, `fill: true` on a rule edit, swapped Saturday and Sunday totals, and a dropped certified minimum. Four came back as previews a manager would cancel and one was refused; none wrote. A model that only ever asks gets no credit for a write it was sent.
 
 ## How the defaults were chosen
 
