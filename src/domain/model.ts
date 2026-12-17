@@ -52,7 +52,6 @@ export const ABSENCE_LABEL: Record<AbsenceKind, string> = {
   personal: 'Personal',
   unavailable: 'Unavailable',
 };
-/** Reads after a name: "Maria is out sick". */
 /** How a manager says it, so a drafted message reads back as the same absence: "Maria called out sick Sat Dec 19". */
 export const ABSENCE_SENTENCE: Record<AbsenceKind, string> = {
   sick: 'called out sick',
@@ -61,6 +60,7 @@ export const ABSENCE_SENTENCE: Record<AbsenceKind, string> = {
   unavailable: "can't work",
 };
 
+/** Reads after a name: "Maria is out sick". */
 export const ABSENCE_PHRASE: Record<AbsenceKind, string> = {
   sick: 'out sick',
   pto: 'on PTO',
