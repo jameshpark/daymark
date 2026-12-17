@@ -12,7 +12,15 @@ import type { World } from '../../domain/model';
 import type { ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
-import { choices, execute, isOperation, OPERATIONS, type Context, type OperationName } from '../operations';
+import {
+  choices,
+  execute,
+  isOperation,
+  OPERATIONS,
+  withTrade,
+  type Context,
+  type OperationName,
+} from '../operations';
 import { headChange, listMessages, loadWorld, messageDetails, recentRequests, undoTarget } from '../repo';
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
@@ -111,12 +119,15 @@ function preview(
   // Nothing to write, but what it found still stands: the gap and the ways to close it.
   if (isEmptyEdit(outcome.edit))
     return { kind: 'reply', ok: false, text: outcome.text, details: outcome.details };
+  // A preview's action is its Apply; anything it suggests waits for the change to be written.
+  const details = { ...outcome.details };
+  delete details.suggestion;
   return {
     kind: 'reply',
     ok: true,
     text: `${lead}${headline(outcome)}`,
     details: {
-      ...outcome.details,
+      ...details,
       ...(outcome.notes.length && { notes: outcome.notes }),
       proposal: {
         operation: call.name,
@@ -136,7 +147,7 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
   return (world: World): Outcome => {
     const outcome = decide(interpretation, reading, ctx)(world);
     if (outcome.kind !== 'write' || interpretation.kind !== 'call') return outcome;
-    return preview(interpretation, outcome, ctx.week, head);
+    return preview(interpretation, withTrade(world, outcome), ctx.week, head);
   };
 }
 
@@ -258,7 +269,7 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
         'The schedule changed since that preview, so nothing was applied. Planned again: ',
       );
     }
-    return { ...outcome, applies: request.proposal };
+    return { ...withTrade(world, outcome), applies: request.proposal };
   });
 }
 

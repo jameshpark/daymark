@@ -84,7 +84,14 @@ test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', a
   );
   assert.equal(fixes[0]?.message, 'Nina Shah agreed to work Sun Dec 20 day RN');
   const agreed = await send(fixes[0]?.message ?? '');
-  assert.equal(agreed.reply, 'Nina agreed to work Sun Dec 20 day RN.');
+  assert.equal(
+    agreed.reply,
+    "Nina agreed to work Sun Dec 20 day RN. Nina's Sun Dec 20 day would have no backup. One trade gives it one: Owen Brooks takes Elena's Sat Dec 19 night (Owen 16 → 24h of 40h), so Elena could cover Nina. It changes Elena's and Owen's shifts.",
+  );
+  assert.equal(
+    agreed.messages.at(-1)?.details.suggestion?.message,
+    "Give Elena Cruz's Sat Dec 19 to Owen Brooks",
+  );
   assert.equal(
     world().assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20')?.reason,
     'Agreed to pick up (usually off Sunday days)',

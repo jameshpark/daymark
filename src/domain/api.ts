@@ -69,6 +69,8 @@ export type Choice = z.infer<typeof choiceSchema>;
  * once those people have agreed.
  */
 const fixSchema = choiceSchema.extend({
+  /** Null when the way only works once the holder is off the post: it's shown, not drafted. */
+  message: z.string().nullable(),
   text: z.string(),
   cost: z.string(),
   /** Asking someone to stretch, or moving someone already booked. */
@@ -240,8 +242,8 @@ export interface InspectView {
   holder: number | null;
   /** False when the holder is over the rule, so nobody has to take it. */
   needed: boolean;
-  /** Everyone who could take the post now, best first. */
-  options: { name: string; note: string }[];
+  /** Everyone who could take the post now, best first, each with the command that gives it to them. */
+  options: { name: string; note: string; message: string }[];
   blocked: { name: string; why: string }[];
   /** When nobody can simply take it: who could be asked and the one same-day move, fewest people first. */
   fixes: FixView[];

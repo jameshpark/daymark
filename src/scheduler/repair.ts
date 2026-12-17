@@ -102,14 +102,26 @@ export function agreedCommand(staff: Staff, post: Post): string {
  * come first; the one same-day move changes a booked shift and may need a
  * backfill's OK too, so it comes last.
  */
-export function fixesFor(world: World, gap: Post): FixView[] {
+export function fixesFor(
+  world: World,
+  gap: Post,
+  holder: { held: Assignment; staff: Staff } | null = null,
+): FixView[] {
   const fixes: FixView[] = whoToAsk(new Bookings(world), world.staff, gap)
     .slice(0, ASKS)
     .map((ask) => ({
       text: `Ask ${ask.staff.name}: ${describeAsk(ask, gap)}`,
-      cost: `Needs ${firstName(ask.staff)}'s OK; changes no existing shift`,
-      label: `${firstName(ask.staff)} agreed`,
-      message: agreedCommand(ask.staff, gap),
+      ...(holder
+        ? {
+            cost: `Needs ${firstName(ask.staff)}'s OK; takes ${firstName(holder.staff)} off it`,
+            label: `Ask ${firstName(ask.staff)}`,
+            message: `Ask ${ask.staff.name} to cover for ${holder.staff.name} ${formatShift(gap.date, holder.held.shift)}`,
+          }
+        : {
+            cost: `Needs ${firstName(ask.staff)}'s OK; changes no existing shift`,
+            label: `${firstName(ask.staff)} agreed`,
+            message: agreedCommand(ask.staff, gap),
+          }),
       kind: 'ask' as const,
     }));
   const repair = findRepair(world, gap);
@@ -119,11 +131,14 @@ export function fixesFor(world: World, gap: Post): FixView[] {
     const text = describeRepair(repair);
     fixes.push({
       text: `${text.charAt(0).toUpperCase()}${text.slice(1)}`,
-      cost: backfill
-        ? `Changes ${firstName(mover)}'s ${day} shift and adds ${firstName(backfill.staff)}'s: needs both OKs`
-        : `Changes ${firstName(mover)}'s ${day} shift: needs ${firstName(mover)}'s OK`,
+      cost: `${
+        backfill
+          ? `Changes ${firstName(mover)}'s ${day} shift and adds ${firstName(backfill.staff)}'s: needs both OKs`
+          : `Changes ${firstName(mover)}'s ${day} shift: needs ${firstName(mover)}'s OK`
+      }${holder ? `, once ${firstName(holder.staff)} is off it` : ''}`,
       label: 'Draft the move',
-      message: repairCommand(repair),
+      // The gap is only open once the holder is off it, so this move can't be drafted as one command.
+      message: holder ? null : repairCommand(repair),
       kind: 'move',
     });
   }

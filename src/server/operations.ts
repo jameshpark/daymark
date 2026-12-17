@@ -13,6 +13,7 @@ import {
   ABSENCE_PHRASE,
   ABSENCE_SENTENCE,
   ROLE_LABEL,
+  SHIFT_HOURS as SHIFT_HOURS_EACH,
   SHIFT_INFO,
   SHIFTS,
   absenceKindSchema,
@@ -20,6 +21,7 @@ import {
   isoDateSchema,
   postLabel,
   roleSchema,
+  postOf,
   samePost,
   shiftSchema,
   skillSchema,
@@ -47,12 +49,13 @@ import {
   planCallout,
   planEndLeave,
   planCoverage,
+  planCovered,
   planFill,
   planReplace,
   planSwap,
   type Plan,
 } from '../scheduler/plans';
-import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
+import { backupTrade, waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
 import { describeCandidate, rank } from '../scheduler/rank';
 import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
@@ -172,6 +175,41 @@ function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> 
   };
 }
 
+type Write = Extract<Outcome, { kind: 'write' }>;
+
+/**
+ * A post this change books that nobody else could take is the next call-out
+ * nobody can cover. When one trade elsewhere in the week fixes that, the reply
+ * says so with what it costs, and once applied offers to draft it.
+ */
+export function withTrade(world: World, outcome: Write): Write {
+  const after = afterEdit(world, outcome.edit);
+  for (const thin of after.assignments.filter((a) => a.id < 0)) {
+    const trade = backupTrade(after, thin);
+    if (!trade) continue;
+    const { move, from, to } = trade;
+    const holder = firstName(after.staff.find((s) => s.id === thin.staffId) ?? from);
+    const [mover, taker] = [firstName(from), firstName(to.staff)];
+    const note =
+      `${holder}'s ${formatShift(thin.date, thin.shift)} would have no backup. One trade gives it one: ` +
+      `${to.staff.name} takes ${mover}'s ${formatShift(move.date, move.shift)} (${taker} ${to.hours} → ${to.hours + SHIFT_HOURS_EACH}h of ${to.staff.maxHours}h), ` +
+      `so ${mover} could cover ${holder}. It changes ${mover}'s and ${taker}'s shifts.`;
+    return {
+      ...outcome,
+      text: `${outcome.text} ${note}`,
+      notes: [...outcome.notes, note],
+      details: {
+        ...outcome.details,
+        suggestion: {
+          label: `Give ${mover}'s ${move.shift} to ${taker}`,
+          message: `Give ${from.name}'s ${formatDay(move.date)} to ${to.staff.name}`,
+        },
+      },
+    };
+  }
+  return outcome;
+}
+
 function nameOf(world: World, staffId: string): string {
   return world.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
@@ -181,7 +219,12 @@ function nameOf(world: World, staffId: string): string {
  * mark use: the top three, or "no direct cover" with the ways to close it a gap
  * reply would give.
  */
-function whoCould(t: Takeover, lead = `For ${describePost(t.post)}:`): Reply {
+function whoCould(
+  t: Takeover,
+  lead = t.left
+    ? `If ${firstName(t.left)} can't make it, for ${describePost(t.post)}:`
+    : `For ${describePost(t.post)}:`,
+): Reply {
   const top = t.ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
   if (top.length) return reply(`${lead} ${listOf(top)} could.`);
   const { fixes, noFix } = waysToClose(t);
@@ -229,12 +272,15 @@ function outreach(
   let post: Post;
   if (absent) {
     const held = heldBy(world, absent, q);
-    const { post: left, blocker } = handoff(world, held, candidate);
-    if (blocker) {
+    // Asking can be about stretching usual days or hours; only a rule no agreement bends is a no.
+    const plan = planCovered(world, held, absent, candidate, q.kind ?? null);
+    const booked = plan.ok && plan.edit.add[0];
+    if (!booked) {
       const others = whoCould(whoCanTake(world, held), 'Instead:');
-      return { ...others, text: `No: ${describeBlocker(candidate, left, blocker)}. ${others.text}` };
+      const why = plan.ok ? '' : plan.reason.replace(/, so .* stays on\.$/, '');
+      return { ...others, text: `No: ${why}. ${others.text}` };
     }
-    post = left;
+    post = postOf(booked);
   } else {
     const fits = (p: Post) => (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
     const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts);
@@ -297,7 +343,7 @@ function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context): Off
         a.shift === o.post.shift &&
         a.role === o.post.role,
     );
-  return world.offers.filter(
+  const asks = world.offers.filter(
     (o) =>
       o.staffId === staff.id &&
       o.status === 'asked' &&
@@ -307,6 +353,9 @@ function waitingAsks(world: World, staff: Staff, q: Answered, ctx: Context): Off
       (!q.shift || o.post.shift === q.shift) &&
       (!q.role || o.post.role === q.role),
   );
+  // Asked twice about one post: the newer ask is the one they're answering.
+  const newest = new Map(asks.map((o) => [`${o.post.date} ${o.post.shift} ${o.post.role}`, o]));
+  return [...newest.values()];
 }
 
 function whichAsk(staff: Staff, asks: readonly Offer[], verb: string, message: (o: Offer) => string): Reply {
@@ -343,9 +392,7 @@ function agree(world: World, staff: Staff, offer: Offer): Outcome {
   const held = holder && stillHeld(world, offer);
   const plan =
     holder && held
-      ? offer.kind
-        ? planCallout(world, holder, post.date, post.date, offer.kind, staff)
-        : planReplace(world, holder, post.date, staff, post.shift)
+      ? planCovered(world, held, holder, staff, offer.kind)
       : planAgreed(world, staff, { date: post.date, shift: post.shift, role: post.role });
   const booked = plan.ok ? plan.edit.add.find((a) => a.staffId === staff.id) : undefined;
   if (

@@ -10,17 +10,17 @@ export function Fixes({ fixes, onDraft }: { fixes: FixView[]; onDraft?: (text: s
   return (
     <ol className="fixes">
       {fixes.map((f, i) => (
-        <li key={f.message}>
+        <li key={f.text}>
           <div>
             {f.text}
             <small>{f.cost}</small>
           </div>
-          {onDraft && (
+          {onDraft && f.message !== null && (
             <button
               type="button"
               className={i === 0 ? 'suggestion' : 'choice'}
               title={f.message}
-              onClick={() => onDraft(f.message)}
+              onClick={() => onDraft(f.message ?? '')}
             >
               <PencilLine size={14} /> {f.label}
             </button>

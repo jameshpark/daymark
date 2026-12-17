@@ -1,6 +1,13 @@
 import type { CellView, InspectView, ScheduleView } from '../domain/api';
-import { addDays, weekDates, weekStartOf } from '../domain/dates';
-import { SHIFT_HOURS, type Assignment, type IsoDate, type Post, type World } from '../domain/model';
+import { addDays, formatDay, formatShift, weekDates, weekStartOf } from '../domain/dates';
+import {
+  ROLE_LABEL,
+  SHIFT_HOURS,
+  type Assignment,
+  type IsoDate,
+  type Post,
+  type World,
+} from '../domain/model';
 import { describeBlocker } from '../scheduler/constraints';
 import { noDirectCover, waysToClose, whoCanTake } from '../scheduler/cover';
 import { coverageOn, removedOn, type Coverage } from '../scheduler/coverage';
@@ -85,7 +92,14 @@ export function inspectView(world: World, of: Assignment | Post): InspectView {
     post: t.post,
     holder: t.holder?.id ?? null,
     needed: t.needed,
-    options: eligible.map((c) => ({ name: c.staff.name, note: describeCandidate(c) })),
+    options: eligible.map((c) => ({
+      name: c.staff.name,
+      note: describeCandidate(c),
+      // The date is spelled out, so the draft books this post whichever week is on screen when it's sent.
+      message: t.left
+        ? `Give ${t.left.name}'s ${formatDay(t.post.date)} to ${c.staff.name}`
+        : `Put ${c.staff.name} on ${formatShift(t.post.date, t.post.shift)} as ${ROLE_LABEL[t.post.role]}`,
+    })),
     blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, t.post, b.blocker) })),
     ...waysToClose(t),
   };

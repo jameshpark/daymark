@@ -340,6 +340,55 @@ export function handoff(world: World, from: Assignment, to: Staff): { post: Post
 }
 
 /**
+ * Someone agreed to take a shift another person holds: the holder comes off it,
+ * logged out as `kind` when they're out and simply handing it over otherwise,
+ * and the one who agreed goes on, past their usual days or contracted hours if
+ * that's what they agreed to. Only a rule no agreement bends stops it.
+ */
+export function planCovered(
+  world: World,
+  held: Assignment,
+  holder: Staff,
+  cover: Staff,
+  kind: AbsenceKind | null,
+): Plan {
+  const day = formatDay(held.date);
+  const logged = world.absences.find(
+    (a) => a.staffId === holder.id && a.start <= held.date && held.date <= a.end,
+  );
+  if (kind && logged)
+    return refuse(`${holder.name} is already logged ${ABSENCE_PHRASE[logged.kind]} ${day}.`);
+  const { post } = postLeftBy(world, held);
+  const absence = kind && { staffId: holder.id, start: held.date, end: held.date, kind };
+  const after = without(world, [held]);
+  const bookings = new Bookings(
+    absence ? { ...after, absences: [...after.absences, { ...absence, id: 0 }] } : after,
+  );
+  const hard =
+    cover.id === holder.id
+      ? { kind: 'same_day' as const, shift: held.shift }
+      : findHardBlocker(bookings, cover, post);
+  if (hard) return refuse(`${describeBlocker(cover, post, hard)}, so ${firstName(holder)} stays on.`);
+  const stretched = stretches(bookings, cover, post) ?? [];
+  const why = `${stretched.length ? 'Agreed to cover' : 'Covering'} for ${firstName(holder)} by request`;
+  const reason = stretched.length ? `${why} (${describeStretch(stretched, post).join('; ')})` : why;
+  const when = formatShift(held.date, held.shift);
+  const [summary, does] = absence
+    ? [`${holder.name} ${ABSENCE_PHRASE[absence.kind]} ${day}; ${firstName(cover)} covers`, null]
+    : [
+        `${firstName(cover)} took ${firstName(holder)}'s ${when}`,
+        `${firstName(cover)} takes ${firstName(holder)}'s ${when}`,
+      ];
+  return done(
+    { remove: [held], add: [{ ...post, staffId: cover.id, reason }], absences: absence ? [absence] : [] },
+    summary,
+    [],
+    [],
+    does ?? summary,
+  );
+}
+
+/**
  * Hands someone's shift to a named person or the best eligible one. No absence is
  * recorded. With nobody named and the shift over its rule, they just come off.
  * A named shift must be the one they work.

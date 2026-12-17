@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatDay } from '../src/domain/dates';
 import { apply, respond } from '../src/server/chat';
 import { read } from '../src/server/chat/local';
 import { Store } from '../src/server/db';
@@ -158,7 +157,7 @@ test('every drafted command reads back as the change it names', async () => {
     for (const a of c.assigned) {
       const holder = staff.find((s) => s.id === a.staffId)?.name ?? '';
       for (const o of inspectView(world(), a).options) {
-        reads(`Give ${holder}'s ${formatDay(a.date)} to ${o.name}`, 'replace', {
+        reads(o.message, 'replace', {
           staff: holder,
           replacement: o.name,
         });
@@ -167,7 +166,7 @@ test('every drafted command reads back as the change it names', async () => {
   }
   // The ways to close a gap, and what asking and a refused cover draft.
   const fill = await say('Fill all open shifts');
-  for (const f of fill.details.fixes ?? []) reads(f.message, f.kind === 'ask' ? 'agreed' : 'assign');
+  for (const f of fill.details.fixes ?? []) reads(f.message ?? '', f.kind === 'ask' ? 'agreed' : 'assign');
   reads((await say('Ask Ben to cover for Maria Saturday')).details.suggestion?.message ?? '', 'agreed', {
     staff: 'Ben Hall',
   });
@@ -185,7 +184,7 @@ test('every drafted command reads back as the change it names', async () => {
 test('an old draft sent after the schedule moved is planned again at its cost now, before anything changes', async () => {
   const { store, say, accept, world } = await demo();
   const fill = await accept('Fill all open shifts');
-  const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message.startsWith('Grace'));
+  const grace = fill.preview?.messages.at(-1)?.details.fixes?.find((f) => f.message?.startsWith('Grace'));
   assert.match(grace?.text ?? '', /32\/40h/);
   await accept('Friday day needs 2 RNs');
   await accept('Put Grace on Friday day RN');

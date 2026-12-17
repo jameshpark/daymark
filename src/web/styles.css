@@ -1969,6 +1969,11 @@ article section h3::before {
   color: var(--ink);
   background: color-mix(in srgb, var(--tint) 45%, white);
 }
+.position.proposed {
+  border: 1.5px dashed var(--mark);
+  box-shadow: none;
+  background: color-mix(in srgb, var(--tint) 45%, white);
+}
 .position.leaving {
   opacity: 0.6;
   outline: 1.5px dashed var(--mark);

@@ -90,7 +90,8 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
   const recorded = schedule.cells.reduce((n, c) => n + c.assigned.length, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
   const [range, year] = period(schedule.week);
-  const draft = !schedule.closed && total > 0 && open === total;
+  // A week with nothing on it yet, unless a preview is about to fill it.
+  const draft = !schedule.closed && total > 0 && open === total && !proposed?.added.length;
   // New assignments land one after another, in calendar order.
   const landing = new Map(
     [...(lastChange?.diff.added ?? [])]
@@ -265,22 +266,40 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                   const cells = schedule.cells.filter(
                     (c) => c.date === date && c.shift === shift && visible(c),
                   );
+                  const slots = cells.flatMap((c) => positions(c, filter === 'open', schedule.closed));
+                  // The preview's picks sit in the open slots they'd fill; any beyond those show after.
+                  const incoming = (proposed?.added ?? []).filter(
+                    (a) => a.date === date && a.shift === shift && cells.some((c) => c.role === a.role),
+                  );
+                  const into = new Map<string, Assignment>();
+                  for (const slot of slots.filter((s) => !s.holder)) {
+                    const pick = incoming.find(
+                      (a) =>
+                        ![...into.values()].includes(a) &&
+                        a.role === slot.post.role &&
+                        (slot.post.skill === null || a.skill === slot.post.skill),
+                    );
+                    if (pick) into.set(slot.key, pick);
+                  }
+                  const extra = incoming.filter((a) => ![...into.values()].includes(a));
                   return (
                     <div key={date} className={dayClass('cell', date)}>
-                      {cells
-                        .flatMap((c) => positions(c, filter === 'open', schedule.closed))
-                        .map((p) => (
+                      {slots.map((p) => {
+                        const pick = into.get(p.key);
+                        return (
                           <Position
                             key={p.key}
                             post={p.post}
                             holder={p.holder}
-                            name={p.holder && nameOf(p.holder.staffId)}
+                            name={p.holder ? nameOf(p.holder.staffId) : pick ? nameOf(pick.staffId) : null}
+                            proposed={!!pick}
                             landing={p.holder ? landing.get(p.holder.id) : undefined}
                             thin={!!p.holder && thin.has(p.holder.id)}
                             leaving={!!p.holder && leaving.has(p.holder.id)}
                             onClick={() => onInspect({ post: p.post, holder: p.holder })}
                           />
-                        ))}
+                        );
+                      })}
                       {ghosts
                         .filter(
                           (g) => g.date === date && g.shift === shift && cells.some((c) => c.role === g.role),
@@ -295,20 +314,16 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
                             <small>{ROLE_LABEL[g.role]}</small>
                           </span>
                         ))}
-                      {(proposed?.added ?? [])
-                        .filter(
-                          (a) => a.date === date && a.shift === shift && cells.some((c) => c.role === a.role),
-                        )
-                        .map((a) => (
-                          <span
-                            key={`p${a.id}`}
-                            className={`ghost proposed ${ROLE_COLOR[a.role]}`}
-                            title="Proposed: not on the schedule until you apply"
-                          >
-                            {nameOf(a.staffId)}
-                            <small>Proposed</small>
-                          </span>
-                        ))}
+                      {extra.map((a) => (
+                        <span
+                          key={`p${a.id}`}
+                          className={`ghost proposed ${ROLE_COLOR[a.role]}`}
+                          title="Proposed: not on the schedule until you apply"
+                        >
+                          {nameOf(a.staffId)}
+                          <small>Proposed</small>
+                        </span>
+                      ))}
                       {cells
                         .filter((c) => c.over > 0)
                         .map((c) => (
@@ -403,16 +418,18 @@ interface PositionProps {
   thin: boolean;
   /** The preview waiting for Apply would take this person off. */
   leaving: boolean;
+  /** An open slot the preview waiting for Apply would fill with `name`. */
+  proposed: boolean;
   onClick: () => void;
 }
 
-function Position({ post, holder, name, landing, thin, leaving, onClick }: PositionProps) {
+function Position({ post, holder, name, landing, thin, leaving, proposed, onClick }: PositionProps) {
   return (
     <button
       type="button"
-      className={`position ${holder ? ROLE_COLOR[post.role] : 'empty'} ${landing === undefined ? '' : 'changed'} ${thin ? 'thin' : ''} ${leaving ? 'leaving' : ''}`}
+      className={`position ${holder || proposed ? ROLE_COLOR[post.role] : 'empty'} ${proposed ? 'proposed' : ''} ${landing === undefined ? '' : 'changed'} ${thin ? 'thin' : ''} ${leaving ? 'leaving' : ''}`}
       style={landing === undefined ? undefined : { animationDelay: `${Math.min(landing, 40) * 18}ms` }}
-      title={`${postLabel(post)} · ${name ?? 'Open'}${thin ? ' · No backup' : ''}${leaving ? ' · Proposed off' : ''}`}
+      title={`${postLabel(post)} · ${name ?? 'Open'}${proposed ? ' · Proposed: not on the schedule until you apply' : ''}${thin ? ' · No backup' : ''}${leaving ? ' · Proposed off' : ''}`}
       onClick={onClick}
     >
       <strong>
@@ -424,7 +441,7 @@ function Position({ post, holder, name, landing, thin, leaving, onClick }: Posit
         )}
       </strong>
       <small>
-        {ROLE_LABEL[post.role]}
+        {proposed ? 'Proposed' : ROLE_LABEL[post.role]}
         {post.skill && <BadgeCheck size={13} aria-label={SKILL_LABEL[post.skill]} />}
       </small>
     </button>

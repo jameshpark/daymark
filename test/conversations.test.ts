@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
-import { coverageOn } from '../src/scheduler/coverage';
-import { scheduleView } from '../src/server/views';
+import { coverageOn, openPosts } from '../src/scheduler/coverage';
+import { inspectView, scheduleView } from '../src/server/views';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 
@@ -264,4 +264,60 @@ test('"can\'t work" is a no to the ask when free that day, and asks which when a
     c.shifts('rose-baker').filter((s) => s.startsWith('2026-12-17')),
     ['2026-12-17 evening CNA'],
   );
+});
+
+test('a no-backup post offers asks that work today: ask, then a yes takes the holder off', async () => {
+  const c = await conversation();
+  await c.say('Fill all open shifts');
+  c.apply();
+  await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
+  c.apply();
+  const world = c.world();
+  const view = scheduleView(c.store, MON, '2026-12-16');
+  const thin = view.cells.filter((x) => x.date >= '2026-12-16').flatMap((x) => x.noBackup);
+  const held = world.assignments.find((a) => thin.includes(a.id));
+  assert.ok(held, 'the seed has a post with no direct backup');
+  const holder = world.staff.find((s) => s.id === held.staffId);
+  const v = inspectView(world, held);
+  const [ask] = v.fixes;
+  assert.equal(ask?.kind, 'ask');
+  assert.match(ask?.message ?? '', new RegExp(`^Ask .* to cover for ${holder?.name} `));
+  assert.match(ask?.cost ?? '', new RegExp(`takes ${holder?.name.split(' ')[0]} off it$`));
+
+  const drafted = await c.say(ask?.message ?? '');
+  const to = drafted.details.outreach?.to ?? '';
+  assert.ok(to);
+  await c.say(`${to.split(' ')[0]} agreed`);
+  c.apply();
+  const after = c.world().assignments.filter((a) => a.date === held.date && a.shift === held.shift);
+  const id = (name: string) => c.world().staff.find((s) => s.name === name)?.id;
+  assert.ok(after.some((a) => a.staffId === id(to)));
+  assert.ok(!after.some((a) => a.staffId === held.staffId));
+  assert.deepEqual(
+    c.world().absences.filter((a) => a.staffId === held.staffId && a.start === held.date),
+    [],
+  );
+});
+
+test('a preview that leaves a post with no backup offers one trade that gives it one, drafted once applied', async () => {
+  const c = await conversation();
+  await c.say('Fill all open shifts');
+  c.apply();
+  const preview = await c.say('Nina Shah agreed to work Sun Dec 20 day RN');
+  assert.match(
+    preview.details.notes?.at(-1) ?? '',
+    /^Nina's Sun Dec 20 day would have no backup\. One trade gives it one:/,
+  );
+  assert.equal(preview.details.suggestion, undefined, 'the preview only offers Apply');
+  const applied = c.apply();
+  const trade = applied.details.suggestion?.message ?? '';
+  assert.equal(trade, "Give Elena Cruz's Sat Dec 19 to Owen Brooks");
+  const thin = () => scheduleView(c.store, MON, '2026-12-16').cells.flatMap((x) => x.noBackup).length;
+  assert.equal(thin(), 1);
+
+  await c.say(trade);
+  c.apply();
+  assert.equal(thin(), 0);
+  assert.deepEqual(openPosts(c.world(), weekDates(MON)), []);
+  assert.deepEqual(c.holders('2026-12-19', 'night', 'RN'), ['owen-brooks']);
 });

@@ -1,8 +1,8 @@
 import { MessageSquarePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { InspectView, ScheduleView } from '../domain/api';
-import { formatDay, formatShift } from '../domain/dates';
-import { ROLE_LABEL, SHIFT_INFO, firstName, postLabel, type Assignment, type Post } from '../domain/model';
+import { formatDay } from '../domain/dates';
+import { SHIFT_INFO, firstName, postLabel, type Assignment, type Post } from '../domain/model';
 import { api } from './api';
 import { Drawer } from './Drawer';
 import { Fixes } from './Fixes';
@@ -24,11 +24,6 @@ interface Props {
 export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft }: Props) {
   const [view, setView] = useState<InspectView | 'failed'>();
   const person = holder && schedule.staff.find((s) => s.id === holder.staffId);
-  // The date is spelled out, so the draft books this post whichever week is on screen when it's sent.
-  const command = (name: string) =>
-    person
-      ? `Give ${person.name}'s ${formatDay(post.date)} to ${name}`
-      : `Put ${name} on ${formatShift(post.date, post.shift)} as ${ROLE_LABEL[post.role]}`;
 
   useEffect(() => {
     if (schedule.closed) return;
@@ -75,7 +70,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
               shift holds the certification.
             </p>
           )}
-          <h3>{holder ? 'Could cover instead' : 'Could cover'}</h3>
+          <h3>{person ? `If ${firstName(person)} can’t make it` : 'Could cover'}</h3>
           {view.options.length === 0 ? (
             <p className="note">
               {view.fixes.length > 0
@@ -90,7 +85,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
                     <b>{o.name}</b>
                     <span>{o.note}</span>
                   </div>
-                  <button type="button" onClick={() => onDraft(command(o.name))}>
+                  <button type="button" onClick={() => onDraft(o.message)}>
                     <MessageSquarePlus size={14} />
                     {person ? 'Give to' : 'Assign'} {o.name.split(' ')[0]}
                   </button>
@@ -100,7 +95,7 @@ export function Inspector({ focus: { post, holder }, schedule, onClose, onDraft 
           )}
           {view.fixes.length > 0 && (
             <>
-              <h3>Ways to close it</h3>
+              <h3>{person ? 'Ways to cover it' : 'Ways to close it'}</h3>
               <Fixes fixes={view.fixes} onDraft={onDraft} />
             </>
           )}
