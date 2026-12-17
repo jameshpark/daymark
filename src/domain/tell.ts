@@ -121,8 +121,10 @@ const touched = (diff: Diff) =>
 /**
  * Whether a drafted message no longer holds once `later` changes are made: one
  * of them booked or took someone off the post, or changed what the post needs.
- * An ask to someone also goes out of date when they answer it or their shift
- * that day changes; an outside-cover request, when anyone's leave that day does.
+ * An ask to someone also goes out of date when they answer it, their shift
+ * that day changes, they go on leave that day or their usual days change: they
+ * may no longer be able to take it. An outside-cover request goes out of date
+ * when anyone's leave that day does.
  */
 export function draftOutOfDate(
   draft: { staffId?: string; post: Pick<Assignment, 'date' | 'shift' | 'role'> },
@@ -136,7 +138,9 @@ export function draftOutOfDate(
     ({ diff }) =>
       (staffId
         ? touched(diff).has(`${staffId} ${date}`) ||
-          diff.offers.some((o) => o.staffId === staffId && onPost(o.post))
+          diff.offers.some((o) => o.staffId === staffId && onPost(o.post)) ||
+          diff.absencesAdded.some((a) => a.staffId === staffId && a.start <= date && date <= a.end) ||
+          diff.availability.some((a) => a.staffId === staffId)
         : [...diff.absencesAdded, ...diff.absencesRemoved].some((a) => a.start <= date && date <= a.end)) ||
       [...diff.added, ...diff.removed, ...diff.overrides].some(onPost) ||
       diff.rules.some(

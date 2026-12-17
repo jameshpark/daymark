@@ -1241,6 +1241,30 @@ test('a drafted ask goes out of date once it is answered, the post is booked or 
   assert.equal(stale(nina), true);
 });
 
+test('a drafted ask goes out of date once the person goes on leave that day or their usual days change', async () => {
+  const stale = (c: Awaited<ReturnType<typeof conversation>>, draft: MessageView) => {
+    const messages = listMessages(c.store);
+    const since = messages.findIndex((m) => m.id === draft.id);
+    const later = messages.slice(since + 1).flatMap((m) => (m.change ? [m.change] : []));
+    if (!draft.details.outreach) throw new Error('No drafted ask');
+    return draftOutOfDate(draft.details.outreach, later);
+  };
+  const c = await conversation();
+  const ben = await c.say('Ask Ben about Thursday day');
+  await c.say('Hannah is on PTO Thursday');
+  c.apply();
+  assert.equal(stale(c, ben), false, "someone else's leave leaves it standing");
+  await c.say('Ben is on PTO Thursday through Friday');
+  c.apply();
+  assert.equal(stale(c, ben), true);
+
+  const d = await conversation();
+  const hannah = await d.say('Ask Hannah about Thursday day');
+  await d.say('Hannah can no longer work Mondays');
+  d.apply();
+  assert.equal(stale(d, hannah), true);
+});
+
 test("a one-day requirement change opens the phone's day picker on that day", async () => {
   const c = await conversation();
   await c.say('This Saturday day shift needs 3 CNAs, 2 with memory care');
