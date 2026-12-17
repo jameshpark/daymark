@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isInquiry, isNegated } from '../src/server/chat/inquiry';
-import { interpret } from '../src/server/chat/local';
+import { interpret, read } from '../src/server/chat/local';
 import { resolveStaff } from '../src/server/chat/names';
+import { Store } from '../src/server/db';
+import { loadWorld } from '../src/server/repo';
+import { seed } from '../src/server/seed';
 import { MON, person } from './fixtures';
 
 const ctx = { today: '2026-12-16', week: MON, from: MON };
 const SAT = '2026-12-19';
+const { store } = await Store.open(null);
+seed(store, MON);
+const staff = loadWorld(store).staff;
+const intent = (message: string) => {
+  const reading = read(message, ctx, staff);
+  return 'intent' in reading ? reading.intent : 'asked';
+};
 
-test('questions are told apart from polite requests and negations', () => {
+test('only a complete, affirmative command may write; questions, negations and hypotheticals never do', () => {
   for (const q of [
     'Can Lily cover for Maria Saturday?',
     "Who's working Friday evening?",
@@ -16,19 +25,32 @@ test('questions are told apart from polite requests and negations', () => {
     'is anyone free Sunday',
     'Have we filled Saturday?',
     'Has Maria called out?',
+    'Can you tell me who can fill the open shifts?',
+    'Maria is out sick on Saturday?',
+    'What if Maria calls out Saturday',
+    "Who isn't working Friday?",
   ])
-    assert.equal(isInquiry(q), true, q);
+    assert.equal(intent(q), 'question', q);
   for (const r of [
     'Can you fill the open shifts?',
     'Could you swap Jordan and Priya Tuesday',
     'please fill next week',
     'Fill all open shifts',
     'Have Hannah cover for Jordan Tuesday',
+    "Maria can't come in tomorrow",
+    "Maria isn't coming in Saturday",
   ])
-    assert.equal(isInquiry(r), false, r);
-  for (const n of ["Don't fill anything yet", 'do not touch Saturday', 'never mind', 'Nevermind'])
-    assert.equal(isNegated(n), true, n);
-  assert.equal(isNegated('Undo that'), false);
+    assert.equal(intent(r), 'command', r);
+  for (const n of [
+    "Don't fill anything yet",
+    'do not touch Saturday',
+    'never mind',
+    'Nevermind',
+    'Can you please not fill the open shifts yet?',
+    'Fill Saturday, actually no, hold off',
+    "Maria doesn't need Saturday off",
+  ])
+    assert.equal(intent(n), 'negated', n);
 });
 
 test('names resolve forgivingly and ask when they are ambiguous or unknown', () => {
@@ -57,16 +79,33 @@ test('names resolve forgivingly and ask when they are ambiguous or unknown', () 
   });
 });
 
+const WEEK = { start: MON, end: '2026-12-20' };
 const cases: [string, unknown][] = [
-  ['Fill all open shifts', { name: 'fill', input: {} }],
-  ['Can you fill the open shifts?', { name: 'fill', input: {} }],
+  ['Fill all open shifts', { name: 'fill', input: WEEK }],
+  ['Can you fill the open shifts?', { name: 'fill', input: WEEK }],
   ['Fill next week', { name: 'fill', input: { start: '2026-12-21', end: '2026-12-27' } }],
   ['Fill this weekend', { name: 'fill', input: { start: SAT, end: '2026-12-20' } }],
+  ['Fill Monday next week', { name: 'fill', input: { start: '2026-12-21' } }],
+  ['Fill weekdays', { name: 'fill', input: { start: MON, end: '2026-12-18' } }],
+  ['Fill the day shifts', { name: 'fill', input: { ...WEEK, shifts: ['day'] } }],
+  [
+    'Fill Friday and Sunday',
+    { name: 'fill', input: { start: '2026-12-18', end: '2026-12-20', weekdays: ['friday', 'sunday'] } },
+  ],
+  [
+    'Fill open CNA shifts on December 17 day',
+    { name: 'fill', input: { start: '2026-12-17', shifts: ['day'], roles: ['CNA'] } },
+  ],
+  ['Fill 2026-12-18 nights', { name: 'fill', input: { start: '2026-12-18', shifts: ['night'] } }],
+  ['Fill the 18th', { name: 'fill', input: { start: '2026-12-18' } }],
   [
     'Have Hannah cover for Jordan Tuesday',
-    { name: 'replace', input: { staff: 'Jordan', date: '2026-12-15', replacement: 'Hannah' } },
+    { name: 'replace', input: { staff: 'Jordan Park', date: '2026-12-15', replacement: 'Hannah Schmidt' } },
   ],
-  ['fill saturday nights with RNs', { name: 'fill', input: { start: SAT, shift: 'night', role: 'RN' } }],
+  [
+    'fill saturday nights with RNs',
+    { name: 'fill', input: { start: SAT, shifts: ['night'], roles: ['RN'] } },
+  ],
   [
     'Weekends need 3 CNAs on day shift and 1 RN on nights',
     {
@@ -125,7 +164,7 @@ const cases: [string, unknown][] = [
   ],
   [
     'Maria called out sick Saturday',
-    { name: 'callout', input: { staff: 'Maria', start: SAT, kind: 'sick' } },
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'sick' } },
   ],
   [
     'Maria Garcia is on PTO 12/19 through 12/21',
@@ -136,35 +175,38 @@ const cases: [string, unknown][] = [
     'Zelda called out Mon Dec 21',
     { name: 'callout', input: { staff: 'Zelda', start: '2026-12-21', kind: 'sick' } },
   ],
-  ['Take Hannah off Sat, 12/26', { name: 'replace', input: { staff: 'Hannah', date: '2026-12-26' } }],
+  ['Take Hannah off Sat, 12/26', { name: 'replace', input: { staff: 'Hannah Schmidt', date: '2026-12-26' } }],
   [
     'Swap Jordan and Priya on Tuesday',
-    { name: 'swap', input: { first: 'Jordan', second: 'Priya', date: '2026-12-15' } },
+    { name: 'swap', input: { first: 'Jordan Park', second: 'Priya Rao', date: '2026-12-15' } },
   ],
   [
     'swap jordan park with priya rao 2026-12-15',
     { name: 'swap', input: { first: 'Jordan Park', second: 'Priya Rao', date: '2026-12-15' } },
   ],
-  ['Take Hannah off Friday', { name: 'replace', input: { staff: 'Hannah', date: '2026-12-18' } }],
+  ['Take Hannah off Friday', { name: 'replace', input: { staff: 'Hannah Schmidt', date: '2026-12-18' } }],
   [
     "Give Ethan's Monday to Sofia",
-    { name: 'replace', input: { staff: 'Ethan', date: MON, replacement: 'Sofia' } },
+    { name: 'replace', input: { staff: 'Ethan Walker', date: MON, replacement: 'Sofia Ruiz' } },
   ],
   [
     'Lily covers for Maria Saturday',
-    { name: 'replace', input: { staff: 'Maria', date: SAT, replacement: 'Lily' } },
+    { name: 'replace', input: { staff: 'Maria Garcia', date: SAT, replacement: 'Lily Chen' } },
   ],
   [
     'Put Kevin on Thursday evening',
-    { name: 'assign', input: { staff: 'Kevin', date: '2026-12-17', shift: 'evening' } },
+    { name: 'assign', input: { staff: 'Kevin Tran', date: '2026-12-17', shift: 'evening' } },
   ],
   [
     'Move Owen to Sunday day and have Nina cover his night',
-    { name: 'assign', input: { staff: 'Owen', date: '2026-12-20', shift: 'day', backfill: 'Nina' } },
+    {
+      name: 'assign',
+      input: { staff: 'Owen Brooks', date: '2026-12-20', shift: 'day', backfill: 'Nina Shah' },
+    },
   ],
   [
     'Can Lily cover for Maria Saturday?',
-    { name: 'find_cover', input: { date: SAT, absent: 'Maria', candidate: 'Lily' } },
+    { name: 'find_cover', input: { date: SAT, absent: 'Maria Garcia', candidate: 'Lily Chen' } },
   ],
   [
     'Who can cover Sunday day RN?',
@@ -172,34 +214,149 @@ const cases: [string, unknown][] = [
   ],
   [
     "Who's working Friday evening?",
-    { name: 'who_is_working', input: { date: '2026-12-18', shift: 'evening' } },
+    { name: 'who_is_working', input: { start: '2026-12-18', shift: 'evening' } },
   ],
   ["What's still open?", { name: 'list_open', input: {} }],
+  ['Who is working this weekend?', { name: 'who_is_working', input: { start: SAT, end: '2026-12-20' } }],
+  [
+    'Maria called out sick next week on Saturday',
+    { name: 'callout', input: { staff: 'Maria Garcia', start: '2026-12-26', kind: 'sick' } },
+  ],
+  [
+    'Take Leo off Tuesday morning',
+    { name: 'replace', input: { staff: 'Leo Scott', date: '2026-12-15', shift: 'day' } },
+  ],
+  [
+    'Maria is out sick Saturday, have Ben cover for her',
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'sick', cover: 'Ben Hall' } },
+  ],
+  [
+    'Maria G. called out sick Saturday',
+    { name: 'callout', input: { staff: 'Maria Garcia', start: SAT, kind: 'sick' } },
+  ],
+  [
+    'Swap Jordan P. and Priya R. on Tuesday',
+    { name: 'swap', input: { first: 'Jordan Park', second: 'Priya Rao', date: '2026-12-15' } },
+  ],
+  [
+    'Lily needs Thursday off',
+    { name: 'callout', input: { staff: 'Lily Chen', start: '2026-12-17', kind: 'pto' } },
+  ],
+  [
+    "Maria can't come in tomorrow",
+    { name: 'callout', input: { staff: 'Maria Garcia', start: '2026-12-17', kind: 'sick' } },
+  ],
+  [
+    'Weekends need 4 CNAs on day shift, 1 with memory care',
+    {
+      name: 'set_coverage',
+      input: {
+        rules: [
+          {
+            days: ['saturday', 'sunday'],
+            shift: 'day',
+            role: 'CNA',
+            total: 4,
+            skilled: { skill: 'memory_care', count: 1 },
+          },
+        ],
+        fill: false,
+      },
+    },
+  ],
+  ['Can you tell me who can fill the open shifts?', { name: 'list_open', input: {} }],
   ['Why is Sunday day RN open?', { name: 'list_open', input: { start: '2026-12-20' } }],
 ];
 
 test('requests and questions map to one operation call', () => {
   for (const [message, expected] of cases) {
-    assert.deepEqual(interpret(message, ctx), { kind: 'call', ...(expected as object) }, message);
+    assert.deepEqual(interpret(message, ctx, staff), { kind: 'call', ...(expected as object) }, message);
   }
 });
 
-const asks: [string, string][] = [
-  ['Swap Jordan and Priya Tuesday or Thursday', 'Which day: Tue Dec 15 or Thu Dec 17?'],
-  ['Maria called out sick', 'Which day is Maria out? Today is Wed Dec 16.'],
-  ['Maria called out next Saturday', 'Do you mean Sat Dec 19 or Sat Dec 26?'],
-  ['Fill next weekend', 'Do you mean Sat Dec 19 – Sun Dec 20 or Sat Dec 26 – Sun Dec 27?'],
-  ['one more RN Friday nights', 'Give the total per shift, like "Friday nights need 2 RNs".'],
-  ['add a CNA', 'Give the total per shift, like "Friday nights need 2 RNs".'],
-  ['Fridays need 2 RNs', 'Which shift is that for: day, evening or night?'],
-  ['Put Kevin on Thursday', 'Which shift should Kevin work: day, evening or night?'],
+const asks: [string, string, string[]][] = [
+  [
+    'Swap Jordan and Priya Tuesday or Thursday',
+    'Which day: Tue Dec 15 or Thu Dec 17?',
+    ['Swap Jordan and Priya Tue Dec 15', 'Swap Jordan and Priya Thu Dec 17'],
+  ],
+  [
+    'Maria called out sick',
+    'Which day is Maria Garcia out? Today is Wed Dec 16.',
+    ['Maria called out sick Wed Dec 16', 'Maria called out sick Thu Dec 17'],
+  ],
+  [
+    'Maria called out next Saturday',
+    'Do you mean Sat Dec 19 or Sat Dec 26?',
+    ['Maria called out Sat Dec 19', 'Maria called out Sat Dec 26'],
+  ],
+  [
+    'Fill next weekend',
+    'Do you mean Sat Dec 19 – Sun Dec 20 or Sat Dec 26 – Sun Dec 27?',
+    ['Fill Sat Dec 19 – Sun Dec 20', 'Fill Sat Dec 26 – Sun Dec 27'],
+  ],
+  [
+    'Weekends need 3 nurses on nights',
+    'Do you mean RNs or LPNs?',
+    ['Weekends need 3 RNs on nights', 'Weekends need 3 LPNs on nights'],
+  ],
+  ['one more RN Friday nights', 'Give the total per shift, like "Friday nights need 2 RNs".', []],
+  ['add a CNA', 'Give the total per shift, like "Friday nights need 2 RNs".', []],
+  [
+    'Fridays need 2 RNs',
+    'Which shift is that for: day, evening or night?',
+    [
+      'Fridays need 2 RNs on day shift',
+      'Fridays need 2 RNs on evening shift',
+      'Fridays need 2 RNs on night shift',
+    ],
+  ],
+  [
+    'Put Kevin on Thursday',
+    'Which shift should Kevin Tran work: day, evening or night?',
+    ['Put Kevin on Thursday day', 'Put Kevin on Thursday evening', 'Put Kevin on Thursday night'],
+  ],
+  [
+    'Weekends need 3 memory care CNAs on day shift',
+    'How many of the 3 need memory care? Say it as a total and a certified count.',
+    [
+      'Weekends need 3 CNAs on day shift, 3 with memory care',
+      'Weekends need 3 CNAs on day shift, 1 with memory care',
+    ],
+  ],
+  [
+    'This Saturday only we need 3 CNAs on day shift',
+    "Staffing rules repeat every week, so I can't change Sat Dec 19 on its own. To change it from this week on, send it as a weekly rule.",
+    ['Saturdays we need 3 CNAs on day shift'],
+  ],
+  [
+    'Fill next week except Friday',
+    'I can\'t leave part of a request out ("except"). Send just the days, shifts or roles you want, one range at a time.',
+    [],
+  ],
+  [
+    'Put her on nights',
+    'Say who you mean by name. I read each message on its own, so I don\'t know who "her" is.',
+    [],
+  ],
+  [
+    'Maria is out sick on Saturday?',
+    "That reads like a question, so I haven't changed anything. To make the change, send it as a statement.",
+    ['Maria is out sick on Saturday'],
+  ],
   [
     'purple monkey dishwasher',
     'I didn\'t catch that. Try "Fill all open shifts", "Maria called out sick Saturday" or "Weekends need 3 CNAs on day shift".',
+    [],
   ],
 ];
 
-test('it asks instead of guessing', () => {
-  for (const [message, text] of asks)
-    assert.deepEqual(interpret(message, ctx), { kind: 'reply', text }, message);
+test('it asks instead of guessing, and every choice it offers reads as the command it names', () => {
+  for (const [message, text, choices] of asks) {
+    const reply = interpret(message, ctx, staff);
+    assert.equal(reply.kind === 'reply' && reply.text, text, message);
+    const offered = reply.kind === 'reply' ? (reply.choices ?? []).map((c) => c.message) : [];
+    assert.deepEqual(offered, choices, message);
+    for (const choice of offered) assert.equal(interpret(choice, ctx, staff).kind, 'call', choice);
+  }
 });

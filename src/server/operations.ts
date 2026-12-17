@@ -29,6 +29,7 @@ import {
   type Staff,
   type World,
 } from '../domain/model';
+import type { Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker } from '../scheduler/constraints';
 import { comparePosts, coverageOn, openPosts } from '../scheduler/coverage';
@@ -101,7 +102,7 @@ function operation<S extends z.ZodType>(op: {
       const parsed = op.input.safeParse(raw);
       if (!parsed.success) {
         throw new Refusal(
-          `I couldn't use that request: ${z.prettifyError(parsed.error).replace(/\s+/g, ' ')}`,
+          `No change made. I couldn't use that request: ${z.prettifyError(parsed.error).replace(/\s+/g, ' ')}`,
         );
       }
       return op.run(world, parsed.data, ctx);
@@ -266,22 +267,51 @@ function coverOpen(
   return reply(`No: ${when} is full, and ${listOf(reasons, 'and')}.`);
 }
 
+/** One day's people by shift, what's still open and who is out. */
+function working(world: World, date: IsoDate, only: Shift | undefined, closed: boolean): string {
+  const coverage = coverageOn(world, date);
+  const text = SHIFTS.filter((shift) => !only || shift === only).flatMap((shift) => {
+    const here = coverage.filter((c) => c.shift === shift);
+    const people = here.flatMap((c) =>
+      c.assigned.map((a) => `${nameOf(world, a.staffId)} (${postLabel(a)})`),
+    );
+    const open = here
+      .filter((c) => !closed && c.openSkilled + c.openGeneral > 0)
+      .map((c) => `${c.openSkilled + c.openGeneral} ${ROLE_LABEL[c.role]} open`);
+    const all = [...people, ...open];
+    return all.length ? [`${SHIFT_INFO[shift].label}: ${all.join(', ')}.`] : [];
+  });
+  const out = world.absences.filter((a) => a.start <= date && date <= a.end);
+  if (out.length) {
+    text.push(`Out: ${listOf(out.map((a) => `${nameOf(world, a.staffId)} (${ABSENCE_PHRASE[a.kind]})`))}.`);
+  }
+  const when = only ? formatShift(date, only) : formatDay(date);
+  return text.length ? `${when}\n${text.join('\n')}` : `Nobody is scheduled ${when}.`;
+}
+
+/** Messages the manager could send next. One is also the suggestion today's web app drafts. */
+export function choices(list: readonly Choice[]): Details {
+  if (!list.length) return {};
+  const [only] = list;
+  return list.length === 1 && only ? { choices: [...list], suggestion: only } : { choices: [...list] };
+}
+
 export const OPERATIONS = {
   set_coverage: operation({
     description:
       'Set how many people of a role a shift needs on given weekdays. Totals per shift, never increments. ' +
       'Set fill to true only if the manager also asks to fill the new openings.',
     readOnly: false,
-    input: z.object({
+    input: z.strictObject({
       rules: z
         .array(
-          z.object({
+          z.strictObject({
             days: z.array(z.enum(WEEKDAYS)).min(1),
             shift: shiftSchema,
             role: roleSchema,
             total: z.number().int().min(0).max(99),
             skilled: z
-              .object({ skill: skillSchema, count: z.number().int().min(0).max(99) })
+              .strictObject({ skill: skillSchema, count: z.number().int().min(0).max(99) })
               .optional()
               .describe('Only when the manager says how many of them need a certification'),
           }),
@@ -311,24 +341,24 @@ export const OPERATIONS = {
 
   fill: operation({
     description:
-      'Fill open shifts with the best eligible people. Without dates it fills the week on screen. ' +
-      'Optionally only one shift or role.',
+      'Fill open shifts with the best eligible people, from start to end (omit end for one day). ' +
+      'For the whole week on screen pass its Monday and Sunday. Optionally only some weekdays, shifts or roles.',
     readOnly: false,
-    input: z.object({
-      start: date.optional(),
+    input: z.strictObject({
+      start: date,
       end: date.optional(),
-      shift: shiftSchema.optional(),
-      role: roleSchema.optional(),
+      weekdays: z.array(z.enum(WEEKDAYS)).min(1).optional(),
+      shifts: z.array(shiftSchema).min(1).optional(),
+      roles: z.array(roleSchema).min(1).optional(),
     }),
     run: (world, input, ctx) => {
-      const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
+      const dates = datesBetween(input.start, input.end).filter(
+        (d) => !input.weekdays || input.weekdays.includes(WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'),
+      );
       editable(ctx, dates);
       return fromPlan(
         world,
-        planFill(world, dates, {
-          shifts: input.shift ? [input.shift] : null,
-          roles: input.role ? [input.role] : null,
-        }),
+        planFill(world, dates, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
       );
     },
   }),
@@ -337,7 +367,7 @@ export const OPERATIONS = {
     description:
       'Record that someone is out (sick, PTO or personal) and backfill only the shifts they held. Use for call-outs and time off.',
     readOnly: false,
-    input: z.object({
+    input: z.strictObject({
       staff: name,
       start: date,
       end: date.optional(),
@@ -357,7 +387,7 @@ export const OPERATIONS = {
   swap: operation({
     description: "Trade two people's shifts on one date.",
     readOnly: false,
-    input: z.object({ first: name, second: name, date }),
+    input: z.strictObject({ first: name, second: name, date }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       return fromPlan(
@@ -371,7 +401,7 @@ export const OPERATIONS = {
     description:
       'Take someone off their shift on a date and give it to a named replacement or the best eligible person. Records no absence.',
     readOnly: false,
-    input: z.object({
+    input: z.strictObject({
       staff: name,
       date,
       shift: shiftSchema.optional().describe('Only when the manager names the shift they work'),
@@ -389,7 +419,7 @@ export const OPERATIONS = {
     description:
       'Put someone on an open post. If they already work that day it is a move, and backfill names who covers their old shift.',
     readOnly: false,
-    input: z.object({
+    input: z.strictObject({
       staff: name,
       date,
       shift: shiftSchema,
@@ -407,36 +437,19 @@ export const OPERATIONS = {
   undo: operation({
     description: 'Reverse the most recent change that has not been undone.',
     readOnly: false,
-    input: z.object({}),
+    input: z.strictObject({}),
     run: (_world, _input, ctx) => ({ kind: 'undo', from: ctx.from }),
   }),
 
   who_is_working: operation({
-    description: 'Answer who is working on a date, optionally one shift, and who is out.',
+    description:
+      'Answer who is working from start to end (omit end for one day), optionally one shift, and who is out.',
     readOnly: true,
-    input: z.object({ date, shift: shiftSchema.optional() }),
+    input: z.strictObject({ start: date, end: date.optional(), shift: shiftSchema.optional() }),
     run: (world, input, ctx) => {
-      const coverage = coverageOn(world, input.date);
-      const closed = input.date < ctx.from;
-      const text = SHIFTS.filter((shift) => !input.shift || shift === input.shift).flatMap((shift) => {
-        const here = coverage.filter((c) => c.shift === shift);
-        const people = here.flatMap((c) =>
-          c.assigned.map((a) => `${nameOf(world, a.staffId)} (${postLabel(a)})`),
-        );
-        const open = here
-          .filter((c) => !closed && c.openSkilled + c.openGeneral > 0)
-          .map((c) => `${c.openSkilled + c.openGeneral} ${ROLE_LABEL[c.role]} open`);
-        const all = [...people, ...open];
-        return all.length ? [`${SHIFT_INFO[shift].label}: ${all.join(', ')}.`] : [];
-      });
-      const out = world.absences.filter((a) => a.start <= input.date && input.date <= a.end);
-      if (out.length) {
-        text.push(
-          `Out: ${listOf(out.map((a) => `${nameOf(world, a.staffId)} (${ABSENCE_PHRASE[a.kind]})`))}.`,
-        );
-      }
-      const when = input.shift ? formatShift(input.date, input.shift) : formatDay(input.date);
-      return reply(text.length ? `${when}\n${text.join('\n')}` : `Nobody is scheduled ${when}.`);
+      const dates = datesBetween(input.start, input.end);
+      if (dates.length > 7) throw new Refusal('Ask about a week or less at a time.');
+      return reply(dates.map((d) => working(world, d, input.shift, d < ctx.from)).join('\n\n'));
     },
   }),
 
@@ -445,7 +458,7 @@ export const OPERATIONS = {
       "Answer who could cover a shift: someone's shift on a date (absent), or an open shift by date, shift and role. " +
       'With candidate, say whether that person could and why.',
     readOnly: true,
-    input: z.object({
+    input: z.strictObject({
       date,
       shift: shiftSchema.optional(),
       role: roleSchema.optional(),
@@ -463,7 +476,9 @@ export const OPERATIONS = {
   list_open: operation({
     description: 'List open shifts with why each is open. Without dates it covers the week on screen.',
     readOnly: true,
-    input: z.object({ start: date.optional(), end: date.optional() }),
+    input: z
+      .strictObject({ start: date.optional(), end: date.optional() })
+      .refine((i) => !i.end || i.start, 'An end date needs a start date'),
     run: (world, input, ctx) => {
       const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
       const bookings = new Bookings(world);
@@ -478,6 +493,23 @@ export const OPERATIONS = {
       );
       return reply(`${plural(posts.length, 'open shift')} ${formatDates(dates)}:\n${lines.join('\n')}`);
     },
+  }),
+
+  ask: operation({
+    description:
+      'Ask the manager one short question instead of guessing, when the message could mean two things, ' +
+      'is missing a day or person, or asks for more than one change. Choices are complete messages they could send.',
+    readOnly: true,
+    input: z.strictObject({
+      question: z.string().min(1).max(300),
+      choices: z.array(z.string().min(1).max(200)).max(3).optional(),
+    }),
+    run: (_world, input) => ({
+      kind: 'reply',
+      ok: false,
+      text: `No change made. ${input.question}`,
+      details: choices((input.choices ?? []).map((message) => ({ label: message, message }))),
+    }),
   }),
 };
 

@@ -68,24 +68,33 @@ test("a model's tool call runs the operation, and the reply is the server's summ
   assert.ok(world().absences.some((a) => a.start === '2026-12-19' && a.kind === 'sick'));
 });
 
-test('the prompt has the week, vocabulary and recent chat, but no roster', async () => {
-  const { translator, calls } = scripted([call('fill', {})], [text('Which day?')]);
+test("the prompt has the week and vocabulary, and later turns carry only the manager's earlier messages", async () => {
+  const { translator, calls } = scripted(
+    [call('fill', { start: MON, end: '2026-12-20' })],
+    [call('who_is_working', { start: '2026-12-19' })],
+    [call('ask', { question: 'Who do you mean?' })],
+  );
   const { send, world } = await demo(translator);
 
   await send('Fill all open shifts');
+  await send("Who's working Saturday?");
   await send('Put her on nights');
-  const [first, second] = calls;
-  assert.ok(first && second);
+  const [first, , third] = calls;
+  assert.ok(first && third);
 
   const system = first.prompt.find((m) => m.role === 'system')?.content ?? '';
   assert.match(String(system), /Sat = 2026-12-19/);
   assert.match(String(system), /Roles: RN, LPN, CNA, MED_TECH/);
-  for (const s of world().staff) assert.doesNotMatch(JSON.stringify(first.prompt), new RegExp(s.name));
-  assert.equal(second.prompt.find((m) => m.role === 'system')?.content, system);
-
+  assert.equal(third.prompt.find((m) => m.role === 'system')?.content, system);
+  // Replies name people and posts, so they never go back to the model; the roster never does either.
+  for (const s of world().staff) assert.doesNotMatch(JSON.stringify(third.prompt), new RegExp(s.name));
   assert.deepEqual(
-    second.prompt.filter((m) => m.role !== 'system').map((m) => m.role),
-    ['user', 'assistant', 'user'],
+    third.prompt.filter((m) => m.role !== 'system').map((m) => [m.role, JSON.stringify(m.content)]),
+    [
+      ['user', JSON.stringify([{ type: 'text', text: 'Fill all open shifts' }])],
+      ['user', JSON.stringify([{ type: 'text', text: "Who's working Saturday?" }])],
+      ['user', JSON.stringify([{ type: 'text', text: 'Put her on nights' }])],
+    ],
   );
 });
 
@@ -105,19 +114,30 @@ test('a question is offered only read operations, and a write returned anyway ch
   assert.deepEqual(world(), before);
 });
 
-test("the model's question back is shown as written, and two changes at once are refused", async () => {
+test('the model asks through the ask operation, and its own text never reaches the manager', async () => {
   const { translator } = scripted(
-    [text('Which Saturday do you mean, Dec 19 or Dec 26?')],
-    [call('fill', {}), call('swap', { first: 'Jordan', second: 'Priya', date: '2026-12-15' })],
+    [call('ask', { question: 'Which Saturday, Dec 19 or Dec 26?', choices: ['Maria is out Sat Dec 19'] })],
+    [text('Done! Friday is now fully covered.')],
+    [
+      call('fill', { start: MON, end: '2026-12-20' }),
+      call('swap', { first: 'Jordan', second: 'Priya', date: '2026-12-15' }),
+    ],
   );
   const { store, send } = await demo(translator);
 
-  const question = await send('Maria is out next Saturday');
-  assert.equal(question.reply, 'Which Saturday do you mean, Dec 19 or Dec 26?');
+  const question = await send('Maria is out the Saturday after this');
+  assert.equal(question.reply, 'No change made. Which Saturday, Dec 19 or Dec 26?');
+  assert.deepEqual(question.last?.details.choices, [
+    { label: 'Maria is out Sat Dec 19', message: 'Maria is out Sat Dec 19' },
+  ]);
   assert.equal(question.ok, false);
 
+  const claim = await send('Fill only Friday');
+  assert.match(claim.reply, /^No change made\. I didn't catch that\./);
+  assert.doesNotMatch(claim.reply, /Done/);
+
   const both = await send('Fill everything and swap Jordan and Priya Tuesday');
-  assert.equal(both.reply, "That's more than one change. Send them one at a time.");
+  assert.equal(both.reply, "No change made. That's more than one change. Send them one at a time.");
   assert.equal(headChange(store), 0);
 });
 

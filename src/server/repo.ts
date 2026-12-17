@@ -239,14 +239,15 @@ export function insertMessage(
   );
 }
 
-/** The last few exchanges as plain text, oldest first, so a model can resolve "that" and "her". */
-export function recentText(store: Store, limit: number): { role: 'user' | 'assistant'; text: string }[] {
+/** The manager's last few messages, oldest first. Replies stay out: they name people and shifts. */
+export function recentRequests(store: Store, limit: number): string[] {
   return store
     .all(
-      'SELECT role, text FROM message ORDER BY id DESC LIMIT ?',
+      "SELECT text FROM message WHERE role = 'user' ORDER BY id DESC LIMIT ?",
       [limit],
-      messageRow.pick({ role: true, text: true }),
+      messageRow.pick({ text: true }),
     )
+    .map((m) => m.text)
     .reverse();
 }
 

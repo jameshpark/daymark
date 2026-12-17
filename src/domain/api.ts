@@ -58,12 +58,18 @@ export const diffSchema = z.object({
 });
 export type Diff = z.infer<typeof diffSchema>;
 
+const choiceSchema = z.object({ label: z.string(), message: z.string() });
+/** A complete message the manager could send next. The web app drafts it; it never runs on click. */
+export type Choice = z.infer<typeof choiceSchema>;
+
 /** Facts a reply carries beyond its text, stored with the message so its card rebuilds after a reload. */
 export const detailsSchema = z.object({
   /** Posts still open after the change, each with why nobody could take it. */
   gaps: z.array(z.object({ ...postShape, count: z.number().int(), reason: z.string() })).optional(),
   /** A follow-up command the manager can send. The web app drafts it; it never runs on click. */
-  suggestion: z.object({ label: z.string(), message: z.string() }).optional(),
+  suggestion: choiceSchema.optional(),
+  /** Alternatives offered with a question back, each a complete message. */
+  choices: z.array(choiceSchema).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
   fallback: z.string().optional(),
 });

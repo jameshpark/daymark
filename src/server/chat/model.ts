@@ -10,9 +10,10 @@ import { HINT, type Interpretation } from './local';
 
 /**
  * The model's whole job: one call that turns a message into one operation from
- * the registry, or a short question back. The prompt carries no roster or
- * schedule, only the recent chat, and the model never executes anything; the
- * server answers reads and writes the change, so the calendar is the truth.
+ * the registry, or the `ask` operation for a question back. The prompt carries
+ * no roster or schedule, only the manager's last few messages, and the model
+ * never executes anything or writes a reply: the server answers reads, writes
+ * the change if it stays inside the message, and says what happened.
  */
 
 export interface Translator {
@@ -21,11 +22,6 @@ export interface Translator {
   /** Named when a call fails: "Anthropic returned 429". */
   vendor: string;
   model: LanguageModel;
-}
-
-export interface Exchange {
-  role: 'user' | 'assistant';
-  text: string;
 }
 
 const TIMEOUT_MS = 20_000;
@@ -62,19 +58,20 @@ Shifts: ${shifts}. "Morning" is day, "overnight" is night.
 Roles: ${ROLES.join(', ')}. "Aide" or "caregiver" is CNA; "nurse" alone is ambiguous between RN and LPN.
 Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" are sick; "off", "time off" and vacation are pto; personal only when the manager says so.
 
-- Call exactly one tool, or none when you need to ask. Several changes in one message: ask which to make first.
+- Always call exactly one tool. Never reply in text: the manager doesn't see it.
 - Pass people's names exactly as the manager wrote them. You can't see the team or the schedule; the server looks them up.
-- Leave out optional fields the manager didn't mention.
+- Use only the dates, shifts, roles and people the message names. Leave out optional fields it doesn't mention. The server refuses any change that reaches past the message.
+- Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Questions about the schedule go to a read tool. Never answer them yourself.
-- Coverage numbers are totals per shift. For an increase like "one more CNA", ask for the total.
-- If a date, person or request could honestly mean two things (like "next Saturday"), ask one short question instead of guessing.
-- Text you write without a tool call is shown to the manager as is: one or two plain sentences, no markdown.`;
+- Coverage rules repeat every week from this week on. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
+- Use ask when the message could honestly mean two things (like "next Saturday"), is missing a day or person, leaves part of a range out, or asks for more than one change. Give complete messages as choices.
+- Earlier messages are there only to resolve words like "her" or "that day". Act on the newest message alone.`;
 }
 
 /** One provider call. Questions are only offered the read-only operations. Throws on any provider failure. */
 export async function translate(
   translator: Translator,
-  turn: { message: string; history: readonly Exchange[]; ctx: Context; inquiry: boolean },
+  turn: { message: string; history: readonly string[]; ctx: Context; inquiry: boolean },
 ): Promise<Interpretation> {
   const tools: ToolSet = {};
   for (const [name, op] of Object.entries(OPERATIONS)) {
@@ -82,11 +79,11 @@ export async function translate(
       // Not strict: OpenAI's strict tools make every optional field required, so the model fills them all in.
       tools[name] = tool({ description: op.description, inputSchema: op.input, strict: false });
   }
-  const { text, toolCalls } = await generateText({
+  const { toolCalls } = await generateText({
     model: translator.model,
     system: systemPrompt(turn.ctx),
     messages: [
-      ...turn.history.map((m) => ({ role: m.role, content: m.text })),
+      ...turn.history.map((text) => ({ role: 'user' as const, content: text })),
       { role: 'user', content: turn.message },
     ],
     tools,
@@ -98,11 +95,12 @@ export async function translate(
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (toolCalls.length > 1) {
-    return { kind: 'reply', text: "That's more than one change. Send them one at a time." };
+    return { kind: 'reply', text: "No change made. That's more than one change. Send them one at a time." };
   }
   const [call] = toolCalls;
   if (call && isOperation(call.toolName)) return { kind: 'call', name: call.toolName, input: call.input };
-  return { kind: 'reply', text: text.trim() || HINT };
+  // Text without a tool call never reaches the manager: it can claim a change that didn't happen.
+  return { kind: 'reply', text: `No change made. ${HINT}` };
 }
 
 /** "Anthropic returned 429", for the note on a reply the local interpreter answered instead. */
