@@ -26,9 +26,9 @@ mkdirSync(out, { recursive: true });
 
 /** Wording the local grammar doesn't read, as a model would read it. */
 const PARAPHRASES: Record<string, { name: string; input: object }> = {
-  "Kevin's got a family thing so he's out Friday": {
+  'Kevin is under the weather Friday': {
     name: 'callout',
-    input: { staff: 'Kevin', start: '__FRI__', kind: 'personal' },
+    input: { staff: 'Kevin', start: '__FRI__' },
   },
   'Sam needs Friday off for a dentist appointment': {
     name: 'callout',
@@ -319,7 +319,7 @@ try {
   // Wording the grammar doesn't cover goes to the model, and comes back as a preview to apply.
   head = v.head;
   const undoBefore = v.undo?.id ?? null;
-  reply = await turn(page, "Kevin's got a family thing so he's out Friday");
+  reply = await turn(page, 'Kevin is under the weather Friday');
   v = await week();
   const shown = reply?.details.proposal;
   check(
