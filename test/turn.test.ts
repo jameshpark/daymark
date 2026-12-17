@@ -38,7 +38,7 @@ async function openTeam(path: string | null = null) {
   return store;
 }
 
-const blank: Edit = { add: [], remove: [], absences: [], absencesRemoved: [], rules: [] };
+const blank: Edit = { add: [], remove: [], absences: [], absencesRemoved: [], rules: [], availability: [] };
 const addOn = (date: string, staffId: string): Edit => ({
   ...blank,
   add: [{ date, shift: 'night', role: 'CNA', skill: null, staffId, reason: 'test' }],

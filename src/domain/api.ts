@@ -40,6 +40,8 @@ const countsSchema = z.object({
   skilled: z.number().int(),
 });
 
+const windowSchema = z.object({ weekday: weekdaySchema, shift: shiftSchema });
+
 /** What one change wrote, with row ids, so it can be shown and reversed exactly. */
 export const diffSchema = z.object({
   added: z.array(assignmentSchema),
@@ -56,6 +58,10 @@ export const diffSchema = z.object({
       after: countsSchema,
     }),
   ),
+  // Changes logged before availability could change have none.
+  availability: z
+    .array(z.object({ staffId: z.string(), before: z.array(windowSchema), after: z.array(windowSchema) }))
+    .default([]),
 });
 export type Diff = z.infer<typeof diffSchema>;
 

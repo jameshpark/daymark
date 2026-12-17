@@ -1,5 +1,20 @@
-import { formatShift } from './dates';
-import { postLabel, type Post, type Staff } from './model';
+import { formatShift, formatWeekdays } from './dates';
+import { postLabel, SHIFTS, type Post, type Shift, type Staff, type UsualShift } from './model';
+
+const SHIFT_PLURAL: Record<Shift, string> = { day: 'days', evening: 'evenings', night: 'nights' };
+
+/** "Days and evenings, Mon – Sat; nights, every day" */
+export function describeUsual(windows: readonly UsualShift[]): string {
+  const byDays = new Map<string, Shift[]>();
+  for (const shift of SHIFTS) {
+    const days = formatWeekdays(windows.filter((w) => w.shift === shift).map((w) => w.weekday));
+    if (days) byDays.set(days, [...(byDays.get(days) ?? []), shift]);
+  }
+  const text = [...byDays]
+    .map(([days, shifts]) => `${listOf(shifts.map((s) => SHIFT_PLURAL[s]))}, ${days}`)
+    .join('; ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 /** "1 shift", "3 shifts". */
 export function plural(count: number, noun: string, many = `${noun}s`): string {

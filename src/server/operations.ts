@@ -49,6 +49,7 @@ import {
   handoff,
   openOnly,
   planAgreed,
+  planAvailability,
   planAssign,
   planCallout,
   planEndLeave,
@@ -967,6 +968,33 @@ export const OPERATIONS = {
       const dates = datesBetween(input.start, input.end);
       if (dates.length > 7) throw new Refusal('Ask about a week or less at a time.');
       return reply(dates.map((d) => working(world, d, input.shift, d < ctx.from)).join('\n\n'));
+    },
+  }),
+
+  set_availability: operation({
+    description:
+      "Change someone's usual availability from today on: weekdays they can now work, or can no longer work. " +
+      'Omit shifts for every shift when they can no longer work, or the shifts they already work when they can now. ' +
+      'Not for one date: that is leave, or a no to an ask.',
+    readOnly: false,
+    input: z.strictObject({
+      staff: name,
+      weekdays: z.array(z.enum(WEEKDAYS)).min(1),
+      shifts: z.array(shiftSchema).min(1).optional(),
+      available: z.boolean(),
+    }),
+    run: (world, input, ctx) => {
+      const staff = person(world, input.staff);
+      const usual = [...new Set(staff.availability.map((w) => w.shift))];
+      const shifts =
+        input.shifts ?? (input.available ? SHIFTS.filter((s) => usual.includes(s)) : [...SHIFTS]);
+      if (!shifts.length)
+        throw new Refusal(`Which shifts can ${firstName(staff)} work: day, evening or night?`);
+      const weekdays = input.weekdays.map((d) => WEEKDAYS.indexOf(d) + 1);
+      return fromPlan(
+        world,
+        planAvailability(world, staff, { weekdays, shifts, available: input.available }, ctx.today),
+      );
     },
   }),
 

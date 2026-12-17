@@ -9,7 +9,7 @@ import {
   weekdayOf,
   weekStartOf,
 } from '../domain/dates';
-import { describePost, listOf, plural } from '../domain/text';
+import { describePost, describeUsual, listOf, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
   ABSENCE_SENTENCE,
@@ -33,6 +33,7 @@ import {
   type Shift,
   type Skill,
   type Staff,
+  type UsualShift,
   type Weekday,
   type World,
 } from '../domain/model';
@@ -69,6 +70,7 @@ const edit = (parts: Partial<Edit>): Edit => ({
   absences: [],
   absencesRemoved: [],
   rules: [],
+  availability: [],
   ...parts,
 });
 const done = (
@@ -89,8 +91,9 @@ const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.week
 export function afterEdit(world: World, edit: Edit): World {
   const removed = new Set(edit.remove.map((a) => a.id));
   const ended = new Set(edit.absencesRemoved.map((a) => a.id));
+  const usual = new Map(edit.availability.map((a) => [a.staffId, a.after]));
   return {
-    staff: world.staff,
+    staff: world.staff.map((s) => ({ ...s, availability: usual.get(s.id) ?? s.availability })),
     rules: edit.rules.reduce<readonly CoverageRule[]>(withRule, world.rules),
     absences: [
       ...world.absences.filter((a) => !ended.has(a.id)),
@@ -894,4 +897,68 @@ function weekImpact(
     }
   }
   return parts.length ? parts.join('; ') : 'no change';
+}
+
+/**
+ * Someone's usual days change from today, and fill and asks read the new ones.
+ * Shifts already booked on days they no longer work stay booked: the notes name
+ * them and how to release one.
+ */
+export function planAvailability(
+  world: World,
+  staff: Staff,
+  change: { weekdays: readonly Weekday[]; shifts: readonly Shift[]; available: boolean },
+  today: IsoDate,
+): Plan {
+  const same = (a: UsualShift, b: UsualShift) => a.weekday === b.weekday && a.shift === b.shift;
+  const asked = change.weekdays.flatMap((weekday) => change.shifts.map((shift) => ({ weekday, shift })));
+  const before = [...staff.availability];
+  const moved = change.available
+    ? asked.filter((w) => !before.some((b) => same(b, w)))
+    : before.filter((b) => asked.some((w) => same(b, w)));
+  const first = firstName(staff);
+  if (!moved.length) {
+    const already = change.available ? 'already works' : "doesn't work";
+    return refuse(`${staff.name} ${already} ${usualShifts(asked)}, so nothing changed.`);
+  }
+  const after = change.available
+    ? [...before, ...moved].sort(
+        (a, b) => a.weekday - b.weekday || SHIFTS.indexOf(a.shift) - SHIFTS.indexOf(b.shift),
+      )
+    : before.filter((b) => !moved.some((w) => same(b, w)));
+  const what = usualShifts(moved);
+  const summary = change.available
+    ? `${staff.name} can work ${what} from ${formatDay(today)}`
+    : `${staff.name} no longer works ${what} from ${formatDay(today)}`;
+  const kept = world.assignments
+    .filter(
+      (a) =>
+        a.staffId === staff.id &&
+        a.date >= today &&
+        !after.some((w) => same(w, { weekday: weekdayOf(a.date), shift: a.shift })),
+    )
+    .sort(comparePosts);
+  const notes = [
+    `Usual days now: ${describeUsual(after) || 'none'}. Fill and asks use them from ${formatDay(today)}.`,
+  ];
+  if (kept.length) {
+    const [one] = kept;
+    notes.push(
+      `${first} stays booked ${listOf(kept.map((a) => formatShift(a.date, a.shift)))}: usual days decide new bookings, not ones already made.${one ? ` Say "Take ${staff.name} off ${formatDay(one.date)}" to release one.` : ''}`,
+    );
+  }
+  return done({ availability: [{ staffId: staff.id, before, after }] }, summary, [], notes);
+}
+
+/** "Saturday and Sunday day and evening shifts", "Monday day and Tuesday night shifts" */
+function usualShifts(windows: readonly UsualShift[]): string {
+  const days = [...new Set(windows.map((w) => w.weekday))].sort();
+  const shiftsOn = (d: Weekday) =>
+    listOf(SHIFTS.filter((s) => windows.some((w) => w.weekday === d && w.shift === s)));
+  const groups = new Map<string, Weekday[]>();
+  for (const d of days) groups.set(shiftsOn(d), [...(groups.get(shiftsOn(d)) ?? []), d]);
+  const parts = [...groups].map(
+    ([shifts, on]) => `${listOf(on.map((d) => WEEKDAY_NAMES[d - 1] ?? ''))} ${shifts}`,
+  );
+  return `${listOf(parts)} shifts`;
 }

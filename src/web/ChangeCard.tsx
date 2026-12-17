@@ -20,7 +20,7 @@ import {
   type Role,
   type RuleCounts,
 } from '../domain/model';
-import { describePost, plural, shortName } from '../domain/text';
+import { describePost, describeUsual, plural, shortName } from '../domain/text';
 import { messagesText, whoToTell } from '../domain/tell';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
@@ -113,9 +113,14 @@ export function ChangeCard({
       text: away(a),
     })),
     ...(diff?.rules ?? []).map((r) => ({
-      key: `r${r.weekday}${r.shift}${r.role}`,
+      key: `r${r.weekday}${r.shift}${r.role}${r.from}`,
       tone: 'rule' as const,
       text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift} from ${formatDay(r.from)}: ${counts(r.role, r.before)} → ${counts(r.role, r.after)}`,
+    })),
+    ...(diff?.availability ?? []).map((a) => ({
+      key: `u${a.staffId}`,
+      tone: 'rule' as const,
+      text: `${name(a.staffId)} usually: ${describeUsual(a.before) || 'no days'} → ${describeUsual(a.after) || 'no days'}`,
     })),
     ...(diff?.removed ?? []).map((a) => {
       const out = outFor(a);

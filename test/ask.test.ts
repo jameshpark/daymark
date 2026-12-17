@@ -126,7 +126,9 @@ test('"agreed" books past availability and hours, with the reason, and never pas
   }
   const full = afterEdit(
     w,
-    plan.ok ? plan.edit : { add: [], remove: [], absences: [], absencesRemoved: [], rules: [] },
+    plan.ok
+      ? plan.edit
+      : { add: [], remove: [], absences: [], absencesRemoved: [], rules: [], availability: [] },
   );
   assert.deepEqual(planAgreed(full, staff('tired'), target), {
     ok: false,

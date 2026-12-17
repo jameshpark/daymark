@@ -69,7 +69,13 @@ export interface Staff {
   employment: Employment;
   maxHours: number;
   preferredShift: Shift | null;
-  availability: readonly { weekday: Weekday; shift: Shift }[];
+  availability: readonly UsualShift[];
+}
+
+/** A weekday shift someone usually works. */
+export interface UsualShift {
+  weekday: Weekday;
+  shift: Shift;
 }
 
 export interface Absence {
@@ -171,6 +177,13 @@ export interface RuleChange {
   after: RuleCounts;
 }
 
+/** Someone's usual availability, whole, before and after. */
+export interface AvailabilityChange {
+  staffId: string;
+  before: UsualShift[];
+  after: UsualShift[];
+}
+
 /** What a plan wants to write. The store applies it in one transaction. */
 export interface Edit {
   add: AssignmentDraft[];
@@ -179,4 +192,5 @@ export interface Edit {
   /** Leave taken back, whole rows; what remains of a longer stretch comes back in `absences`. */
   absencesRemoved: Absence[];
   rules: RuleChange[];
+  availability: AvailabilityChange[];
 }

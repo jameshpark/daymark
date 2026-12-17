@@ -562,6 +562,7 @@ export function rowsOf(diff: Diff): string[] {
         skill ? ` ${skill} ${r.before.skilled}->${r.after.skilled}` : ''
       }`;
     }),
+    ...diff.availability.map((a) => `usual ${a.staffId} ${a.before.length}->${a.after.length}`),
     ...diff.removed.map(post('-')),
     ...diff.added.map(post('+')),
   ];

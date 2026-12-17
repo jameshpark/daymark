@@ -507,3 +507,50 @@ test('remove, find cover, hours and enough-staff questions read with no model', 
   );
   assert.equal(c.head(), 0);
 });
+
+test('a change to usual days is a preview; once applied, fill and who-could leave that person off', async () => {
+  const c = await conversation();
+  const priya = () => c.world().staff.find((s) => s.id === 'priya-rao')?.availability ?? [];
+  const before = priya();
+  const filled = await c.say('Fill Mon Dec 21');
+  assert.ok(filled.details.proposal?.diff.added.some((a) => a.staffId === 'priya-rao'));
+  c.cancel();
+  assert.match((await c.say('Who can cover Mon Dec 21 evening CNA?')).text, /: Priya Rao \(/);
+
+  const preview = await c.say("Priya can't work Mondays anymore");
+  assert.equal(preview.text, 'Priya Rao no longer works Monday day and evening shifts from Wed Dec 16');
+  assert.deepEqual(priya(), before);
+  c.apply();
+  assert.equal(priya().filter((w) => w.weekday === 1).length, 0);
+  assert.equal(priya().length, before.length - 2);
+
+  assert.doesNotMatch((await c.say('Who can cover Mon Dec 21 evening CNA?')).text, /Priya/);
+  const refill = await c.say('Fill Mon Dec 21');
+  assert.ok(!refill.details.proposal?.diff.added.some((a) => a.staffId === 'priya-rao'));
+  c.cancel();
+
+  await c.say('Undo');
+  assert.deepEqual(priya(), before);
+});
+
+test('usual days that already hold, or a bare day, say so; booked shifts stay with a note', async () => {
+  const c = await conversation();
+  assert.equal(
+    (await c.say('Lily can work weekends now')).text,
+    'Lily Chen already works Saturday and Sunday day and evening shifts, so nothing changed.',
+  );
+  const bare = await c.say('Hannah can work Saturday');
+  assert.equal(bare.text, 'Every Saturday from now on, or just Sat Dec 19?');
+  const weekly = await c.say('Every Saturday');
+  assert.equal(weekly.text, 'Hannah Schmidt can work Saturday day shifts from Wed Dec 16');
+
+  const maria = await c.say("Maria can't work Saturdays anymore");
+  assert.deepEqual(maria.details.notes, [
+    'Usual days now: Days, weekdays. Fill and asks use them from Wed Dec 16.',
+    'Maria stays booked Sat Dec 19 day: usual days decide new bookings, not ones already made. Say "Take Maria Garcia off Sat Dec 19" to release one.',
+  ]);
+  c.apply();
+  assert.deepEqual(c.shifts('maria-garcia').at(-1), '2026-12-19 day CNA');
+  // A one-day no is still a no to that day, not a change to usual days.
+  assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'declined');
+});

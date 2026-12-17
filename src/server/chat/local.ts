@@ -844,6 +844,7 @@ OUTREACH.push([
  * Kevin was asked, and a call-out when he's booked; the operation tells which.
  */
 function declined(p: Parts, out: boolean): Interpretation | null {
+  if (out && usualDays(p, false)) return availability(p, false, false);
   const [staff, w] = [p.name('who'), when(p, 'when')];
   const [role, ...moreRoles] = [
     ...new Set([...p.take('role').flatMap((t) => (t.kind === 'r' ? [t.role] : [])), ...w.roles]),
@@ -862,6 +863,75 @@ function declined(p: Parts, out: boolean): Interpretation | null {
   });
 }
 const NO_TAIL = `(?: (?:to|on|for|it|that|the|shift))*(?: (?<when>${WHEN}))?(?: (?<role>${R}))?$`;
+
+/**
+ * "Mondays", "weekends": usual days rather than one date. A bare weekday counts
+ * only when the message says it's from now on ("Monday anymore").
+ */
+function usualDays(p: Parts, marked: boolean): Weekday[] | null {
+  const dates = p.take('when').flatMap((i) => (i.kind === 'd' ? [i] : []));
+  const usual = (d: (typeof dates)[number]) => d.how === 'every' || (marked && d.how === 'weekday');
+  if (!dates.length || !dates.every(usual)) return null;
+  return [...new Set(dates.flatMap((d) => d.weekdays))].sort();
+}
+
+/** "Lily can't work Mondays anymore", "Lily can work weekends now": her usual days change from today. */
+function availability(p: Parts, available: boolean, marked: boolean): Interpretation | null {
+  const staff = p.name('who') ?? '';
+  const items = p.take('when');
+  if (items.some((i) => i.kind === 'r')) return null;
+  const weekdays = usualDays(p, marked);
+  const bare = items.find((i) => i.kind === 'd' && i.how === 'weekday' && i.weekdays.length === 1);
+  if (!weekdays) {
+    if (!available || !bare || bare.kind !== 'd') return null;
+    const day = WEEKDAY_NAMES[(bare.weekdays[0] ?? 1) - 1] ?? '';
+    const date = datesIn([bare], p.ctx).dates[0] ?? p.ctx.today;
+    throw new Ask(`Every ${day} from now on, or just ${formatDay(date)}?`, [
+      { label: `Every ${day}`, message: `${staff} can work ${day}s from now on` },
+      { label: formatDay(date), message: `Put ${staff} on ${formatDay(date)}` },
+    ]);
+  }
+  const shifts = [...new Set(items.flatMap((i) => (i.kind === 's' ? [i.shift] : [])))];
+  return call('set_availability', {
+    staff,
+    weekdays: weekdays.map((d) => WEEKDAYS[d - 1]),
+    ...(shifts.length ? { shifts } : {}),
+    available,
+  });
+}
+const FROM_NOW = '(?: (?:anymore|any more|from now on|going forward|now|again|too|as well))';
+const DAYS = `(?: (?:on|for))? (?<when>${WHEN})`;
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:can no longer|is no longer able to|no longer) (?:work|do|come in)${DAYS}${FROM_NOW}*$`,
+  ),
+  (p) => availability(p, false, true),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:can't|cannot|can not|won't|will not|isn't able to|is not able to) (?:work|do|come in)${DAYS} (?:anymore|any more|from now on|going forward)$`,
+  ),
+  (p) => availability(p, false, true),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:isn't|is not|is no longer|'s no longer|'s not) (?:available|free)(?: to work)?${DAYS}${FROM_NOW}*$`,
+  ),
+  (p) =>
+    availability(p, false, /(?:anymore|any more|from now on|going forward|no longer)/.test(p.scope.shape)),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:can|could|is able to|is now able to|is available to|is free to)(?: (?:now|also))* (?:work|come in)${DAYS}${FROM_NOW}*$`,
+  ),
+  (p) => availability(p, true, /(?:^| )(?:now|from now on|going forward|again)(?: |$)/.test(p.scope.shape)),
+]);
+OUTREACH.push([
+  new RegExp(
+    `^(?<who>${N}) (?:is|'s) (?:now )?(?:available|free)(?: to work)?${DAYS}(?: (?:now|from now on|going forward|again|too|as well))+$`,
+  ),
+  (p) => availability(p, true, true),
+]);
 OUTREACH.push([
   new RegExp(
     `^(?<who>${N}) (?:said no|says no|declined|declines|turned (?:it|that) down|passed|is not interested|isn't interested)${NO_TAIL}`,

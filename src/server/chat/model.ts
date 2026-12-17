@@ -66,7 +66,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" ar
 - When someone answered an ask ("Ben agreed", "Caleb said no"), use agreed or declined with only what the message names; the server knows what they were asked.
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Questions about the schedule go to a read tool. Never answer them yourself.
-- Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. A need for particular dates ("Saturday Dec 19 needs 4 CNAs", "this Saturday only") passes those dates as only. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
+- Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. "Lily can't work Mondays anymore" and "Lily can work weekends now" change her usual days with set_availability; "Kevin can't work Friday" is about one date. A need for particular dates ("Saturday Dec 19 needs 4 CNAs", "this Saturday only") passes those dates as only. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
 - Use ask when the message could honestly mean two things (like "next Saturday"), is missing a day or person, leaves part of a range out, or asks for more than one change. Give complete messages as choices.
 - Earlier messages, when listed, were already handled. Use them only to resolve words like "her" or "that day", and act on the new message alone.`;
 }

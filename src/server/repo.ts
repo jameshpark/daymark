@@ -27,6 +27,7 @@ import {
   type OfferDraft,
   type OfferStatus,
   type Staff,
+  type UsualShift,
   type World,
 } from '../domain/model';
 import type { Store } from './db';
@@ -166,6 +167,13 @@ export function insertStaff(store: Store, staff: Staff): void {
   for (const w of staff.availability) {
     store.run('INSERT INTO availability VALUES (?, ?, ?)', [staff.id, w.weekday, w.shift]);
   }
+}
+
+/** Replaces someone's usual availability. */
+export function replaceAvailability(store: Store, staffId: string, windows: readonly UsualShift[]): void {
+  store.run('DELETE FROM availability WHERE staff_id = ?', [staffId]);
+  for (const w of windows)
+    store.run('INSERT INTO availability VALUES (?, ?, ?)', [staffId, w.weekday, w.shift]);
 }
 
 export function saveRule(store: Store, r: CoverageRule): void {

@@ -1,34 +1,17 @@
 import type { ScheduleView, StaffView } from '../domain/api';
-import { formatRange, formatWeekdays } from '../domain/dates';
+import { formatRange } from '../domain/dates';
 import {
   ABSENCE_LABEL,
   EMPLOYMENT_LABEL,
   ROLES,
   ROLE_LABEL,
-  SHIFTS,
   SKILL_LABEL,
   type Absence,
   type Role,
-  type Shift,
 } from '../domain/model';
-import { listOf } from '../domain/text';
+import { describeUsual } from '../domain/text';
 import { Drawer } from './Drawer';
 import { ROLE_COLOR } from './ui';
-
-const SHIFT_PLURAL: Record<Shift, string> = { day: 'days', evening: 'evenings', night: 'nights' };
-
-/** "Days and evenings, Mon – Sat; nights, every day" */
-function availability(person: StaffView): string {
-  const byDays = new Map<string, Shift[]>();
-  for (const shift of SHIFTS) {
-    const days = formatWeekdays(person.availability.filter((w) => w.shift === shift).map((w) => w.weekday));
-    if (days) byDays.set(days, [...(byDays.get(days) ?? []), shift]);
-  }
-  const text = [...byDays]
-    .map(([days, shifts]) => `${listOf(shifts.map((s) => SHIFT_PLURAL[s]))}, ${days}`)
-    .join('; ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 interface Props {
   schedule: ScheduleView;
@@ -82,7 +65,7 @@ function Member({ person, role, away }: { person: StaffView; role: Role; away: A
       <small>
         {[EMPLOYMENT_LABEL[person.employment], ...quals].join(' · ')}
         <br />
-        {availability(person)}
+        {describeUsual(person.availability)}
         {away.map((a) => (
           <span key={a.id} className="away-note">
             <br />
