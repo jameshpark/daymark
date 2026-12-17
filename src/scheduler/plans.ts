@@ -54,6 +54,7 @@ import {
   firstOn,
   openPosts,
   overrideOn,
+  ruleAt,
   ruleFor,
   sameCounts,
   weeklyRule,
@@ -776,8 +777,10 @@ export function planCoverage(
   for (const t of requested.values()) {
     const role = ROLE_LABEL[t.role];
     const date = dateOf(t.weekday);
-    const weekly = weeklyRule(world.rules, date, t.shift, t.role);
-    const rule = only ? ruleFor(world, date, t.shift, t.role) : weekly;
+    // A weekly change is read and written at its own start, so Undo puts back exactly the row it replaced.
+    const rule = only
+      ? ruleFor(world, date, t.shift, t.role)
+      : ruleAt(world.rules, { weekday: t.weekday, shift: t.shift, role: t.role }, options.from);
     const before = countsOf(rule);
     const day = only ? `${formatDay(date)} ${t.shift}` : `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift}`;
     // A count of zero for some other certification leaves this one as it is.

@@ -59,8 +59,12 @@ export function weeklyRule(
   shift: Shift,
   role: Role,
 ): CoverageRule {
-  const weekday = weekdayOf(date);
-  return latest(rules, { weekday, shift, role }, date) ?? { weekday, shift, role, from: date, ...NO_RULE };
+  return ruleAt(rules, { weekday: weekdayOf(date), shift, role }, date);
+}
+
+/** The rule for one weekday's shift and role in force as of `date`, which needn't fall on that weekday. */
+export function ruleAt(rules: readonly CoverageRule[], key: RuleKey, date: IsoDate): CoverageRule {
+  return latest(rules, key, date) ?? { ...key, from: date, ...NO_RULE };
 }
 
 export function overrideOn(

@@ -117,10 +117,16 @@ const call: fc.Arbitrary<Call> = fc.oneof(
         ]),
     ),
   fc
-    .record({ weekday: fc.constantFrom(5, 6), shift, counts })
-    .map(({ weekday, shift, counts }): Call => [
+    .record({
+      weekday: fc.constantFrom(5, 6),
+      shift,
+      counts,
+      // Rules starting on different days, so one can start between another's start and its next weekday.
+      from: fc.option(fc.constantFrom('2026-12-18', '2026-12-19', '2026-12-21')),
+    })
+    .map(({ weekday, shift, counts, from }): Call => [
       'set_coverage',
-      { rules: [{ days: [WEEKDAYS[weekday - 1]], shift, role: 'CNA', ...counts }] },
+      { rules: [{ days: [WEEKDAYS[weekday - 1]], shift, role: 'CNA', ...counts }], ...(from && { from }) },
     ]),
   fc
     .record({ date: day, shift, counts })
@@ -204,8 +210,8 @@ const NONE: RuleCounts = { total: 0, skill: null, skilled: 0 };
 const same = (a: RuleCounts, b: RuleCounts) =>
   a.total === b.total && a.skill === b.skill && a.skilled === b.skilled;
 
-function weekly(d: Demand, date: string, shift: string, role: string): RuleCounts {
-  const key = `${weekdayOf(date)} ${shift} ${role}`;
+function weekly(d: Demand, date: string, shift: string, role: string, weekday = weekdayOf(date)): RuleCounts {
+  const key = `${weekday} ${shift} ${role}`;
   const best = d.weekly
     .filter((w) => w.key === key && w.from <= date)
     .sort((a, b) => (a.from < b.from ? 1 : -1))[0];
@@ -223,14 +229,17 @@ interface CoverageInput {
     skilled?: { skill: string; count: number };
   }[];
   only?: string[];
+  from?: string;
 }
 
 function edited(d: Demand, input: CoverageInput): Demand {
   const next = structuredClone(d);
   for (const r of input.rules) {
     const weekday = WEEKDAYS.indexOf(r.days[0] as (typeof WEEKDAYS)[number]) + 1;
-    const date = input.only?.[0] ?? addDays(TODAY, (weekday - weekdayOf(TODAY) + 7) % 7);
-    const now = input.only ? demandOn(d, date, r.shift, r.role) : weekly(d, date, r.shift, r.role);
+    const from = input.from ?? TODAY;
+    const date = input.only?.[0] ?? from;
+    // A weekly change reads the rule in force on the day it starts.
+    const now = input.only ? demandOn(d, date, r.shift, r.role) : weekly(d, from, r.shift, r.role, weekday);
     const keeps = !r.skilled || (r.skilled.count === 0 && r.skilled.skill !== now.skill);
     const after: RuleCounts = keeps
       ? { total: r.total, skill: now.skill, skilled: now.skilled }
@@ -246,8 +255,8 @@ function edited(d: Demand, input: CoverageInput): Demand {
     } else {
       const key = `${weekday} ${r.shift} ${r.role}`;
       next.weekly = [
-        ...next.weekly.filter((w) => !(w.key === key && w.from === TODAY)),
-        { key, from: TODAY, counts: after },
+        ...next.weekly.filter((w) => !(w.key === key && w.from === from)),
+        { key, from, counts: after },
       ];
     }
   }

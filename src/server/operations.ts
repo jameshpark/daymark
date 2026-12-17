@@ -1004,7 +1004,11 @@ export const OPERATIONS = {
           ]),
         );
       }
-      const fillDates = input.fill ? (only ?? weekDates(ctx.week)).filter((d) => d >= ctx.today) : null;
+      // A weekly change fills from the day it starts through the end of that week, or of the week on screen if later.
+      const through = [weekStartOf(from), ctx.week].sort().at(-1) ?? ctx.week;
+      const fillDates = input.fill
+        ? (only ?? datesBetween(from, addDays(through, 6))).filter((d) => d >= ctx.today)
+        : null;
       return fromPlan(world, planCoverage(world, targets, { from, fillDates, ...(only ? { only } : {}) }));
     },
   }),

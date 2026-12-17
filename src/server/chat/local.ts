@@ -493,7 +493,32 @@ function inserting(text: string, at: number, words: string): string {
   return `${text.slice(0, at)}${words}${text.slice(at)}`;
 }
 
-function coverage(scope: Scope, ctx: Context): Interpretation | null {
+/**
+ * "Starting next week", "from Dec 21": the day a weekly change takes effect, and
+ * the message without it. A weekday names its next one from today.
+ */
+function startOf(scope: Scope, ctx: Context): { from: IsoDate | null; scope: Scope } {
+  const said = /(?:^| )(?:starting|beginning|effective|from) (@d\d+)(?= |$)/.exec(scope.shape);
+  const [term] = said ? termsIn(scope, said[1]) : [];
+  if (!said || term?.kind !== 'd') return { from: null, scope };
+  const [first] = datesIn([term], ctx).dates;
+  const from = first && term.how === 'weekday' && first < ctx.today ? addDays(first, 7) : first;
+  if (!from) return { from: null, scope };
+  return {
+    from,
+    scope: {
+      ...scope,
+      shape: scope.shape.replace(said[0], '').trim(),
+      // Kept in place as a word, so every other term keeps its index.
+      items: scope.items.map((i) =>
+        i === term ? { kind: 'w', word: 'starting', start: i.start, end: i.end } : i,
+      ),
+    },
+  };
+}
+
+function coverage(whole: Scope, ctx: Context): Interpretation | null {
+  const { from, scope } = startOf(whole, ctx);
   const fillToo = FILL_THEM.test(scope.shape);
   const shape = scope.shape.replace(FILL_THEM, '');
   const tokens = shape.split(' ');
@@ -661,7 +686,9 @@ function coverage(scope: Scope, ctx: Context): Interpretation | null {
       ...(t.skilled ? { skilled: t.skilled } : {}),
     })),
   );
-  return call('set_coverage', { rules, ...(only ? { only } : {}), fill: fillToo });
+  if (from && only)
+    throw new Ask('A one-off holds on its own dates, so it has no start. Send it without one.');
+  return call('set_coverage', { rules, ...(only ? { only } : {}), ...(from ? { from } : {}), fill: fillToo });
 }
 
 const WEEKLY = /(?:^| )(?:from now on|always|going forward|weekly)(?: |$)/;
