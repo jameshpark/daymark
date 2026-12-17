@@ -153,6 +153,19 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
 
 const waiting = (store: Store) => pendingProposal(listMessages(store))?.id ?? null;
 
+const bare = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[.!?]+$/, '')
+    .trim();
+
+/** "night" right after "Which shift?" is that choice: an answer that is exactly one of the last reply's choices sends its message. */
+function chosen(store: Store, message: string): string | null {
+  const last = listMessages(store).at(-1);
+  if (last?.role !== 'assistant') return null;
+  return last.details.choices?.find((c) => bare(c.label) === bare(message))?.message ?? null;
+}
+
 function nothingToCancel(store: Store): Outcome {
   const target = undoTarget(store);
   return {
@@ -197,7 +210,8 @@ export async function respond(
   }
   if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
 
-  const reading = read(message, ctx, loadWorld(store).staff);
+  const meant = chosen(store, message) ?? message;
+  const reading = read(meant, ctx, loadWorld(store).staff);
   if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
   if (reading.read || !translator) {
     return runTurn(store, turn, propose(reading.local, reading, ctx, request.head));
@@ -206,7 +220,7 @@ export async function respond(
   let interpretation: Interpretation;
   try {
     interpretation = await translate(translator, {
-      message,
+      message: meant,
       history: recentRequests(store, HISTORY),
       ctx,
       inquiry: reading.intent === 'question',

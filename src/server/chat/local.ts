@@ -316,7 +316,7 @@ function replace(p: Parts): Interpretation | null {
 const TAKER = ` ${ASKS}(?<to>${N})(?: (?:to|can|will|should))?(?: (?:${DOING}|on it|instead|in))?${FOR_THEM}`;
 command(`^give (?<who>${N}) 's (?:shift )?(?<when>${WHEN}) to (?<to>${N})$`, replace);
 command(
-  `^(?:take|pull|remove|drop|bump) (?<who>${N}) off(?: of)?(?: (?:her|his|their))?(?: shift)? (?<when>${WHEN})(?:${TAKER})?$`,
+  `^(?:take|pull|remove|drop|bump) (?<who>${N}) (?:off(?: of)?|from)(?: (?:her|his|their))?(?: shift)? (?<when>${WHEN})(?:${TAKER})?$`,
   replace,
 );
 command(`^replace (?<who>${N}) (?<when>${WHEN})(?: with (?<to>${N}))?$`, replace);
@@ -630,8 +630,35 @@ function oneOff(dated: ReturnType<typeof datesIn>): IsoDate[] {
 type Answer = (g: Groups, scope: Scope, ctx: Context) => Interpretation;
 const QW =
   '(?:@d\\d+|@s\\d+|@r\\d+|@k\\d+|on|for|in|at|as|an?|with|shift|shifts|post|open|this|that|it|to|be|now|still|then|else)';
-const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?)?`;
+const WHOSE = `(?: for (?<absent>${N})| (?<whose>${N}) 's(?: shift)?| (?<object>@n\\d+))?`;
+const HOURS = '(?:hours|weekly hours|contracted hours|contract hours|max|limit)';
 const QUESTIONS: [RegExp, Answer][] = [
+  [
+    new RegExp(
+      `^(?:find|get)(?: me)? (?:someone|somebody|anyone|a cover|cover)(?: (?:to|who can|who could|that can) (?:cover|take|fill in for|replace|work))?(?: for)?(?: (?<absent>${N})(?: 's(?: shift)?)?)?(?: ${QW})*$`,
+    ),
+    (g, scope) => findCover(scope, g),
+  ],
+  [
+    /^who(?: 's| is| has| have| got)?(?: got)? (?:the )?(?:most|highest|top|biggest|heaviest)(?: (?:hours|load|shifts))?(?: @d\d+| this| next| week)*$/,
+    () => call('hours', { which: 'most' }),
+  ],
+  [
+    new RegExp(
+      `^who(?: 's| is| are)? (?:under|below|short on|short of|not at)(?: (?:their|his|her|the))? ${HOURS}(?: @d\\d+| this| next| week)*$`,
+    ),
+    () => call('hours', { which: 'under' }),
+  ],
+  [
+    new RegExp(
+      `^who(?: 's| is| are)? (?:over|above|past)(?: (?:their|his|her|the))? ${HOURS}(?: @d\\d+| this| next| week)*$`,
+    ),
+    () => call('hours', { which: 'over' }),
+  ],
+  [
+    /^(?:do|did|will|are|have) we (?:have |got )?(?:enough|fully staffed|staffed|covered)(?: |$)/,
+    (_g, scope) => listOpen(scope),
+  ],
   [
     new RegExp(
       `^(?:can|could|would|will|is|does) (?<candidate>${N})(?: be able to)? (?:cover|take|work|pick up|do|fill in|fill|be on)${WHOSE}(?: ${QW})*$`,
@@ -675,7 +702,8 @@ function findCover(scope: Scope, g: Groups): Interpretation {
   if (more.length) throw new Ask(`Which day: ${listOf(scope.dates.map(formatDay), 'or')}?`);
   const [shift] = scope.shifts ?? [];
   const [role] = scope.roles ?? [];
-  const absent = g.absent ?? g.whose;
+  const skill = scope.items.find((i) => i.kind === 'k');
+  const absent = g.absent ?? g.whose ?? g.object;
   const nameOf = (piece: string) => {
     const [term] = termsIn(scope, piece);
     return term?.kind === 'n'
@@ -688,13 +716,16 @@ function findCover(scope: Scope, g: Groups): Interpretation {
     ...(role ? { role } : {}),
     ...(absent ? { absent: nameOf(absent) } : {}),
     ...(g.candidate ? { candidate: nameOf(g.candidate) } : {}),
+    ...(skill ? { skill: skill.skill } : {}),
   });
 }
 
 function listOpen(scope: Scope): Interpretation {
+  const skill = scope.items.find((i) => i.kind === 'k');
   const only = {
     ...(scope.shifts ? { shifts: scope.shifts } : {}),
     ...(scope.roles ? { roles: scope.roles } : {}),
+    ...(skill ? { skill: skill.skill } : {}),
   };
   if (!scope.datesNamed) return call('list_open', only);
   return call('list_open', { ...exactDates(scope.dates, (days) => `What is open ${days}?`), ...only });

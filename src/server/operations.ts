@@ -14,6 +14,7 @@ import {
   ABSENCE_PHRASE,
   ABSENCE_SENTENCE,
   ROLE_LABEL,
+  SKILL_LABEL,
   SHIFT_HOURS as SHIFT_HOURS_EACH,
   SHIFT_INFO,
   SHIFTS,
@@ -33,6 +34,7 @@ import {
   type IsoDate,
   type Role,
   type Shift,
+  type Skill,
   type Staff,
   type Weekday,
   type World,
@@ -263,8 +265,23 @@ function whoCould(
   lead = t.left
     ? `If ${firstName(t.left)} can't make it, for ${describePost(t.post)}:`
     : `For ${describePost(t.post)}:`,
+  skill: Skill | null = null,
 ): Reply {
-  const top = t.ranking.eligible.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
+  const named = (list: typeof t.ranking.eligible) =>
+    list.slice(0, 3).map((c) => `${c.staff.name} (${describeCandidate(c)})`);
+  if (skill) {
+    const [holding, rest] = [
+      t.ranking.eligible.filter((c) => c.staff.skills.includes(skill)),
+      t.ranking.eligible.filter((c) => !c.staff.skills.includes(skill)),
+    ];
+    if (holding.length) return reply(`${lead} ${listOf(named(holding))} could, with ${SKILL_LABEL[skill]}.`);
+    if (rest.length) {
+      return reply(
+        `${lead} nobody free holds ${SKILL_LABEL[skill]}. Without it, ${listOf(named(rest))} could.`,
+      );
+    }
+  }
+  const top = named(t.ranking.eligible);
   if (top.length) return reply(`${lead} ${listOf(top)} could.`);
   const { fixes, noFix } = waysToClose(t);
   const why = explainGap(t.world.staff, t.post, t.ranking);
@@ -503,10 +520,11 @@ function coverFor(
   absent: Staff,
   q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
   candidate: Staff | null,
+  skill: Skill | null = null,
 ): Outcome {
   const held = heldBy(world, absent, q);
   const t = whoCanTake(world, held);
-  if (!candidate) return whoCould(t);
+  if (!candidate) return whoCould(t, undefined, skill);
   const { post, blocker } = handoff(world, held, candidate);
   if (blocker) {
     const others = whoCould(t, 'Instead:');
@@ -534,15 +552,22 @@ function coverOpen(
   world: World,
   q: { date: IsoDate; shift?: Shift | undefined; role?: Role | undefined },
   candidate: Staff | null,
+  skill: Skill | null = null,
 ): Outcome {
   const when = q.shift ? formatShift(q.date, q.shift) : formatDay(q.date);
   const fits = (p: { shift: Shift; role: Role }) =>
     (!q.shift || p.shift === q.shift) && (!q.role || p.role === q.role);
-  const open = openPosts(world, [q.date]).filter(fits).sort(comparePosts);
+  // A named certification puts the post that needs it first.
+  const open = openPosts(world, [q.date])
+    .filter(fits)
+    .sort(
+      (a, b) =>
+        Number(!!skill && b.skill === skill) - Number(!!skill && a.skill === skill) || comparePosts(a, b),
+    );
   if (!candidate) {
     const [post] = open;
     if (!post) throw new Refusal(`Nothing is open ${when}.`);
-    return whoCould(whoCanTake(world, post));
+    return whoCould(whoCanTake(world, post), undefined, skill);
   }
   let refused: string | null = null;
   for (const shift of SHIFTS.filter((s) => open.some((p) => p.shift === s))) {
@@ -945,6 +970,42 @@ export const OPERATIONS = {
     },
   }),
 
+  hours: operation({
+    description:
+      "Answer each person's booked hours in the week on screen against their weekly hours: the most booked, " +
+      'core staff under their hours, or anyone over by agreement.',
+    readOnly: true,
+    input: z.strictObject({ which: z.enum(['most', 'under', 'over']).default('most') }),
+    run: (world, input, ctx) => {
+      const bookings = new Bookings(world);
+      const rows = world.staff.map((staff) => ({ staff, booked: bookings.hoursInWeek(staff.id, ctx.week) }));
+      const load = (r: (typeof rows)[number]) => `${r.staff.name} ${r.booked}/${r.staff.maxHours}h`;
+      const week = formatWeek(ctx.week);
+      if (input.which === 'most') {
+        const top = rows.toSorted((a, b) => b.booked - a.booked || a.staff.name.localeCompare(b.staff.name));
+        return reply(`Most hours, ${week}: ${listOf(top.slice(0, 5).map(load))}.`);
+      }
+      if (input.which === 'over') {
+        const over = rows.filter((r) => r.booked > r.staff.maxHours);
+        return reply(
+          over.length
+            ? `Over their weekly hours by agreement, ${week}: ${listOf(over.map(load))}.`
+            : `Nobody is over their weekly hours ${week}.`,
+        );
+      }
+      // PRN staff have no hours to make up, so only core staff can be under.
+      const under = rows
+        .filter((r) => r.staff.employment !== 'prn' && r.booked < r.staff.maxHours)
+        .toSorted((a, b) => b.staff.maxHours - b.booked - (a.staff.maxHours - a.booked));
+      if (!under.length) return reply(`Every core staff member has their weekly hours ${week}.`);
+      const shown = under.slice(0, 6).map(load);
+      const more = under.length - shown.length;
+      return reply(
+        `${plural(under.length, 'core staff member')} under their weekly hours ${week}, furthest under first: ${listOf(more ? [...shown, `${more} more`] : shown)}.`,
+      );
+    },
+  }),
+
   ask_staff: operation({
     description:
       'Draft a message asking someone whether they could work a shift: an open one by date, shift and role, or ' +
@@ -978,12 +1039,23 @@ export const OPERATIONS = {
       role: roleSchema.optional(),
       absent: name.optional(),
       candidate: name.optional(),
+      skill: skillSchema
+        .optional()
+        .describe('Only when the manager names a certification the cover must hold'),
     }),
     run: (world, input, ctx) => {
       editable(ctx, [input.date]);
       const candidate = input.candidate ? person(world, input.candidate) : null;
-      if (input.absent) return coverFor(world, person(world, input.absent), input, candidate);
-      return coverOpen(world, input, candidate);
+      const skill = input.skill ?? null;
+      if (candidate && skill && !candidate.skills.includes(skill)) {
+        const others = input.absent
+          ? coverFor(world, person(world, input.absent), input, null, skill)
+          : coverOpen(world, input, null, skill);
+        const text = others.kind === 'reply' ? ` ${others.text.replace(/^[^:]*: /, 'Instead: ')}` : '';
+        return reply(`No: ${candidate.name} doesn't hold ${SKILL_LABEL[skill]}.${text}`);
+      }
+      if (input.absent) return coverFor(world, person(world, input.absent), input, candidate, skill);
+      return coverOpen(world, input, candidate, skill);
     },
   }),
 
@@ -998,6 +1070,7 @@ export const OPERATIONS = {
         weekdays: z.array(z.enum(WEEKDAYS)).min(1).optional(),
         shifts: z.array(shiftSchema).min(1).optional(),
         roles: z.array(roleSchema).min(1).optional(),
+        skill: skillSchema.optional().describe('Only posts that need this certification'),
       })
       .refine((i) => !i.end || i.start, 'An end date needs a start date'),
     run: (world, input, ctx) => {
@@ -1011,11 +1084,15 @@ export const OPERATIONS = {
         dates.filter((d) => d >= ctx.today),
         { shifts: input.shifts ?? null, roles: input.roles ?? null },
       );
-      if (!posts.length) return reply(`No open ${what}s ${formatDates(dates)}.`);
-      const lines = posts.map(
+      const needing = input.skill ? posts.filter((p) => p.skill === input.skill) : posts;
+      const needs = input.skill ? ` needing ${SKILL_LABEL[input.skill]}` : '';
+      if (!needing.length) return reply(`No open ${what}s${needs} ${formatDates(dates)}.`);
+      const lines = needing.map(
         (p) => `• ${describePost(p)}: ${explainGap(world.staff, p, rank(bookings, world.staff, p))}`,
       );
-      return reply(`${plural(posts.length, `open ${what}`)} ${formatDates(dates)}:\n${lines.join('\n')}`);
+      return reply(
+        `${plural(needing.length, `open ${what}`)}${needs} ${formatDates(dates)}:\n${lines.join('\n')}`,
+      );
     },
   }),
 

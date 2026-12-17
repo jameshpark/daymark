@@ -446,3 +446,64 @@ test('undoing a split of leave that began in a closed week takes back only the d
   assert.equal(undo.text, 'Undid: Ben Hall is no longer out Tue Dec 15.');
   assert.deepEqual(ben(), [['2026-12-10', '2026-12-16', 'pto']]);
 });
+
+// Plain questions and answers the grammar reads with no model.
+
+test('an answer that is exactly one of the last choices sends that choice, and only right after it', async () => {
+  const c = await conversation();
+  const asked = await c.say('Maria called out');
+  assert.equal(asked.text, 'Which day is Maria Garcia out? Today is Wed Dec 16.');
+  const preview = await c.say('Thu Dec 17');
+  assert.equal(preview.text, 'Maria Garcia out sick Thu Dec 17');
+  assert.equal(c.pending()?.id, preview.id);
+  c.cancel();
+
+  await c.say('Maria called out');
+  await c.say("Who's working Friday?");
+  const late = await c.say('Thu Dec 17');
+  assert.match(late.text, /^I read each message on its own/);
+  assert.equal(c.pending(), null);
+});
+
+test('a named certification is checked: someone without it gets a no and who holds it', async () => {
+  const c = await conversation();
+  const lily = await c.say('Can Lily cover Thursday day CNA with memory care?');
+  assert.match(lily.text, /^No: Lily Chen doesn't hold memory care\. Instead: .* could, with memory care\.$/);
+  const maria = await c.say('Can Maria cover Thursday day CNA with memory care?');
+  assert.match(maria.text, /^Yes, Maria Garcia could take the open Thu Dec 17 day CNA/);
+  assert.equal(
+    (await c.say("What's open Thursday with memory care?")).text,
+    'No open shifts needing memory care Thu Dec 17.',
+  );
+  assert.equal(c.head(), 0);
+});
+
+test('remove, find cover, hours and enough-staff questions read with no model', async () => {
+  const c = await conversation();
+  const removed = await c.say('Remove Maria from Saturday');
+  assert.equal(removed.details.proposal?.operation, 'replace');
+  assert.deepEqual(removed.details.proposal?.input, { staff: 'Maria Garcia', date: '2026-12-19' });
+  c.cancel();
+
+  const find = await c.say('Can you find someone to cover Kevin on Friday night?');
+  assert.match(find.text, /^If Kevin can't make it, for Fri Dec 18 night CNA: .* could\.$/);
+  assert.equal((await c.say('Who can cover Kevin Friday night?')).text, find.text);
+
+  assert.match(
+    (await c.say('Who has the most hours?')).text,
+    /^Most hours, Dec 14 – 20: Kevin Tran 40\/40h, /,
+  );
+  assert.match(
+    (await c.say("Who's under their hours?")).text,
+    /^\d+ core staff members under their weekly hours Dec 14 – 20, furthest under first: .* and \d+ more\.$/,
+  );
+  assert.equal(
+    (await c.say("Who's over their hours?")).text,
+    'Nobody is over their weekly hours Dec 14 – 20.',
+  );
+  assert.match(
+    (await c.say('Do we have enough RNs this weekend?')).text,
+    /^1 open RN shift Sat Dec 19 – Sun Dec 20:\n• Sun Dec 20 day RN: /,
+  );
+  assert.equal(c.head(), 0);
+});
