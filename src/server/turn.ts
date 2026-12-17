@@ -1,5 +1,5 @@
 import type { ChatResponse, Details, HandledBy, Proposal } from '../domain/api';
-import { formatDay, weekStartOf } from '../domain/dates';
+import { formatDay } from '../domain/dates';
 import type { Edit, IsoDate, World } from '../domain/model';
 import type { Store } from './db';
 import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
@@ -141,11 +141,6 @@ function undo(
     diff,
     reverts: target.id,
   });
-  // A week back to empty was a draft until that fill: the people taken off it were never told.
-  const booked = new Set(repo.loadWorld(store).assignments.map((a) => weekStartOf(a.date)));
-  const unannounced = [...new Set(diff.removed.map((a) => weekStartOf(a.date)))].filter(
-    (w) => !booked.has(w),
-  );
-  say(`${change.summary}.`, change.id, unannounced.length ? { unannounced } : {});
+  say(`${change.summary}.`, change.id);
   return true;
 }

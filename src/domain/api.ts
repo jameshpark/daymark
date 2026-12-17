@@ -146,8 +146,6 @@ export const detailsSchema = z.object({
   cancels: z.number().int().optional(),
   /** On the manager's side: the button pressed, for a row the manager didn't type. */
   pressed: z.enum(['apply', 'cancel']).optional(),
-  /** On an undo: weeks it left empty, as they were before their first fill, so nobody there was ever told. */
-  unannounced: z.array(isoDateSchema).optional(),
   /** Why the grammar read a typed message in model mode: "Read locally: the model didn't answer (OpenAI returned 400)." */
   fallback: z.string().optional(),
   /**

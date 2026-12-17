@@ -59,7 +59,6 @@ interface Props {
   /** A later change rewrote the same people's days, or took this one back, so its messages are no longer true. */
   outOfDate?: boolean;
   /** Weeks an undo left empty: nobody was told about the shifts it took away there. */
-  unannounced?: string[] | undefined;
 }
 
 /**
@@ -77,10 +76,9 @@ export function ChangeCard({
   ways,
   week,
   outOfDate,
-  unannounced,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const telling = diff ? whoToTell(diff, staff, today, unannounced) : null;
+  const telling = diff ? whoToTell(diff, staff, today) : null;
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;
@@ -172,7 +170,6 @@ export function ChangeCard({
       {dates && <p className="dates">{dates}</p>}
       {telling && telling.notices.length > 0 && (
         <Tell
-          title={telling.onlyIf ? `${telling.onlyIf}, tell` : undefined}
           lines={telling.summary ? [telling.summary] : telling.notices.map((n) => n.line)}
           text={messagesText(telling.notices, staff)}
           blocked={preview ? 'Copy once applied' : outOfDate ? 'Out of date' : null}

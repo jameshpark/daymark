@@ -622,7 +622,7 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
   assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'callout');
 });
 
-test("undoing a draft week's first fill tells people they're off only if the week went out, and the screen stays on the week shown", async () => {
+test('undoing a fill tells exactly the people it takes off, and the screen stays on the week shown', async () => {
   const c = await conversation();
   const staff = c.world().staff;
   c.show('2026-12-21');
@@ -633,12 +633,13 @@ test("undoing a draft week's first fill tells people they're off only if the wee
   c.show(MON);
   const undone = await c.say('Undo');
   assert.equal(undone.change?.kind, 'undo');
-  assert.deepEqual(undone.details.unannounced, ['2026-12-21']);
   const diff = undone.change?.diff;
   assert.ok(diff && diff.removed.length > 20);
-  // Nobody hears about a week that was never sent, so the drafts are only for if it was.
-  const telling = whoToTell(diff, staff, '2026-12-16', undone.details.unannounced);
-  assert.equal(telling.onlyIf, 'If you already sent next week out');
+  const telling = whoToTell(diff, staff, '2026-12-16');
+  assert.deepEqual(
+    telling.notices.map((n) => n.staffId).sort(),
+    [...new Set(diff.removed.map((a) => a.staffId))].sort(),
+  );
   assert.match(telling.summary ?? '', /^\d+ people are off shifts next week$/);
   assert.equal(weekToShow(undone.change, MON), MON);
   // The card says the dates aren't on screen, once.
@@ -647,11 +648,9 @@ test("undoing a draft week's first fill tells people they're off only if the wee
   // The fill itself moved the screen to the week it filled.
   assert.equal(applied.change && weekToShow(applied.change, MON), '2026-12-21');
 
-  // Undo inside a week people were already told about still tells them.
   await c.say('Swap Ava and Jordan on Friday');
   c.apply();
   const back = await c.say('Undo');
-  assert.equal(back.details.unannounced, undefined);
   assert.equal(back.change && whoToTell(back.change.diff, staff, '2026-12-16').notices.length, 2);
 });
 

@@ -5,6 +5,7 @@ import type { Diff } from '../src/domain/api';
 import { addDays, dayNumber, daysFrom, weekdayOf } from '../src/domain/dates';
 import { ROLES, SHIFTS, type RuleCounts, type World } from '../src/domain/model';
 import { coverageOn, ruleFor } from '../src/scheduler/coverage';
+import { whoToTell } from '../src/domain/tell';
 import { WEEKDAYS } from '../src/server/operations';
 import { undoTarget } from '../src/server/repo';
 import { conversation } from './conversation';
@@ -23,7 +24,9 @@ import { scripted, type Call, type Script } from './table';
 //      exactly the post agreed to, and a fill books nobody past demand, outside their usual days or
 //      onto a post they said no to;
 //   7. a model that fails, calls a tool that doesn't exist, sends input the tool rejects, answers
-//      in text or calls twice writes nothing, and a message the grammar could read still goes to it.
+//      in text or calls twice writes nothing, and a message the grammar could read still goes to it;
+//   8. who to tell about an applied change, or its Undo, is exactly the people whose bookings
+//      differ before and after it: anyone whose existing shift it touched, and anyone newly booked.
 // Fixed seed and run count, so `npm run check` is reproducible. A failure prints the seed and the
 // shrunk sequence; PROPERTY_SEED, PROPERTY_RUNS and PROPERTY_STEPS rerun or widen it.
 
@@ -302,6 +305,23 @@ function violations(world: World): string[] {
   return out;
 }
 
+/** The people whose bookings differ between two schedules, against the people a change's card tells. */
+function toldExactly(before: World, after: World, diff: Diff) {
+  const held = (w: World, id: string) =>
+    w.assignments
+      .filter((a) => a.staffId === id)
+      .map((a) => `${a.date} ${a.shift} ${a.role} ${a.skill}`)
+      .sort()
+      .join();
+  const moved = before.staff.filter((s) => held(before, s.id) !== held(after, s.id)).map((s) => s.id);
+  const told = whoToTell(diff, before.staff, TODAY).notices.map((n) => n.staffId);
+  assert.deepEqual(
+    told.sort(),
+    moved.sort(),
+    'who to tell is everyone whose bookings changed, and nobody else',
+  );
+}
+
 const blank = <T extends { id: number | null }>(rows: readonly T[]) => rows.map((r) => ({ ...r, id: 0 }));
 const shape = (d: Diff) => ({
   ...d,
@@ -344,8 +364,11 @@ class Turn implements fc.AsyncCommand<Model, Real> {
 
   async say(m: Model, c: Real['c'], message: 'Undo' | 'cancel that') {
     const before = facts(c.store);
+    const world = c.world();
     const reply = await c.say(message);
     if (message === 'Undo' && reply.text.startsWith('Undid')) {
+      assert.ok(reply.change);
+      toldExactly(world, c.world(), reply.change.diff);
       const top = m.undo.pop();
       assert.ok(top, 'Undo took back a change this run never made');
       assert.equal(facts(c.store), top.facts, 'Undo restores the fact tables exactly');
@@ -395,6 +418,7 @@ class Turn implements fc.AsyncCommand<Model, Real> {
     const stored = undoTarget(c.store)?.diff;
     assert.ok(stored);
     assert.deepEqual(shape(stored), shape(proposal.diff), 'Apply stores the diff the preview showed');
+    toldExactly(world, c.world(), stored);
     m.undo.push({ facts: before, demand: m.demand, leave: m.leave });
     if (name === 'set_coverage') m.demand = edited(m.demand, input as CoverageInput);
     if (name === 'callout') m.leave = logged(m.leave, input as Parameters<typeof logged>[1]);

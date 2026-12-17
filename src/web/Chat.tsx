@@ -295,7 +295,7 @@ function Reply(props: ReplyProps) {
     onSuggest,
   } = props;
   const { text, change, details } = message;
-  const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach, unannounced } = details;
+  const { gaps = [], fixes = [], suggestion, choices, proposal, notes, outreach } = details;
   const [gap] = gaps;
   // Fixes stay offered while the post they fill is open and nothing has changed since; a preview
   // only lists them, as they're drafted against the schedule once it's applied. Any other draft
@@ -345,7 +345,6 @@ function Reply(props: ReplyProps) {
           gapState={gapState}
           week={change ? schedule.week : undefined}
           outOfDate={stale}
-          unannounced={unannounced}
         />
       )}
       {drafts.length > 0 && (
