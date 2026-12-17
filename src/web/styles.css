@@ -330,6 +330,7 @@ h1 span {
 }
 .ring {
   position: relative;
+  flex-shrink: 0;
   width: 46px;
   height: 46px;
   border-radius: 50%;
@@ -1666,9 +1667,17 @@ article section h3::before {
   .coverage > div:last-child {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 0 8px;
+    min-width: 0;
+  }
+  .coverage b + span {
+    flex-wrap: wrap;
+  }
+  .coverage em {
+    white-space: nowrap;
   }
   .coverage b {
     font-size: 13.5px;
