@@ -65,6 +65,7 @@ import {
   planReplace,
   planSwap,
   type Plan,
+  answerCommand,
   askCommand,
 } from '../scheduler/plans';
 import { waysToClose, whoCanTake, type Takeover } from '../scheduler/cover';
@@ -421,18 +422,18 @@ function answers(staff: Staff, post: Post, asked: boolean): Choice[] {
       : [
           {
             label: 'Mark as asked',
-            message: `I asked ${staff.name} about ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+            message: answerCommand(staff, post, 'asked'),
             call: { operation: 'asked', input: { staff: staff.name, ...postOf(post) } },
           },
         ]),
     {
       label: `${first} agreed`,
-      message: agreedTo(staff, post),
+      message: answerCommand(staff, post, 'agreed'),
       call: { operation: 'agreed', input: { staff: staff.name, ...postOf(post) } },
     },
     {
       label: `${first} said no`,
-      message: `${staff.name} said no to ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+      message: answerCommand(staff, post, 'declined'),
       call: { operation: 'declined', input: { staff: staff.name, ...postOf(post) } },
     },
   ];
@@ -499,9 +500,6 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
   );
 }
 
-const agreedTo = (staff: Staff, post: Post) =>
-  `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
-
 type Answered = Partial<Wanted>;
 
 /**
@@ -537,7 +535,7 @@ function whichAsk(staff: Staff, asks: readonly Offer[], verb: 'agree to' | 'say 
     choices(
       asks.map((o) => ({
         label: describePost(o.post),
-        message: `${staff.name} ${verb === 'agree to' ? 'agreed to work' : 'said no to'} ${formatShift(o.post.date, o.post.shift)} ${ROLE_LABEL[o.post.role]}`,
+        message: answerCommand(staff, o.post, operation),
         call: { operation, input: { staff: staff.name, offer: o.id } },
       })),
     ),
@@ -607,7 +605,7 @@ function onRecord(staff: Staff, offer: Offer): Outcome {
     choices([
       {
         label: `${first} changed their mind`,
-        message: agreedTo(staff, offer.post),
+        message: answerCommand(staff, offer.post, 'agreed'),
         call: { operation: 'agreed', input: { staff: staff.name, offer: offer.id } },
       },
     ]),
@@ -1228,7 +1226,7 @@ export const OPERATIONS = {
       const staff = person(world, input.staff);
       const booking = postToAsk(world, staff, input, (post) => ({
         label: describePost(post),
-        message: `I asked ${staff.name} about ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+        message: answerCommand(staff, post, 'asked'),
         call: { operation: 'asked', input: { staff: staff.name, ...postOf(post) } },
       }));
       if (typeof booking === 'string') throw new Refusal(booking);

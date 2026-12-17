@@ -581,7 +581,7 @@ export function planAssign(
 function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
   const first = firstName(staff);
   const agreed = {
-    message: `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
+    message: answerCommand(staff, post, 'agreed'),
     call: { operation: 'agreed', input: { staff: staff.name, ...postOf(post) } },
   };
   if (blocker.kind === 'declined') {
@@ -601,8 +601,16 @@ function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
 
 /** "Ask Nina Shah to work Sun Dec 20 day RN": the command that drafts an ask. */
 export function askCommand(staff: Staff, post: Post): string {
-  return `Ask ${staff.name} to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+  return `Ask ${staff.name} to work ${shiftRole(post)}`;
 }
+
+/** "Nina Shah agreed to work Sun Dec 20 day RN": the command each answer to an ask reads as. */
+export function answerCommand(staff: Staff, post: Post, answer: 'asked' | 'agreed' | 'declined'): string {
+  if (answer === 'asked') return `I asked ${staff.name} about ${shiftRole(post)}`;
+  return `${staff.name} ${answer === 'agreed' ? 'agreed to work' : 'said no to'} ${shiftRole(post)}`;
+}
+
+const shiftRole = (post: Post) => `${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
 
 /**
  * Books someone the manager says agreed to an open post: with `skill` given,
