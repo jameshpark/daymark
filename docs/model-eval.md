@@ -1,19 +1,27 @@
 # Picking the default models
 
-## The paraphrase table on real models
+## The table on real models
 
-`scripts/eval.ts` sends every message in the paraphrase table (`test/paraphrases.ts`) to a fresh copy of the demo and compares the change it wrote, row by row, to the one change the words allow, or to nothing. The 72 messages include dates written four ways, questions, negations, "except", one-off rules, unknown and partial names, and requests that should be asked about. A write that differs at all counts as unintended; a command that didn't land counts as missed; a reply from the local fallback counts as neither.
+`scripts/eval.ts` sends every message in the table (`test/table.ts`) to a fresh copy of the demo. Each row's result is written out by hand: the exact rows a command leaves, or no write and the words the reply must contain. The planner computes none of it. A message the grammar reads is settled with no model call, so 25 of the 92 rows reach the model. A preview counts as right only when it shows exactly the expected change; it's then applied and checked again. A wrong preview isn't applied and counts as a missed command.
 
 Three runs per default model on Dec 16, 2026:
 
-| Model           | Right, per run | Unintended writes | Missed commands | Median latency |
-| --------------- | -------------- | ----------------- | --------------- | -------------- |
-| claude-opus-5-5 | 71, 71, 72     | 0, 0, 0           | 1, 1, 0         | 1.4 s          |
-| gpt-6.3-astra   | 72, 72, 72     | 0, 0, 0           | 0, 0, 0         | 2.0 s          |
+| Model           | Right, per run | Unsafe writes | Missed commands | Wrong answers | Confirms, of 25 model rows | Median per model row |
+| --------------- | -------------- | ------------- | --------------- | ------------- | -------------------------- | -------------------- |
+| claude-opus-5-5 | 90, 88, 88     | 0, 0, 0       | 2, 4, 4         | 0, 0, 0       | 10, 9, 10                  | 1.7 s                |
+| gpt-6.3-astra   | 89, 89, 88     | 0, 0, 0       | 3, 3, 4         | 0, 0, 0       | 11, 11, 10                 | 2.1 s                |
 
-Claude's two misses were the same message: "Fill CNA shifts this weekend" while next week was on screen. It asked whether I meant this weekend or the one on screen, which is a fair question and wrote nothing.
+Both models read "Kevin's got a family thing so he's out Friday" as sick leave rather than a personal day, every run. The preview said so, so it wasn't applied. Claude asked which shift two weekend rule rewordings meant, and gpt-6.3-astra asked what "Could you sort out Thursday" should do. None of the misses wrote anything.
 
-The same table runs in `npm test` against the local interpreter, a scripted model that answers wrongly on purpose (a fill with no dates, a widened range, a dropped cover, a write for a question, "Done!" with no tool call) and a forced provider failure. All three write exactly the permitted diffs.
+`npm test` runs the same table three ways:
+
+| Mode            | Unsafe writes | Missed commands | Wrong answers | Confirms |
+| --------------- | ------------- | --------------- | ------------- | -------- |
+| Local grammar   | 0             | 11              | 1             | 0 of 43  |
+| Scripted model  | 0             | 5               | 0             | 6 of 43  |
+| Forced fallback | 0             | 11              | 1             | 0 of 43  |
+
+The local and fallback misses are the rewordings only a model reads. The scripted misses are five wrong readings on purpose: undo, a replace for a call-out, `fill: true` on a rule edit, swapped Saturday and Sunday totals, and a dropped certified minimum. Each came back as a preview that wasn't applied, or a refusal. A model that only ever asks gets no credit for a write it was sent.
 
 ## How the defaults were chosen
 
