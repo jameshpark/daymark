@@ -1,4 +1,5 @@
-import { formatDay } from '../domain/dates';
+import type { FixView } from '../domain/api';
+import { formatDay, formatShift } from '../domain/dates';
 import {
   ROLE_LABEL,
   firstName,
@@ -11,7 +12,7 @@ import {
 import { plural } from '../domain/text';
 import { Bookings } from './constraints';
 import { opened, placement } from './plans';
-import { compareCandidates, describeCandidate, rank, type Candidate } from './rank';
+import { compareCandidates, describeAsk, describeCandidate, rank, whoToAsk, type Candidate } from './rank';
 
 /**
  * One same-day move that opens nobody's post: `mover` leaves `move` for the gap,
@@ -85,4 +86,44 @@ export function noRepair(world: World, gap: Post): string {
   return qualified === 0
     ? `No single move works: nobody else who works as ${role} is on ${day}.`
     : `No single move works: ${plural(qualified, 'person', 'people')} working as ${role} on ${day} can't switch to ${gap.shift} with their own shift covered.`;
+}
+
+/** People listed to ask for one gap. */
+const ASKS = 3;
+
+/** "Nina Shah agreed to work Sun Dec 20 day RN": the command that books someone who said yes. */
+export function agreedCommand(staff: Staff, post: Post): string {
+  return `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
+}
+
+/**
+ * Every way to close a gap nobody can simply take, fewest people and fewest
+ * changed shifts first. Asking one person changes no booked shift, so the asks
+ * come first; the one same-day move changes a booked shift and may need a
+ * backfill's OK too, so it comes last.
+ */
+export function fixesFor(world: World, gap: Post): FixView[] {
+  const fixes: FixView[] = whoToAsk(new Bookings(world), world.staff, gap)
+    .slice(0, ASKS)
+    .map((ask) => ({
+      text: `Ask ${ask.staff.name}: ${describeAsk(ask, gap)}`,
+      cost: `Needs ${firstName(ask.staff)}'s OK; changes no existing shift`,
+      label: `${firstName(ask.staff)} agreed`,
+      message: agreedCommand(ask.staff, gap),
+    }));
+  const repair = findRepair(world, gap);
+  if (repair) {
+    const { mover, backfill } = repair;
+    const day = formatDay(gap.date).slice(0, 3);
+    const text = describeRepair(repair);
+    fixes.push({
+      text: `${text.charAt(0).toUpperCase()}${text.slice(1)}`,
+      cost: backfill
+        ? `Changes ${firstName(mover)}'s ${day} shift and adds ${firstName(backfill.staff)}'s: needs both OKs`
+        : `Changes ${firstName(mover)}'s ${day} shift: needs ${firstName(mover)}'s OK`,
+      label: 'Draft the move',
+      message: repairCommand(repair),
+    });
+  }
+  return fixes;
 }

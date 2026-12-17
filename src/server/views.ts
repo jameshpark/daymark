@@ -4,7 +4,7 @@ import { SHIFT_HOURS, samePost, type IsoDate, type Post, type World } from '../d
 import { Bookings, describeBlocker } from '../scheduler/constraints';
 import { coverageOn, openPosts } from '../scheduler/coverage';
 import { describeCandidate, rank } from '../scheduler/rank';
-import { describeRepair, findRepair, noRepair, repairCommand } from '../scheduler/repair';
+import { fixesFor, noRepair } from '../scheduler/repair';
 import type { Store } from './db';
 import { earliestDate } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
@@ -62,27 +62,29 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   };
 }
 
-/** Who else could take a post right now, best first, and the rule that stops everyone else in the role. */
-export function inspectView(world: World, post: Post): InspectView {
+/** Everyone not already on the post's shift and role. */
+function others(world: World, post: Post) {
   const holders = new Set(
     world.assignments
       .filter((a) => a.date === post.date && a.shift === post.shift && a.role === post.role)
       .map((a) => a.staffId),
   );
-  const others = world.staff.filter((s) => !holders.has(s.id));
-  const { eligible, blocked } = rank(new Bookings(world), others, post);
+  return world.staff.filter((s) => !holders.has(s.id));
+}
+
+/** Who else could take a post right now, best first, and the rule that stops everyone else in the role. */
+export function inspectView(world: World, post: Post): InspectView {
+  const bookings = new Bookings(world);
+  const candidates = others(world, post);
+  const { eligible, blocked } = rank(bookings, candidates, post);
   const open = openPosts(world, [post.date]).some((p) => samePost(p, post));
+  const stuck = eligible.length === 0;
+  const fixes = open && stuck ? fixesFor(world, post) : [];
   return {
     post,
     options: eligible.map((c) => ({ name: c.staff.name, note: describeCandidate(c) })),
     blocked: blocked.map((b) => ({ name: b.staff.name, why: describeBlocker(b.staff, post, b.blocker) })),
-    fix: open && eligible.length === 0 ? fixFor(world, post) : null,
+    fixes,
+    noFix: open && stuck && !fixes.length ? noRepair(world, post) : null,
   };
-}
-
-function fixFor(world: World, post: Post): InspectView['fix'] {
-  const repair = findRepair(world, post);
-  return repair
-    ? { text: `One fix: ${describeRepair(repair)}.`, message: repairCommand(repair) }
-    : { text: noRepair(world, post), message: null };
 }

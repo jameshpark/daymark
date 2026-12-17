@@ -1,5 +1,6 @@
-import { SKILL_LABEL, firstName, type Post, type Staff } from '../domain/model';
-import { findBlocker, type Blocker, type Bookings } from './constraints';
+import { weekdayOf } from '../domain/dates';
+import { SHIFT_HOURS, SKILL_LABEL, WEEKDAY_NAMES, firstName, type Post, type Staff } from '../domain/model';
+import { findBlocker, stretches, type Askable, type Blocker, type Bookings } from './constraints';
 
 export interface Candidate {
   staff: Staff;
@@ -35,6 +36,15 @@ export function compareCandidates(a: Candidate, b: Candidate): number {
   return 0;
 }
 
+function candidate(bookings: Bookings, person: Staff, post: Post): Candidate {
+  return {
+    staff: person,
+    hours: bookings.hoursInWeek(person.id, post.date),
+    prefers: person.preferredShift === post.shift,
+    spare: person.skills.filter((s) => s !== post.skill).length,
+  };
+}
+
 export function rank(bookings: Bookings, staff: readonly Staff[], post: Post): Ranking {
   const eligible: Candidate[] = [];
   const blocked: Ranking['blocked'] = [];
@@ -45,12 +55,7 @@ export function rank(bookings: Bookings, staff: readonly Staff[], post: Post): R
       blocked.push({ staff: person, blocker });
       continue;
     }
-    eligible.push({
-      staff: person,
-      hours: bookings.hoursInWeek(person.id, post.date),
-      prefers: person.preferredShift === post.shift,
-      spare: person.skills.filter((s) => s !== post.skill).length,
-    });
+    eligible.push(candidate(bookings, person, post));
   }
   return { eligible: eligible.sort(compareCandidates), blocked };
 }
@@ -93,4 +98,51 @@ export function pickReason(eligible: readonly Candidate[]): string {
   if (!best) return '';
   if (!next) return `Only eligible person (${describeCandidate(best)})`;
   return `Best of ${eligible.length} eligible: ${deciding(best, next)}`;
+}
+
+/** Someone who could take a post if they agree to what it stretches. */
+export interface Ask extends Candidate {
+  stretched: Askable[];
+}
+
+/** Past 40 hours a week is overtime, whatever the contract. */
+export const OVERTIME_HOURS = 40;
+
+const overtime = (a: Ask) => a.hours + SHIFT_HOURS > OVERTIME_HOURS;
+
+/**
+ * Who the manager could ask for a post nobody can simply take: people only
+ * askable rules stop. PRN staff first, since picking up extra shifts is what
+ * they're on the team for, then the lowest share of contracted hours, with
+ * overtime last.
+ */
+export function whoToAsk(bookings: Bookings, staff: readonly Staff[], post: Post): Ask[] {
+  const asks: Ask[] = [];
+  for (const person of staff) {
+    const stretched = stretches(bookings, person, post);
+    if (stretched) asks.push({ ...candidate(bookings, person, post), stretched });
+  }
+  const prn = (a: Ask) => Number(a.staff.employment !== 'prn');
+  const rest = KEYS.filter(([key]) => key !== 'core').map(([, compare]) => compare);
+  return asks.sort((a, b) => {
+    const first = Number(overtime(a)) - Number(overtime(b)) || prn(a) - prn(b);
+    return first || rest.reduce((order, compare) => order || compare(a, b), 0);
+  });
+}
+
+/** What taking `post` stretches: "usually off Sunday days", "past contract, 24 → 32h", "overtime, 40 → 48h". */
+export function describeStretch(stretched: readonly Askable[], post: Post): string[] {
+  return stretched.map((b) => {
+    if (b.kind === 'unavailable')
+      return `usually off ${WEEKDAY_NAMES[weekdayOf(post.date) - 1]} ${post.shift}s`;
+    const after = b.booked + SHIFT_HOURS;
+    return `${after > OVERTIME_HOURS ? 'overtime' : 'past contract'}, ${b.booked} → ${after}h`;
+  });
+}
+
+/** "usually off Sunday days, 8/24h": what it stretches, and their hours when those aren't part of it. */
+export function describeAsk(ask: Ask, post: Post): string {
+  const parts = describeStretch(ask.stretched, post);
+  if (!ask.stretched.some((b) => b.kind === 'hours')) parts.push(`${ask.hours}/${ask.staff.maxHours}h`);
+  return parts.join(', ');
 }

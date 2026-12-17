@@ -15,6 +15,7 @@ import { MAX_MESSAGE, type Details, type MessageView, type ModeView, type Schedu
 import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
 import { plural } from '../domain/text';
 import { ChangeCard, type GapState } from './ChangeCard';
+import { Fixes } from './Fixes';
 
 type Gap = NonNullable<Details['gaps']>[number];
 
@@ -246,16 +247,11 @@ interface ReplyProps {
 
 function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }: ReplyProps) {
   const { text, change, details } = message;
-  const { gaps = [], suggestion, choices, fallback, proposal } = details;
+  const { gaps = [], fixes = [], suggestion, choices, fallback, proposal } = details;
   const [gap] = gaps;
-  // A fix stays offered while the post it fills is open; any other draft only until the next message.
-  const drafts = gap
-    ? suggestion && gapState(gap) === 'open'
-      ? [suggestion]
-      : []
-    : newest
-      ? (choices ?? (suggestion ? [suggestion] : []))
-      : [];
+  // Fixes stay offered while the post they fill is open; any other draft only until the next message.
+  const fixing = gap && gapState(gap) === 'open' ? fixes : [];
+  const drafts = gap || !newest ? [] : (choices ?? (suggestion ? [suggestion] : []));
   return (
     <div>
       <div className="reply">
@@ -303,6 +299,7 @@ function Reply({ message, newest, schedule, gapState, busy, onSuggest, onApply }
           }
         />
       )}
+      {fixing.length > 0 && <Fixes fixes={fixing} onDraft={onSuggest} />}
       {drafts.length > 0 && (
         <div className="drafts">
           {drafts.map((d) => (

@@ -1027,6 +1027,41 @@ h2 {
   gap: 6px;
   margin: -6px 0 16px 35px;
 }
+.fixes {
+  display: grid;
+  gap: 6px;
+  margin: -6px 0 16px 35px;
+  padding: 0;
+  list-style: none;
+}
+.fixes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  background: white;
+}
+.fixes li:first-child {
+  border-color: #b9d5c8;
+  background: #f6fbf8;
+}
+.fixes small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fixes .suggestion {
+  padding: 6px 11px;
+  font-size: 12.5px;
+}
+.drawer .fixes {
+  margin: 0;
+}
 .suggestion {
   display: inline-flex;
   align-items: center;
@@ -1394,7 +1429,8 @@ article section h3::before {
     padding-block: 4px;
   }
   .card,
-  .drafts {
+  .drafts,
+  .fixes {
     margin-left: 0;
   }
   .ghost,
@@ -1710,7 +1746,8 @@ article section h3::before {
     padding: 14px;
   }
   .card,
-  .drafts {
+  .drafts,
+  .fixes {
     margin-left: 0;
   }
   form {

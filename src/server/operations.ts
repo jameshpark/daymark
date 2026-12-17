@@ -38,6 +38,7 @@ import {
   afterEdit,
   handoff,
   openOnly,
+  planAgreed,
   planAssign,
   planCallout,
   planCoverage,
@@ -47,7 +48,7 @@ import {
   type Plan,
 } from '../scheduler/plans';
 import { describeCandidate, rank } from '../scheduler/rank';
-import { describeRepair, findRepair, noRepair, repairCommand } from '../scheduler/repair';
+import { fixesFor, noRepair } from '../scheduler/repair';
 import { resolveStaff } from './chat/names';
 import type { Outcome } from './turn';
 
@@ -133,20 +134,21 @@ const reply = (text: string, ok = true): Outcome => ({ kind: 'reply', ok, text }
 
 /**
  * A plan becomes a write whose reply is the server's own summary, or a refusal.
- * When it leaves a post nobody can take, the reply offers one same-day move that closes it.
+ * When it leaves a post nobody can take, the reply lists the ways to close it,
+ * fewest people first: who could be asked, and one same-day move.
  */
 function fromPlan(world: World, plan: Plan): Outcome {
   if (!plan.ok) return reply(plan.reason, false);
   const text = [`${plan.summary}.`, ...plan.notes];
   const [gap] = plan.gaps;
   const after = gap && afterEdit(world, plan.edit);
-  const repair = after && findRepair(after, gap.post);
-  if (repair) {
+  const fixes = after ? fixesFor(after, gap.post) : [];
+  if (gap && fixes.length) {
     text.push(
-      `One fix${plan.gaps.length > 1 ? ` for ${describePost(gap.post)}` : ''}: ${describeRepair(repair)}.`,
+      `Nobody can take ${describePost(gap.post)} as things stand. Ways to close it, fewest people first:`,
     );
   } else if (after && plan.gaps.length === 1) {
-    text.push(noRepair(after, gap.post));
+    text.push(`${noRepair(after, gap.post)} Nobody could take it by agreeing to a stretch either.`);
   }
   return {
     kind: 'write',
@@ -155,7 +157,9 @@ function fromPlan(world: World, plan: Plan): Outcome {
     text: text.join(' '),
     details: {
       gaps: plan.gaps.map((g) => ({ ...g.post, count: g.count, reason: g.reason })),
-      ...(repair && { suggestion: { label: 'Use this fix', message: repairCommand(repair) } }),
+      ...(fixes.length && {
+        fixes,
+      }),
     },
   };
 }
@@ -449,6 +453,19 @@ export const OPERATIONS = {
       const target = { date: input.date, shift: input.shift, role: input.role ?? null };
       const staff = person(world, input.staff);
       return fromPlan(world, planAssign(world, staff, target, backfill, input.backfillShift ?? null));
+    },
+  }),
+
+  agreed: operation({
+    description:
+      'Book someone the manager says agreed to work an open shift, even outside their usual availability or past ' +
+      'their contracted hours. Only when the manager says the person agreed or said yes.',
+    readOnly: false,
+    input: z.strictObject({ staff: name, date, shift: shiftSchema, role: roleSchema.optional() }),
+    run: (world, input, ctx) => {
+      editable(ctx, [input.date]);
+      const target = { date: input.date, shift: input.shift, role: input.role ?? null };
+      return fromPlan(world, planAgreed(world, person(world, input.staff), target));
     },
   }),
 

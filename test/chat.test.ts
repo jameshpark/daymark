@@ -29,14 +29,14 @@ async function demo() {
   return { store, send, world, holder };
 }
 
-test('the tour: fill, use the fix, call-out, swap, undo and a rule change', async () => {
+test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', async () => {
   const { send, world, holder } = await demo();
 
   const fill = await send('Fill all open shifts');
   assert.equal(fill.ok, true);
   assert.equal(
     fill.reply,
-    'Filled 2 of 3 open shifts, Dec 14 – 20. One fix: move Owen from Sun Dec 20 night to day, and Nina covers the night (8/24h, prefers nights).',
+    'Filled 2 of 3 open shifts, Dec 14 – 20. Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
   );
   assert.deepEqual(fill.messages.at(-1)?.details.gaps, [
     {
@@ -53,13 +53,39 @@ test('the tour: fill, use the fix, call-out, swap, undo and a rule change', asyn
     ['2026-12-20 day RN'],
   );
 
-  const suggestion = fill.messages.at(-1)?.details.suggestion;
-  assert.deepEqual(suggestion, {
-    label: 'Use this fix',
-    message: 'Move Owen Brooks to Sun Dec 20 day and have Nina Shah cover the night',
-  });
-  const fix = await send(suggestion.message);
-  assert.equal(fix.reply, 'Moved Owen to Sun Dec 20 day; Nina covers night.');
+  const fixes = fill.messages.at(-1)?.details.fixes ?? [];
+  assert.deepEqual(
+    fixes.map((f) => [f.text, f.cost, f.label]),
+    [
+      [
+        'Ask Nina Shah: usually off Sunday days, 8/24h',
+        "Needs Nina's OK; changes no existing shift",
+        'Nina agreed',
+      ],
+      [
+        'Ask James Wu: usually off Sunday days, 24/32h',
+        "Needs James's OK; changes no existing shift",
+        'James agreed',
+      ],
+      [
+        'Ask Grace Lee: usually off Sunday days, 32/40h',
+        "Needs Grace's OK; changes no existing shift",
+        'Grace agreed',
+      ],
+      [
+        'Move Owen from Sun Dec 20 night to day, and Nina covers the night (8/24h, prefers nights)',
+        "Changes Owen's Sun shift and adds Nina's: needs both OKs",
+        'Draft the move',
+      ],
+    ],
+  );
+  assert.equal(fixes[0]?.message, 'Nina Shah agreed to work Sun Dec 20 day RN');
+  const agreed = await send(fixes[0]?.message ?? '');
+  assert.equal(agreed.reply, 'Nina agreed to work Sun Dec 20 day RN.');
+  assert.equal(
+    world().assignments.find((a) => a.staffId === 'nina-shah' && a.date === '2026-12-20')?.reason,
+    'Agreed to pick up (usually off Sunday days)',
+  );
   assert.deepEqual(openPosts(world(), weekDates(MON)), []);
 
   const callout = await send('Maria called out sick Saturday');
@@ -199,14 +225,18 @@ test('what is open honors the shifts and roles asked about, the way fill picks t
   assert.equal((await send('Any open night shifts?')).reply, 'No open night shifts Dec 14 – 20.');
 });
 
-test('the suggested fix leaves out the backfill when the move frees a post nobody needs', async () => {
+test('the move leaves out the backfill when it frees a post nobody needs, and still comes after asking', async () => {
   const { send, world } = await demo();
   await send('Sunday night needs 0 RNs');
   const fill = await send('Fill Sunday');
-  const suggestion = fill.messages.at(-1)?.details.suggestion;
-  assert.deepEqual(suggestion, { label: 'Use this fix', message: 'Move Owen Brooks to Sun Dec 20 day' });
+  const fixes = fill.messages.at(-1)?.details.fixes ?? [];
+  const move = fixes.at(-1);
+  assert.deepEqual(
+    [fixes.length, move?.message, move?.cost],
+    [4, 'Move Owen Brooks to Sun Dec 20 day', "Changes Owen's Sun shift: needs Owen's OK"],
+  );
   const before = world().assignments.length;
-  const fix = await send(suggestion.message);
+  const fix = await send(move?.message ?? '');
   assert.equal(fix.messages.at(-1)?.change?.diff.added.length, 1);
   assert.equal(world().assignments.length, before);
   assert.deepEqual(openPosts(world(), ['2026-12-20']), []);

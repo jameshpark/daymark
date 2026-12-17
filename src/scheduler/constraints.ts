@@ -19,7 +19,12 @@ import {
   type World,
 } from '../domain/model';
 
-/** The first hard rule a person would break by taking a post. */
+/**
+ * A rule a person would break by taking a post. Role, certification, leave, one
+ * shift a day and rest are hard: nothing bends them. Usual availability and
+ * contracted hours are askable: the person can agree to stretch them, and only
+ * the manager's word that they did books past them.
+ */
 export type Blocker =
   | { kind: 'role' }
   | { kind: 'skill'; skill: Skill }
@@ -28,6 +33,12 @@ export type Blocker =
   | { kind: 'same_day'; shift: Shift }
   | { kind: 'rest'; date: IsoDate; shift: Shift; hours: number }
   | { kind: 'hours'; booked: number; max: number };
+
+export type Askable = Extract<Blocker, { kind: 'unavailable' | 'hours' }>;
+
+export function isAskable(blocker: Blocker): blocker is Askable {
+  return blocker.kind === 'unavailable' || blocker.kind === 'hours';
+}
 
 /** Who works when and who is away, indexed by person. Planning code books and releases on its own copy. */
 export class Bookings {
@@ -81,30 +92,57 @@ function restBetween(a: Pick<Post, 'date' | 'shift'>, b: Pick<Post, 'date' | 'sh
   return Math.max(bStart - aEnd, aStart - bEnd);
 }
 
-/** Checks every hard rule in a fixed order. Leave, availability and hours follow the date a shift starts. */
-export function findBlocker(bookings: Bookings, staff: Staff, post: Post): Blocker | null {
-  if (!staff.roles.includes(post.role)) return { kind: 'role' };
-  if (post.skill && !staff.skills.includes(post.skill)) return { kind: 'skill', skill: post.skill };
+/** Every rule taking the post would break, in a fixed order. Leave, availability and hours follow the date a shift starts. */
+function* blockers(bookings: Bookings, staff: Staff, post: Post): Generator<Blocker> {
+  if (!staff.roles.includes(post.role)) {
+    yield { kind: 'role' };
+    return;
+  }
+  if (post.skill && !staff.skills.includes(post.skill)) yield { kind: 'skill', skill: post.skill };
 
   const absence = bookings.absenceOn(staff.id, post.date);
-  if (absence) return { kind: 'absent', absence: absence.kind };
+  if (absence) yield { kind: 'absent', absence: absence.kind };
 
   const weekday = weekdayOf(post.date);
   if (!staff.availability.some((w) => w.weekday === weekday && w.shift === post.shift)) {
-    return { kind: 'unavailable' };
+    yield { kind: 'unavailable' };
   }
 
   const sameDay = bookings.on(staff.id, post.date);
-  if (sameDay) return { kind: 'same_day', shift: sameDay.shift };
+  if (sameDay) yield { kind: 'same_day', shift: sameDay.shift };
 
   for (const other of bookings.of(staff.id)) {
     const rest = restBetween(other, post);
-    if (rest < MIN_REST_HOURS) return { kind: 'rest', date: other.date, shift: other.shift, hours: rest };
+    if (rest < MIN_REST_HOURS) {
+      yield { kind: 'rest', date: other.date, shift: other.shift, hours: rest };
+      break;
+    }
   }
 
   const booked = bookings.hoursInWeek(staff.id, post.date);
-  if (booked + SHIFT_HOURS > staff.maxHours) return { kind: 'hours', booked, max: staff.maxHours };
+  if (booked + SHIFT_HOURS > staff.maxHours) yield { kind: 'hours', booked, max: staff.maxHours };
+}
+
+/** The first rule taking the post would break, or null when the person can simply take it. */
+export function findBlocker(bookings: Bookings, staff: Staff, post: Post): Blocker | null {
+  return blockers(bookings, staff, post).next().value ?? null;
+}
+
+/** The first rule taking the post would break that no agreement bends. */
+export function findHardBlocker(bookings: Bookings, staff: Staff, post: Post): Blocker | null {
+  for (const blocker of blockers(bookings, staff, post)) if (!isAskable(blocker)) return blocker;
   return null;
+}
+
+/**
+ * What the person would have to agree to for this post: the askable rules it
+ * stretches, when it breaks no hard one. Null when a hard rule stops them or
+ * nothing does.
+ */
+export function stretches(bookings: Bookings, staff: Staff, post: Post): Askable[] | null {
+  const all = [...blockers(bookings, staff, post)];
+  const askable = all.filter(isAskable);
+  return all.length > 0 && askable.length === all.length ? askable : null;
 }
 
 /** One sentence a scheduler would say out loud: "Lily isn't certified for memory care". */

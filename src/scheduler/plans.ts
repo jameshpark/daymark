@@ -22,10 +22,17 @@ import {
   type Weekday,
   type World,
 } from '../domain/model';
-import { Bookings, describeBlocker, findBlocker, type Blocker } from './constraints';
+import {
+  Bookings,
+  describeBlocker,
+  findBlocker,
+  findHardBlocker,
+  stretches,
+  type Blocker,
+} from './constraints';
 import { comparePosts, coverageOn, openPosts } from './coverage';
 import { fill, type Gap } from './fill';
-import { pickReason, rank } from './rank';
+import { describeStretch, pickReason, rank } from './rank';
 
 /**
  * A change worked out against the current schedule, not yet written. `summary`
@@ -350,6 +357,40 @@ export function planAssign(
   return done(
     { remove: [current], add: [placed, { ...freed, staffId: taker.id, reason }] },
     `Moved ${firstName(staff)} to ${formatShift(date, shift)}; ${firstName(taker)} covers ${freed.shift}`,
+  );
+}
+
+/**
+ * Books someone the manager says agreed to an open post. Their agreement covers
+ * what's theirs to give, their usual availability and their contracted hours,
+ * and nothing else: a hard rule refuses it as it would any booking. Nobody is
+ * contacted; the manager's word is the record, kept in the reason.
+ */
+export function planAgreed(world: World, staff: Staff, target: Target): Plan {
+  const { date, shift } = target;
+  const fits = openPosts(world, [date])
+    .filter((p) => p.shift === shift && (target.role === null || p.role === target.role))
+    .sort(comparePosts);
+  const [first] = fits;
+  if (!first) {
+    const what = target.role ? `${ROLE_LABEL[target.role]} post` : 'post';
+    return refuse(`${formatShift(date, shift)} has no open ${what}, so nothing changed.`);
+  }
+  const bookings = new Bookings(world);
+  for (const post of fits) {
+    const stretched = findBlocker(bookings, staff, post) ? stretches(bookings, staff, post) : [];
+    if (!stretched) continue;
+    const reason = stretched.length
+      ? `Agreed to pick up (${describeStretch(stretched, post).join('; ')})`
+      : 'Agreed to pick up';
+    return done(
+      { add: [{ ...post, staffId: staff.id, reason }] },
+      `${firstName(staff)} agreed to work ${describePost(post)}`,
+    );
+  }
+  const blocker = findHardBlocker(bookings, staff, first);
+  return refuse(
+    `${blocker ? describeBlocker(staff, first, blocker) : 'That post is taken'}. Agreeing stretches usual availability and contracted hours, nothing else, so nothing changed.`,
   );
 }
 

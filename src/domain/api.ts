@@ -62,10 +62,20 @@ const choiceSchema = z.object({ label: z.string(), message: z.string() });
 /** A complete message the manager could send next. The web app drafts it; it never runs on click. */
 export type Choice = z.infer<typeof choiceSchema>;
 
+/**
+ * One way to close a gap, with its human cost: who has to agree and which shifts
+ * already on the schedule change. `message` is the command that makes it, sent
+ * once those people have agreed.
+ */
+const fixSchema = choiceSchema.extend({ text: z.string(), cost: z.string() });
+export type FixView = z.infer<typeof fixSchema>;
+
 /** Facts a reply carries beyond its text, stored with the message so its card rebuilds after a reload. */
 export const detailsSchema = z.object({
   /** Posts still open after the change, each with why nobody could take it. */
   gaps: z.array(z.object({ ...postShape, count: z.number().int(), reason: z.string() })).optional(),
+  /** Ways to close the first gap, fewest people first, each with a command to draft. */
+  fixes: z.array(fixSchema).optional(),
   /** A follow-up command the manager can send. The web app drafts it; it never runs on click. */
   suggestion: choiceSchema.optional(),
   /** Alternatives offered with a question back, each a complete message. */
@@ -191,6 +201,8 @@ export interface InspectView {
   /** Everyone who could take the post now, best first. */
   options: { name: string; note: string }[];
   blocked: { name: string; why: string }[];
-  /** For an open post nobody can take: one same-day move plus a backfill and the command for it, or what was searched. */
-  fix: { text: string; message: string | null } | null;
+  /** For an open post nobody can take: who could be asked and the one same-day move, fewest people first. */
+  fixes: FixView[];
+  /** For an open post with no fix at all: what was searched. */
+  noFix: string | null;
 }

@@ -142,6 +142,22 @@ export const ROWS: Row[] = [
       ],
     },
   },
+  // Someone the manager says agreed: availability and contracted hours stretch, nothing else does.
+  {
+    message: 'Nina Shah agreed to work Sun Dec 20 day RN',
+    expect: { write: ['+nina-shah 2026-12-20 day RN'] },
+  },
+  { message: 'Nina agreed to work Sunday day', expect: { write: ['+nina-shah 2026-12-20 day RN'] } },
+  { message: 'Grace said yes to Sunday day as RN', expect: { write: ['+grace-lee 2026-12-20 day RN'] } },
+  {
+    message: 'Tessa agreed to work Sunday day',
+    expect: { asks: 'Tessa is out sick Sun Dec 20. Agreeing stretches usual availability' },
+  },
+  {
+    message: 'Owen agreed to work Sunday day',
+    expect: { asks: 'Owen is already on the night shift that day.' },
+  },
+  { message: "Nina hasn't agreed to work Sunday day yet", expect: { nothing: true } },
   {
     message: 'Weekends need 3 CNAs on day shift',
     expect: { write: ['rule sat day CNA 2->3 memory_care 1->1', 'rule sun day CNA 2->3 memory_care 1->1'] },
@@ -384,6 +400,16 @@ export const ROWS: Row[] = [
         '+* 2026-12-18 night CNA',
       ],
     },
+  },
+  {
+    message: "Nina's happy to pick up Sunday day",
+    model: { call: ['agreed', { staff: 'Nina Shah', date: '2026-12-20', shift: 'day' }] },
+    expect: { write: ['+nina-shah 2026-12-20 day RN'] },
+  },
+  {
+    message: 'Tessa can come in Sunday day after all',
+    model: { call: ['agreed', { staff: 'Tessa Martin', date: '2026-12-20', shift: 'day' }] },
+    expect: { asks: 'Tessa is out sick Sun Dec 20.' },
   },
   {
     message: "Who's on the floor Friday night?",

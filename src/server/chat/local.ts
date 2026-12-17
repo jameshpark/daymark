@@ -352,6 +352,29 @@ command(
   },
 );
 
+/** "Nina agreed to work Sunday day as RN": the manager's word that someone said yes to an open post. */
+command(
+  `^(?<who>${N}) (?:has )?(?:agreed|agrees|said yes)(?: to)?(?: (?:work|pick up|take|cover|do))?(?: the)? (?<when>${WHEN})(?: as (?:an? )?(?<role>${R})| (?<role2>${R}))?(?: shift)?$`,
+  (p) => {
+    const [staff, w] = [p.name('who'), when(p, 'when')];
+    const [role, ...moreRoles] = [...p.take('role'), ...p.take('role2')].flatMap((t) =>
+      t.kind === 'r' ? [t.role] : [],
+    );
+    if (moreRoles.length || w.roles.length) return null;
+    const say = (day: string, shift?: Shift) =>
+      `${staff} agreed to work ${day}${shift ? ` ${shift}` : ''}${role ? ` ${ROLE_LABEL[role]}` : ''}`;
+    const date = oneDate(w, `Which day did ${staff} agree to work?`, (d) => say(d, w.shifts[0]));
+    const [shift, ...more] = w.shifts;
+    if (!shift || more.length) {
+      throw new Ask(
+        `Which shift did ${staff} agree to: day, evening or night?`,
+        SHIFTS.map((s) => ({ label: s, message: say(formatDay(date), s) })),
+      );
+    }
+    return call('agreed', { staff, date, shift, ...(role ? { role } : {}) });
+  },
+);
+
 const FILL_WORD =
   "(?:@d\\d+|@s\\d+|@r\\d+|open|all|any|every|shifts?|posts?|gaps?|holes?|openings?|spots?|slots?|positions?|unfilled|remaining|empty|uncovered|vacancies|vacant|on|for|in|of|at|and|&|with|up|out|schedule|draft|rest|everything|it|them|left|still|that|are|is|only|just|week's|whole|entire|people)";
 command(
