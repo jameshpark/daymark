@@ -4,7 +4,7 @@ import type { World } from '../../domain/model';
 import type { ChatConfig } from '../config';
 import type { Store } from '../db';
 import { execute, OPERATIONS, type Context } from '../operations';
-import { recentText } from '../repo';
+import { lastReplyChange, recentText, undoTarget } from '../repo';
 import { runTurn, type Outcome } from '../turn';
 import { isInquiry, isNegated } from './inquiry';
 import { interpret, type Interpretation } from './local';
@@ -12,6 +12,8 @@ import { createTranslator, describeFailure, translate, type Translator } from '.
 
 const UNDO =
   /^(please )?(undo|revert|roll ?back)( (that|it|the last change|my last change|last change))?[.!]*$/i;
+/** Undo when the latest reply made the change still on top of the stack; otherwise "never mind". */
+const CANCEL = /^(please )?cancel (that|it|the last change|my last change|last change)[.!]*$/i;
 
 /** Messages the model sees before the new one, for "that" and "her". */
 const HISTORY = 8;
@@ -66,7 +68,11 @@ export async function respond(
     const text = `That's over ${MAX_MESSAGE} characters. Send one change at a time.`;
     return runTurn(store, turn, () => ({ kind: 'reply', ok: false, text }));
   }
-  if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo' }));
+  const cancelsChange =
+    CANCEL.test(message) &&
+    lastReplyChange(store) !== null &&
+    lastReplyChange(store) === undoTarget(store)?.id;
+  if (UNDO.test(message) || cancelsChange) return runTurn(store, turn, () => ({ kind: 'undo' }));
   if (isNegated(message)) {
     return runTurn(store, turn, () => ({ kind: 'reply', ok: true, text: "OK, I won't change anything." }));
   }

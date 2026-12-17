@@ -117,6 +117,30 @@ test('lowering a total says whom to release, and saying so releases them', async
   assert.equal(over(), 0);
 });
 
+test('"cancel that" undoes the change just made, and otherwise changes nothing', async () => {
+  const { send, world } = await demo();
+  const before = world();
+  await send('Weekends need 3 CNAs on day shift');
+  assert.equal((await send('Cancel that')).reply, 'Undid: Weekends day CNA 2 → 3.');
+  assert.deepEqual(world(), before);
+
+  await send('Weekends need 3 CNAs on day shift');
+  await send('Maria called out sick');
+  assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
+  assert.equal((await send('undo')).reply, 'Undid: Weekends day CNA 2 → 3.');
+  assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
+  assert.deepEqual(world(), before);
+});
+
+test('"have Hannah cover for Jordan" is a request, and "this weekend" is Saturday and Sunday', async () => {
+  const { send, holder } = await demo();
+  const cover = await send('Have Hannah cover for Jordan Tuesday');
+  assert.equal(cover.ok, true, cover.reply);
+  assert.equal(holder('2026-12-15', 'day', 'CNA').includes('jordan-park'), false);
+  const fill = await send('Fill this weekend');
+  assert.match(fill.reply, /^Filled \d+ of \d+ open shifts?, Sat Dec 19 – Sun Dec 20\b/);
+});
+
 test('"can you…" is a request and runs', async () => {
   const { send, world } = await demo();
   assert.equal((await send('Can you fill the open shifts?')).ok, true);

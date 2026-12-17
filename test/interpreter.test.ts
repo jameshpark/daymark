@@ -14,6 +14,8 @@ test('questions are told apart from polite requests and negations', () => {
     "Who's working Friday evening?",
     "What's still open?",
     'is anyone free Sunday',
+    'Have we filled Saturday?',
+    'Has Maria called out?',
   ])
     assert.equal(isInquiry(q), true, q);
   for (const r of [
@@ -21,6 +23,7 @@ test('questions are told apart from polite requests and negations', () => {
     'Could you swap Jordan and Priya Tuesday',
     'please fill next week',
     'Fill all open shifts',
+    'Have Hannah cover for Jordan Tuesday',
   ])
     assert.equal(isInquiry(r), false, r);
   for (const n of ["Don't fill anything yet", 'do not touch Saturday', 'never mind', 'Nevermind'])
@@ -58,6 +61,11 @@ const cases: [string, unknown][] = [
   ['Fill all open shifts', { name: 'fill', input: {} }],
   ['Can you fill the open shifts?', { name: 'fill', input: {} }],
   ['Fill next week', { name: 'fill', input: { start: '2026-12-21', end: '2026-12-27' } }],
+  ['Fill this weekend', { name: 'fill', input: { start: SAT, end: '2026-12-20' } }],
+  [
+    'Have Hannah cover for Jordan Tuesday',
+    { name: 'replace', input: { staff: 'Jordan', date: '2026-12-15', replacement: 'Hannah' } },
+  ],
   ['fill saturday nights with RNs', { name: 'fill', input: { start: SAT, shift: 'night', role: 'RN' } }],
   [
     'Weekends need 3 CNAs on day shift and 1 RN on nights',
@@ -180,6 +188,7 @@ const asks: [string, string][] = [
   ['Swap Jordan and Priya Tuesday or Thursday', 'Which day: Tue Dec 15 or Thu Dec 17?'],
   ['Maria called out sick', 'Which day is Maria out? Today is Wed Dec 16.'],
   ['Maria called out next Saturday', 'Do you mean Sat Dec 19 or Sat Dec 26?'],
+  ['Fill next weekend', 'Do you mean Sat Dec 19 – Sun Dec 20 or Sat Dec 26 – Sun Dec 27?'],
   ['one more RN Friday nights', 'Give the total per shift, like "Friday nights need 2 RNs".'],
   ['add a CNA', 'Give the total per shift, like "Friday nights need 2 RNs".'],
   ['Fridays need 2 RNs', 'Which shift is that for: day, evening or night?'],

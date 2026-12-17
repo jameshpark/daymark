@@ -213,6 +213,16 @@ export function undoTarget(store: Store): ChangeView | null {
   return row ? { ...row, diff: parseDiff(row.diff) } : null;
 }
 
+/** The change the latest reply made, if any. */
+export function lastReplyChange(store: Store): number | null {
+  const [row] = store.all(
+    "SELECT change_id AS changeId FROM message WHERE role = 'assistant' ORDER BY id DESC LIMIT 1",
+    null,
+    z.object({ changeId: z.number().int().nullable() }),
+  );
+  return row?.changeId ?? null;
+}
+
 export function insertMessage(
   store: Store,
   m: {

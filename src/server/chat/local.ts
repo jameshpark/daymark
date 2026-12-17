@@ -1,4 +1,4 @@
-import { addDays, formatDay, weekdayOf } from '../../domain/dates';
+import { addDays, formatDates, formatDay, weekdayOf } from '../../domain/dates';
 import type { IsoDate, Role, Shift } from '../../domain/model';
 import { listOf } from '../../domain/text';
 import type { Context, OperationName } from '../operations';
@@ -162,8 +162,15 @@ function dateRange(t: string, ctx: Context): { start: IsoDate; end?: IsoDate } |
   return { start: first.date };
 }
 
-/** A week named outright ("next week") or the dates mentioned. */
+/** A week or weekend named outright ("next week", "this weekend") or the dates mentioned. */
 function scope(t: string, ctx: Context): { start?: IsoDate; end?: IsoDate } {
+  if (has(t, /\bnext weekend\b/)) {
+    const [sat, sun] = [addDays(ctx.week, 5), addDays(ctx.week, 6)];
+    throw new Ask(
+      `Do you mean ${formatDates([sat, sun])} or ${formatDates([addDays(sat, 7), addDays(sun, 7)])}?`,
+    );
+  }
+  if (has(t, /\bweekend\b/)) return { start: addDays(ctx.week, 5), end: addDays(ctx.week, 6) };
   const week = has(t, /\bnext week\b/)
     ? 7
     : has(t, /\blast week\b/)
