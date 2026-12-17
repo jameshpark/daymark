@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
-import { outOfDate } from '../src/domain/tell';
+import { outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
+import { weekToShow } from '../src/web/ui';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 
@@ -553,4 +554,31 @@ test('usual days that already hold, or a bare day, say so; booked shifts stay wi
   assert.deepEqual(c.shifts('maria-garcia').at(-1), '2026-12-19 day CNA');
   // A one-day no is still a no to that day, not a change to usual days.
   assert.equal((await c.say("Kevin can't work Friday")).details.proposal?.operation, 'declined');
+});
+
+test("undoing a draft week's first fill tells nobody they're off, and the screen stays on the week shown", async () => {
+  const c = await conversation();
+  const staff = c.world().staff;
+  c.show('2026-12-21');
+  const fill = await c.say('Fill all open shifts');
+  assert.ok((fill.details.proposal?.diff.added.length ?? 0) > 20);
+  const applied = c.apply();
+  assert.ok(applied.change);
+  c.show(MON);
+  const undone = await c.say('Undo');
+  assert.equal(undone.change?.kind, 'undo');
+  assert.deepEqual(undone.details.unannounced, ['2026-12-21']);
+  const diff = undone.change?.diff;
+  assert.ok(diff && diff.removed.length > 20);
+  assert.deepEqual(whoToTell(diff, staff, '2026-12-16', undone.details.unannounced).notices, []);
+  assert.equal(weekToShow(undone.change, MON), MON);
+  // The fill itself moved the screen to the week it filled.
+  assert.equal(applied.change && weekToShow(applied.change, MON), '2026-12-21');
+
+  // Undo inside a week people were already told about still tells them.
+  await c.say('Swap Jordan and Priya on Tuesday');
+  c.apply();
+  const back = await c.say('Undo');
+  assert.equal(back.details.unannounced, undefined);
+  assert.equal(back.change && whoToTell(back.change.diff, staff, '2026-12-16').notices.length, 2);
 });

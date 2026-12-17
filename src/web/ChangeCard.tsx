@@ -62,6 +62,8 @@ interface Props {
   week?: string;
   /** A later change rewrote the same people's days, or took this one back, so its messages are no longer true. */
   outOfDate?: boolean;
+  /** Weeks an undo left empty: nobody was told about the shifts it took away there. */
+  unannounced?: string[] | undefined;
 }
 
 /**
@@ -79,9 +81,10 @@ export function ChangeCard({
   ways,
   week,
   outOfDate,
+  unannounced,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const telling = diff ? whoToTell(diff, staff, today) : null;
+  const telling = diff ? whoToTell(diff, staff, today, unannounced) : null;
   const name = (staffId: string) => {
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;

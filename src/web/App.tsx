@@ -9,23 +9,13 @@ import {
   type ModeView,
   type ScheduleView,
 } from '../domain/api';
-import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
 import { api, HttpError } from './api';
 import { Chat } from './Chat';
 import { Inspector, type Focus } from './Inspector';
 import { Team } from './Team';
+import { weekToShow } from './ui';
 import { Week } from './Week';
-
-/** The week a change touched, when none of it is on screen. */
-function weekOf(change: ChangeView, shown: IsoDate): IsoDate | null {
-  const { added, removed, absencesAdded, absencesRemoved } = change.diff;
-  const dates = [...added, ...removed].map((a) => a.date);
-  const starts = [...absencesAdded, ...absencesRemoved].map((a) => a.start);
-  const touched = [...dates, ...starts].sort();
-  if (touched.length === 0 || touched.some((d) => d >= shown && d <= addDays(shown, 6))) return null;
-  return weekStartOf(touched[0] ?? shown);
-}
 
 export function App() {
   const [schedule, setSchedule] = useState<ScheduleView>();
@@ -116,7 +106,7 @@ export function App() {
     }
     setLastChange(change);
     if (change) setUnseen(true);
-    await load((change && weekOf(change, schedule.week)) ?? schedule.week);
+    await load(change ? weekToShow(change, schedule.week) : schedule.week);
     setPending(null);
   }
 

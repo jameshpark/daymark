@@ -57,7 +57,13 @@ function weekOf(dates: readonly IsoDate[], today: IsoDate): string {
   return `the week of ${formatWeek(week)}`;
 }
 
-export function whoToTell(diff: Diff, staff: readonly Pick<Staff, 'id' | 'name'>[], today: IsoDate): Telling {
+export function whoToTell(
+  shown: Diff,
+  staff: readonly Pick<Staff, 'id' | 'name'>[],
+  today: IsoDate,
+  unannounced: readonly IsoDate[] = [],
+): Telling {
+  const diff = { ...shown, removed: shown.removed.filter((a) => !unannounced.includes(weekStartOf(a.date))) };
   const people = [...new Set([...diff.removed, ...diff.added].map((a) => a.staffId))];
   const notices: Notice[] = [];
   for (const staffId of people) {

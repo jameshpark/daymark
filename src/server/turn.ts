@@ -126,7 +126,11 @@ function markProposal(
   repo.saveDetails(store, messageId, { ...details, proposal: { ...details.proposal, ...mark } });
 }
 
-function undo(store: Store, from: IsoDate, say: (text: string, changeId: number | null) => void): boolean {
+function undo(
+  store: Store,
+  from: IsoDate,
+  say: (text: string, changeId: number | null, details?: Details) => void,
+): boolean {
   const target = repo.undoTarget(store);
   if (!target) {
     say("There's nothing to undo.", null);
@@ -148,6 +152,11 @@ function undo(store: Store, from: IsoDate, say: (text: string, changeId: number 
     diff,
     reverts: target.id,
   });
-  say(`${change.summary}.`, change.id);
+  // A week back to empty was a draft until that fill: the people taken off it were never told.
+  const booked = new Set(repo.loadWorld(store).assignments.map((a) => weekStartOf(a.date)));
+  const unannounced = [...new Set(diff.removed.map((a) => weekStartOf(a.date)))].filter(
+    (w) => !booked.has(w),
+  );
+  say(`${change.summary}.`, change.id, unannounced.length ? { unannounced } : {});
   return true;
 }
