@@ -895,13 +895,13 @@ const QUESTIONS: [RegExp, Answer][] = [
   ],
   [
     new RegExp(
-      `^(?:(?:is|does) (?<who>${N}) (?:working|work|scheduled|booked|on shift|on the schedule|on|in|have (?:a )?shifts?)|when (?:is|does|will) (?<when>${N}) (?:working|work|scheduled|booked|on|in))(?: ${QW}| week)*$`,
+      `^(?:(?:is|does) (?<who>${N}) (?:working|work|scheduled|booked|on shift|on the schedule|on|in|have (?:a )?shifts?)|when (?:is|does|will) (?<when>${N}) (?:working|work|scheduled|booked|on|in)|what (?:is|'s|does|do) (?<what>${N}) (?:working|work|scheduled|booked|on|doing)|what (?:does|do|is|'s) (?<own>${N}) 's (?:week|schedule|shifts?)(?: look like)?)(?: ${QW}| week)*$`,
     ),
     (g, scope, ctx) =>
       call('who_is_working', {
-        staff: nameIn(scope, g.who ?? g.when ?? ''),
+        staff: nameIn(scope, g.who ?? g.when ?? g.what ?? g.own ?? ''),
         // "Is Maria working?" is about today; "When is Maria working?" about the week on screen.
-        dates: scope.datesNamed || g.when ? scope.dates : [ctx.today],
+        dates: scope.datesNamed || g.when || g.what || g.own ? scope.dates : [ctx.today],
         ...given({ shift: scope.shifts?.length === 1 ? scope.shifts[0] : undefined }),
       }),
   ],

@@ -126,3 +126,14 @@ test('"we\'re short on Sunday, can you help?" answers what is open Sunday and wh
   assert.equal(c.pending(), null);
   assert.match(reply.text, /^1 open shift Sun Dec 20:\n• Sun Dec 20 day RN: /);
 });
+
+test("a question about one person's week answers with their shifts, however it is put", async () => {
+  for (const message of [
+    "What's Caleb working this week?",
+    "What does Caleb's week look like?",
+    "What's Caleb's schedule?",
+  ]) {
+    const c = await conversation();
+    assert.match((await c.say(message)).text, /^Caleb Reed, Dec 14 – 20: Mon Dec 14 day \(CNA\)/, message);
+  }
+});
