@@ -2,6 +2,7 @@ import {
   MONTHS,
   addDays,
   dayNumber,
+  daysFrom,
   formatDay,
   formatWeek,
   weekDates,
@@ -70,21 +71,7 @@ export interface Scope {
 const WEEKDAY = '(mon|tue|wed|thu|fri|sat|sun)(?:day|s|sday|nesday|r|rs|rsday|urday)?';
 const MONTH =
   '(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)';
-const NUMBERS = [
-  'zero',
-  'one',
-  'two',
-  'three',
-  'four',
-  'five',
-  'six',
-  'seven',
-  'eight',
-  'nine',
-  'ten',
-  'eleven',
-  'twelve',
-];
+const NUMBERS = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 /** Words that mean "leave part of this out", which no operation can express. */
@@ -117,10 +104,15 @@ function monthDay(month: number, day: number, near: IsoDate, year?: number): Iso
   if (year !== undefined && (year < 1000 || year > 9999)) throw new Ask(`Which year do you mean by ${year}?`);
   const base = Number(near.slice(0, 4));
   const options = (year ? [year] : [base - 1, base, base + 1]).map((y) => `${y}-${pad(month)}-${pad(day)}`);
-  const real_ = options.filter(real);
-  if (!real_.length) throw new Ask(`${MONTHS[month - 1]} ${day} isn't a date.`);
+  const best = nearest(options, near);
+  if (!best) throw new Ask(`${MONTHS[month - 1]} ${day} isn't a date.`);
+  return best;
+}
+
+/** The real date among `options` closest to `near`. */
+function nearest(options: string[], near: IsoDate): IsoDate | undefined {
   const distance = (d: IsoDate) => Math.abs(dayNumber(d) - dayNumber(near));
-  return real_.sort((a, b) => distance(a) - distance(b))[0] ?? near;
+  return options.filter(real).sort((a, b) => distance(a) - distance(b))[0];
 }
 
 /** "the 19th": the 19th nearest the week on screen. */
@@ -131,8 +123,7 @@ function dayOfMonth(day: number, near: IsoDate): IsoDate {
     const year = y + Math.floor((m - 1 + offset) / 12);
     return `${year}-${pad(month)}-${pad(day)}`;
   });
-  const distance = (d: IsoDate) => Math.abs(dayNumber(d) - dayNumber(near));
-  const best = options.filter(real).sort((a, b) => distance(a) - distance(b))[0];
+  const best = nearest(options, near);
   if (!best) throw new Ask(`No month has a day ${day}.`);
   return best;
 }
@@ -172,14 +163,15 @@ class Ambiguous extends Error {
   }
 }
 
-function checkWeekday(said: string | undefined, date: IsoDate): void {
-  if (!said) return;
-  const named = weekdayIndex(said);
-  if (named !== weekdayOf(date)) {
+/** A date as a term, checked against the weekday said with it. */
+function dated(said: string | undefined, date: IsoDate): Found {
+  const named = said && weekdayIndex(said);
+  if (named && named !== weekdayOf(date)) {
     throw new Ask(
       `${formatDay(date).slice(4)} is a ${WEEKDAY_NAMES[weekdayOf(date) - 1]}, not a ${WEEKDAY_NAMES[named - 1]}.`,
     );
   }
+  return [exact([date])];
 }
 
 const MATCHERS: Matcher[] = [
@@ -201,8 +193,7 @@ const MATCHERS: Matcher[] = [
     new RegExp(`^(?:${WEEKDAY} (?:, )?)?${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?: (?:, )?(\\d{4}))?`),
     (m, ctx) => {
       const date = monthDay(monthIndex(m[2] ?? ''), Number(m[3]), ctx.week, m[4] ? Number(m[4]) : undefined);
-      checkWeekday(m[1], date);
-      return [exact([date])];
+      return dated(m[1], date);
     },
   ],
   [
@@ -210,18 +201,12 @@ const MATCHERS: Matcher[] = [
     (m, ctx) => {
       const year = m[4] ? Number(m[4].length === 2 ? `20${m[4]}` : m[4]) : undefined;
       if (m[4]?.length === 3) throw new Ask(`Which year do you mean by ${m[4]}?`);
-      const date = monthDay(Number(m[2]), Number(m[3]), ctx.week, year);
-      checkWeekday(m[1], date);
-      return [exact([date])];
+      return dated(m[1], monthDay(Number(m[2]), Number(m[3]), ctx.week, year));
     },
   ],
   [
     new RegExp(`^(?:${WEEKDAY} )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)`),
-    (m, ctx) => {
-      const date = dayOfMonth(Number(m[2]), ctx.week);
-      checkWeekday(m[1], date);
-      return [exact([date])];
-    },
+    (m, ctx) => dated(m[1], dayOfMonth(Number(m[2]), ctx.week)),
   ],
   [/^day after tomorrow/, (_m, ctx) => [exact([addDays(ctx.today, 2)])]],
   [/^(?:today|tomorrow|tmrw|yesterday)/, (m, ctx) => [exact([addDays(ctx.today, OFFSET[m[0]] ?? 0)])]],
@@ -345,7 +330,7 @@ function tokenize(text: string): Token[] {
   const t = text.toLowerCase();
   for (const m of t.matchAll(/\d{4}-\d{2}-\d{2}|[\p{L}\p{N}'./]+(?:-[\p{L}][\p{L}'.]*)*|[-&,;+<>≤≥]/gu)) {
     let word = m[0].replace(/\.+$/, '');
-    let end = m.index + m[0].length;
+    const end = m.index + m[0].length;
     const next = text.slice(end).match(/^\s+(\S)/)?.[1];
     if (word !== m[0] && next && /\p{Lu}/u.test(next) && !ABBREVIATION.test(word)) {
       if (word) tokens.push({ word, start: m.index, end: m.index + word.length });
@@ -359,7 +344,6 @@ function tokenize(text: string): Token[] {
       continue;
     }
     if (word === '+') word = 'plus';
-    end = m.index + m[0].length;
     if (word) tokens.push({ word, start: m.index, end });
   }
   return tokens;
@@ -455,11 +439,9 @@ function mergeRanges(items: Item[], ctx: Context): Item[] {
       }
       if (from && b.kind === 'c' && a.how === 'exact') to = monthDay(Number(from.slice(5, 7)), b.count, from);
       if (from && to) {
-        const days = dayNumber(to) - dayNumber(from);
-        if (days < 0) throw new Ask(`${formatDay(to)} comes before ${formatDay(from)}.`);
-        const dates = Array.from({ length: days + 1 }, (_, d) => addDays(from, d));
+        if (to < from) throw new Ask(`${formatDay(to)} comes before ${formatDay(from)}.`);
         out.push({
-          ...exact(dates),
+          ...exact(daysFrom(from, to)),
           how: a.how === 'weekday' && b.kind === 'd' && b.how === 'weekday' ? 'weekday' : 'exact',
           start: a.start,
           end: b.end,
