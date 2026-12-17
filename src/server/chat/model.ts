@@ -10,7 +10,7 @@ import {
   type ToolSet,
 } from 'ai';
 import type { Proposal } from '../../domain/api';
-import { addDays, formatDay, formatWeek, weekDates } from '../../domain/dates';
+import { addDays, formatDay, formatShift, formatWeek, weekDates } from '../../domain/dates';
 import {
   ABSENCE_KINDS,
   EMPLOYMENT_LABEL,
@@ -28,7 +28,7 @@ import { describePost } from '../../domain/text';
 import { describeShortage, shortages } from '../../scheduler/capacity';
 import { coverageOn } from '../../scheduler/coverage';
 import type { ChatConfig } from '../config';
-import { isOperation, OPERATIONS, type Context } from '../operations';
+import { isOperation, onNow, OPERATIONS, type Context } from '../operations';
 import { COMMUNITY } from '../seed';
 import { HINT, type Interpretation } from './local';
 
@@ -106,6 +106,7 @@ ${team}`;
 /** Where the schedule stands right now, from the rows the turn will plan against. */
 function situation(world: World, ctx: Context, pending: Proposal | null, lastReply: string | null): string {
   const days = weekDates(ctx.week);
+  const now = onNow(ctx);
   const names = new Map(world.staff.map((s) => [s.id, s.name]));
   const posted = days.map((date) => {
     const cells = coverageOn(world, date).map((c) => {
@@ -129,6 +130,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     .map((o) => `offer ${o.id}: ${names.get(o.staffId)} ${o.status} about ${describePost(o.post)}`);
   return [
     `Today is ${formatDay(ctx.today)} (${ctx.today}). The manager is looking at ${formatWeek(ctx.week)}; the week after starts ${addDays(ctx.week, 7)}. A bare weekday means that day in the week on screen, except in a call-out (someone can't come in), where it's the next one from today; if that isn't the one on screen and the one on screen is still ahead, ask which. Days before today are past: a record of what was worked that nothing changes.`,
+    `On the floor at this hour: ${formatShift(now.dates[0] ?? ctx.today, now.shift)} (${SHIFT_INFO[now.shift].hours}). "Right now", "currently" or "at the moment" means that shift: who_is_working with dates ["${now.dates[0]}"] and shift "${now.shift}".`,
     `The week on screen, each shift's need and who holds it:\n${posted.join('\n')}`,
     `Away this week: ${away.join('; ') || 'nobody'}`,
     `Asks on record: ${asks.join('; ') || 'none'}`,

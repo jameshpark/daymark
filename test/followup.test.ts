@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MockLanguageModelV3 } from 'ai/test';
 import type { Translator } from '../src/server/chat/model';
+import { SHIFT_INFO } from '../src/domain/model';
 import { inspectView } from '../src/server/views';
 import { conversation } from './conversation';
 
@@ -84,6 +85,36 @@ test('the model is told which post the newest change left open', async () => {
   const away = /^Away this week: (.*)$/m.exec(systems.at(-1) ?? '')?.[1] ?? '';
   assert.match(away, /Maria Garcia out 2026-12-19/);
   assert.doesNotMatch(away, /pto|sick|personal|unavailable/i);
+});
+
+test('the model is told which shift is on the floor at this hour, the one "right now" reads', async () => {
+  const systems: string[] = [];
+  const model = new MockLanguageModelV3({
+    doGenerate: async ({ prompt }) => {
+      systems.push(prompt.flatMap((m) => (m.role === 'system' ? [m.content] : [])).join('\n'));
+      return {
+        content: [{ type: 'text', text: 'Grace, Maria, Lily and Amir.' }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 1, text: 1, reasoning: undefined },
+        },
+        warnings: [],
+      };
+    },
+  });
+  const translator: Translator = { label: 'Claude · test', vendor: 'Anthropic', model };
+  const floor = (system: string | undefined) => /^On the floor at this hour: (.*)$/m.exec(system ?? '')?.[0];
+  await (await conversation(translator)).say('Who is on shift right now?');
+  assert.equal(
+    floor(systems.at(-1)),
+    `On the floor at this hour: Wed Dec 16 day (${SHIFT_INFO.day.hours}). "Right now", "currently" or "at the moment" means that shift: who_is_working with dates ["2026-12-16"] and shift "day".`,
+  );
+  await (await conversation(translator, new Date(2026, 11, 17, 2))).say("Who's working now?");
+  assert.match(
+    floor(systems.at(-1)) ?? '',
+    /^On the floor at this hour: Wed Dec 16 night .*dates \["2026-12-16"\] and shift "night"\.$/,
+  );
 });
 
 test('a message the reader cannot place changes nothing and offers what it could have meant', async () => {

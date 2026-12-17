@@ -12,7 +12,6 @@ import {
   ROLE_LABEL,
   ROLES,
   SHIFTS,
-  SHIFT_INFO,
   SKILL_LABEL,
   WEEKDAY_NAMES,
   postOf,
@@ -26,7 +25,7 @@ import {
   type Weekday,
 } from '../../domain/model';
 import { describePost, listOf, plural } from '../../domain/text';
-import { WEEKDAYS, isOperation, weekdayName, type Context, type OperationName } from '../operations';
+import { WEEKDAYS, isOperation, onNow, weekdayName, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
 
@@ -939,14 +938,6 @@ const QUESTIONS: [RegExp, Answer][] = [
     (_g, scope) => (scope.people ? answer(READ_HINT) : listOpen(scope)),
   ],
 ];
-
-/** The shift on the floor at this hour: before 7am it's still last night's. */
-function onNow(ctx: Context): { dates: IsoDate[]; shift: Shift } {
-  const { hour } = ctx;
-  if (hour < SHIFT_INFO.day.start) return { dates: [addDays(ctx.today, -1)], shift: 'night' };
-  const shift = SHIFTS.findLast((s) => SHIFT_INFO[s].start <= hour) ?? 'day';
-  return { dates: [ctx.today], shift };
-}
 
 /** The week an hours question names, and whether it counts shifts rather than hours. */
 function counted(scope: Scope): { week?: IsoDate; count?: 'shifts' } {

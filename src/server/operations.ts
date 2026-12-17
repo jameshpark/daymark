@@ -103,6 +103,14 @@ export interface Context {
   suggested?: { staff: string; call: Call } | null;
 }
 
+/** The shift on the floor at this hour: before 7am it's still last night's. What "right now" means, typed or read by a model. */
+export function onNow(ctx: Context): { dates: IsoDate[]; shift: Shift } {
+  const { hour } = ctx;
+  if (hour < SHIFT_INFO.day.start) return { dates: [addDays(ctx.today, -1)], shift: 'night' };
+  const shift = SHIFTS.findLast((s) => SHIFT_INFO[s].start <= hour) ?? 'day';
+  return { dates: [ctx.today], shift };
+}
+
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
 class Refusal extends Error {}
 
