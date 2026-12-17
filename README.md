@@ -2,7 +2,7 @@
 
 A weekly staffing desk for a senior care community. You tell it in plain words what changed: a call-out, a new need, someone who agreed to an extra shift. It shows exactly what it would do, why, and who has to hear about it. Nothing changes until you press **Apply**.
 
-![The hard Saturday after Ben calls out: his Saturday day post open with his name struck through, Maria on PTO in the Away row, and the reply working out that the staff on hand can't cover the memory care post, with a button to draft an outside-cover request](docs/screenshot.png)
+![The 60-second tour: Fill all open shifts previews two picks and the one RN shift nobody can take; Saturday needs a third CNA; Maria's PTO and Ben's call-out leave memory care posts open with the people to ask; Caleb says no, Ben agrees, Caleb agrees; an outside-cover request is drafted; Undo takes the call-out back; next week fills in one preview](docs/tour.gif)
 
 The main ideas:
 
@@ -21,20 +21,20 @@ npm install && npm run dev
 
 Node 20.19 or later. One process on http://127.0.0.1:3030 (`PORT=4000 npm run dev` to move it). The first run seeds `data/daymark.sqlite`; to start over, stop the server and run `npm run reset`. The demo's today is the Wednesday of the week it was seeded in, at 9am; `DAYMARK_CLOCK=real` follows the wall clock.
 
-No API key is needed. Without one, a built-in reader covers the tour below and the chat's **Examples**. With a Claude or OpenAI key (see Config), the model reads everything you type. What each understands: [docs/chat.md](docs/chat.md).
+No API key is needed. Without one, a built-in reader covers the tour below and the example buttons in an empty chat. With a Claude or OpenAI key (see Config), the model reads everything you type. What each understands: [docs/chat.md](docs/chat.md).
 
 ## The 60-second tour
 
 A button that drafts a message puts it in the box; press **Enter** to send it.
 
-1. Click **Fill all open shifts**. The reply reads "Fills 2 shifts · 1 RN still open · 3 people to ask", with **Apply** and **Cancel** under it. The week shows the two people as dashed blue tiles, and the card says that Sunday's day RN would stay open and counts why each RN was ruled out. Press **Apply**.
+1. Click **Fill all open shifts**. The reply reads "Fills 2 shifts · 1 RN still open · 3 people to ask", with **Apply** and **Cancel** under it. The week shows the two people as dashed blue tiles, and the card says that Sunday's day RN would stay open and how many RNs were ruled out. Press **Apply**.
 
 Then the hard Saturday. Memory care is the scarce certification, and on Saturday the only holders not already working are Caleb, who'd go into overtime, and Ben, a PRN who doesn't usually work Saturdays.
 
 2. Type "This Saturday day shift needs 3 CNAs, 2 with memory care", **Enter**. The preview reads "Day CNA 2 (1 memory care) → 3 (2 memory care) on Sat Dec 19 only" and adds one open post. **Apply**.
 3. Type "Maria is on PTO Saturday", **Enter**. The preview strikes Maria through and offers **Ask Ben** and **Ask Caleb**. **Apply**: two memory care posts are open on Saturday.
 4. Click **Ask Caleb**, **Enter**. You get a message to send and nothing is booked. Click **Caleb said no**, **Enter**, **Apply**: Caleb now ranks last for that post.
-5. Click **Ask Ben**, **Enter**, then **Ben agreed**, **Enter**, **Apply**: Ben is on Saturday day. Caleb calls back: type "Caleb agreed", **Enter**, **Apply**. Saturday is full, and each change card lists who to tell.
+5. Click **Ask Ben**, **Enter**, then **Ben agreed**, **Enter**, **Apply**: Ben is on Saturday day. Caleb calls back: type "Caleb agreed", **Enter**, **Apply**. Saturday is full, and each change card's **Details** lists who to tell.
 6. Type "Ben called out sick Saturday", **Enter**. Maria's PTO stays. The preview shows the arithmetic, "4 hold memory care; Ben and Maria are out; Caleb and Priya can cover at most 2 of the 3 certified posts", and offers **Draft an outside-cover request**. **Apply**.
 7. Click **Draft an outside-cover request**, **Enter**: a dated request with the shift, role, certification and hours, and a **Copy** button. Nothing is sent or booked.
 8. Press **Undo**. The reply names what it reversed, Ben is back on Saturday, and the request reads "Out of date". Reload: the schedule, the chat and the undo target are still there.
