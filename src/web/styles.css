@@ -671,6 +671,7 @@ select:hover {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 4px;
   height: 28px;
   padding: 0 clamp(6px, 0.65vw, 12px);
   border: 1px dashed var(--mark);
