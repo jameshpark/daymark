@@ -371,9 +371,6 @@ function heldBy(world: World, absent: Staff, q: Asked): Assignment {
   return held;
 }
 
-/** A post as an operation input, exactly: its certification is part of it. */
-const exact = (post: Post) => ({ date: post.date, shift: post.shift, role: post.role, skill: post.skill });
-
 type Wanted = Asked & { skill?: Skill | null };
 
 const money = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -425,18 +422,18 @@ function answers(staff: Staff, post: Post, asked: boolean): Choice[] {
           {
             label: 'Mark as asked',
             message: `I asked ${staff.name} about ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
-            call: { operation: 'asked', input: { staff: staff.name, ...exact(post) } },
+            call: { operation: 'asked', input: { staff: staff.name, ...postOf(post) } },
           },
         ]),
     {
       label: `${first} agreed`,
       message: agreedTo(staff, post),
-      call: { operation: 'agreed', input: { staff: staff.name, ...exact(post) } },
+      call: { operation: 'agreed', input: { staff: staff.name, ...postOf(post) } },
     },
     {
       label: `${first} said no`,
       message: `${staff.name} said no to ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
-      call: { operation: 'declined', input: { staff: staff.name, ...exact(post) } },
+      call: { operation: 'declined', input: { staff: staff.name, ...postOf(post) } },
     },
   ];
 }
@@ -468,7 +465,7 @@ function outreach(world: World, candidate: Staff, q: Wanted, absent: Staff | nul
   const booking = postToAsk(world, candidate, q, (post) => ({
     label: describePost(post),
     message: askCommand(candidate, post),
-    call: { operation: 'ask_staff', input: { staff: candidate.name, ...exact(post) } },
+    call: { operation: 'ask_staff', input: { staff: candidate.name, ...postOf(post) } },
   }));
   if (typeof booking !== 'string' && 'kind' in booking) return booking;
   if (typeof booking === 'string') {
@@ -630,7 +627,7 @@ const withOffer = (outcome: Write, change: OfferChange): Write => ({
 function agree(world: World, staff: Staff, offer: Offer): Outcome {
   const { post } = offer;
   const open = openPosts(world, [post.date]).some((p) => samePost(p, post));
-  const plan = open ? planAgreed(world, staff, { ...exact(post) }) : null;
+  const plan = open ? planAgreed(world, staff, postOf(post)) : null;
   const booked = plan?.ok ? plan.edit.add[0] : undefined;
   if (plan?.ok && booked && samePost(booked, post)) {
     const outcome = fromPlan(world, plan);
@@ -1232,7 +1229,7 @@ export const OPERATIONS = {
       const booking = postToAsk(world, staff, input, (post) => ({
         label: describePost(post),
         message: `I asked ${staff.name} about ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
-        call: { operation: 'asked', input: { staff: staff.name, ...exact(post) } },
+        call: { operation: 'asked', input: { staff: staff.name, ...postOf(post) } },
       }));
       if (typeof booking === 'string') throw new Refusal(booking);
       if ('kind' in booking) return booking;
@@ -1584,7 +1581,7 @@ export const OPERATIONS = {
             posts.map((p) => ({
               label: describePost(p),
               message: outsideCommand(p),
-              call: { operation: 'outside_cover', input: exact(p) },
+              call: { operation: 'outside_cover', input: postOf(p) },
             })),
           ),
         );

@@ -582,7 +582,7 @@ function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
   const first = firstName(staff);
   const agreed = {
     message: `${staff.name} agreed to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`,
-    call: { operation: 'agreed', input: { staff: staff.name, ...exactPost(post) } },
+    call: { operation: 'agreed', input: { staff: staff.name, ...postOf(post) } },
   };
   if (blocker.kind === 'declined') {
     return refuse(`No change made. ${first} said no to ${describePost(post)}.`, [
@@ -593,7 +593,7 @@ function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
     {
       label: `Ask ${first}`,
       message: askCommand(staff, post),
-      call: { operation: 'ask_staff', input: { staff: staff.name, ...exactPost(post) } },
+      call: { operation: 'ask_staff', input: { staff: staff.name, ...postOf(post) } },
     },
     { label: `${first} already agreed, book it`, ...agreed },
   ]);
@@ -603,13 +603,6 @@ function askFirst(staff: Staff, post: Post, blocker: Blocker): Plan {
 export function askCommand(staff: Staff, post: Post): string {
   return `Ask ${staff.name} to work ${formatShift(post.date, post.shift)} ${ROLE_LABEL[post.role]}`;
 }
-
-const exactPost = (post: Post) => ({
-  date: post.date,
-  shift: post.shift,
-  role: post.role,
-  skill: post.skill,
-});
 
 /**
  * Books someone the manager says agreed to an open post: with `skill` given,
