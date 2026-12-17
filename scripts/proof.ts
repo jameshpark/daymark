@@ -283,6 +283,7 @@ try {
   );
   await shot('06-next-week');
 
+  const otherTab = await openPage(1440, 900);
   reply = await turn(page, 'Maria is out next Saturday');
   const choices = reply?.details.choices ?? [];
   check(
@@ -294,6 +295,16 @@ try {
   check(
     'sending the first draft (the Saturday on screen) logs leave on that date only',
     exactly(reply, [`away maria-garcia ${nextSat} ${nextSat}`]),
+    said(reply),
+  );
+
+  head = (await week()).head;
+  reply = await turn(otherTab, 'Fill all open shifts');
+  check(
+    'a tab that missed a change is refused, then shows the turns it missed',
+    (await week()).head === head &&
+      !reply?.change &&
+      (await otherTab.locator('.history .user').allInnerTexts()).includes(choices[0]?.message ?? ''),
     said(reply),
   );
 

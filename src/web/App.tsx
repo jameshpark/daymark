@@ -84,7 +84,13 @@ export function App() {
       return;
     }
     const change = response.messages.findLast((m) => m.change)?.change ?? null;
-    setMessages((all) => [...all, ...response.messages]);
+    if (response.head === (change?.id ?? schedule.head)) {
+      setMessages((all) => [...all, ...response.messages]);
+    } else {
+      // Another tab changed the schedule first: show its turns too, so Undo's target makes sense here.
+      const transcript = await api.transcript().catch(() => null);
+      setMessages((all) => transcript?.messages ?? [...all, ...response.messages]);
+    }
     setLastChange(change);
     if (change) setUnseen(true);
     await load((change && weekOf(change, schedule.week)) ?? schedule.week);
