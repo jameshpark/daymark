@@ -45,7 +45,10 @@ export interface Row {
   misread?: true;
   /** Sent the offered choice with this label, as the manager would, and judge that. */
   choose?: string;
-  /** Sent between a preview and its Apply, so the preview is stale by then. */
+  /**
+   * Applied before the row's message and undone between its preview and Apply, so
+   * the preview is stale by then. (A newer preview would replace it instead.)
+   */
   meanwhile?: string;
 }
 
@@ -618,7 +621,7 @@ export async function run(
   const { store } = await Store.open(null);
   seed(store, MON);
   const week = row.week ?? MON;
-  for (const message of row.before ?? []) {
+  for (const message of [...(row.before ?? []), ...(row.meanwhile ? [row.meanwhile] : [])]) {
     await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
   }
   const send = async (message: string, via: Translator | null) =>
@@ -660,7 +663,7 @@ export async function run(
 
   let target = reply.id;
   if (row.meanwhile) {
-    await sendAndApply(store, null, { message: row.meanwhile, head: headChange(store), week }, NOW);
+    await respond(store, null, { message: 'Undo', head: headChange(store), week }, NOW);
     before = state();
     const again = apply(store, { proposal: target, head: before.head, week }, NOW).messages.at(-1);
     check();

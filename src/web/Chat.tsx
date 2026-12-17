@@ -12,7 +12,14 @@ import {
   WandSparkles,
 } from 'lucide-react';
 import { useEffect, useRef, type RefObject } from 'react';
-import { MAX_MESSAGE, type Details, type MessageView, type ModeView, type ScheduleView } from '../domain/api';
+import {
+  MAX_MESSAGE,
+  pendingProposal,
+  type Details,
+  type MessageView,
+  type ModeView,
+  type ScheduleView,
+} from '../domain/api';
 import { formatWeek, weekDates, weekStartOf } from '../domain/dates';
 import { plural } from '../domain/text';
 import { ChangeCard, Tell, type GapState } from './ChangeCard';
@@ -87,11 +94,11 @@ export function Chat({
   // A change retires the drafts and fixes offered before it: they answered a schedule that's gone.
   const latestChange = messages.findLastIndex((m) => m.change);
   const undone = new Set(messages.flatMap((m) => (m.change?.reverts ? [m.change.reverts] : [])));
-  const live = livePreview(messages)?.id;
+  const live = pendingProposal(messages)?.id;
   const handler = (m: MessageView, i: number) => {
     const asked = messages[i - 1];
     // Apply and Cancel are buttons, not something anything had to read.
-    if (asked?.role === 'user' && (asked.text.startsWith('Apply') || asked.text === 'Cancel')) return null;
+    if (asked?.details.pressed) return null;
     if (m.handledBy === 'fallback') return m.details.fallback ?? 'Local interpreter';
     if (m.handledBy === 'model') return `Read by ${mode?.kind === 'model' ? mode.label : 'the model'}`;
     return m.handledBy === 'local' ? 'Read by the local interpreter' : null;
@@ -248,13 +255,6 @@ export function Chat({
       </form>
     </aside>
   );
-}
-
-/** The newest preview still waiting for Apply or Cancel. Older ones were replaced by it. */
-export function livePreview(messages: MessageView[]) {
-  const m = messages.findLast((m) => m.details.proposal);
-  const proposal = m?.details.proposal;
-  return m && proposal && proposal.applied === null && !proposal.cancelled ? { id: m.id, proposal } : null;
 }
 
 interface ReplyProps {

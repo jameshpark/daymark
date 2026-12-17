@@ -1,5 +1,6 @@
 import {
   MAX_MESSAGE,
+  pendingProposal,
   type ApplyRequest,
   type CancelRequest,
   type ChatRequest,
@@ -12,15 +13,7 @@ import type { ChatConfig } from '../config';
 import type { Store } from '../db';
 import { isEmptyEdit, plannedDiff } from '../diff';
 import { choices, execute, isOperation, OPERATIONS, type Context, type OperationName } from '../operations';
-import {
-  headChange,
-  lastReplyChange,
-  listMessages,
-  loadWorld,
-  messageDetails,
-  recentRequests,
-  undoTarget,
-} from '../repo';
+import { headChange, listMessages, loadWorld, messageDetails, recentRequests, undoTarget } from '../repo';
 import { ROLE_LABEL, SKILL_LABEL } from '../../domain/model';
 import { plural } from '../../domain/text';
 import { runTurn, type Outcome } from '../turn';
@@ -29,10 +22,12 @@ import { createTranslator, describeFailure, translate, type Translator } from '.
 
 const UNDO =
   /^(please )?(undo|revert|roll ?back)( (that|it|the last change|my last change|last change))?[.!]*$/i;
-/** Undo when the latest reply made the change still on top of the stack; otherwise "never mind". */
-const CANCEL = /^(please )?cancel (that|it|the last change|my last change|last change)[.!]*$/i;
-/** Sets aside a preview still waiting for Apply. */
-const DISMISS = /^(please )?(cancel|never ?mind|scrap|drop|discard)( (that|it|this))?[.!]*$/i;
+/**
+ * Sets aside the preview waiting for Apply, whatever was asked since. It never
+ * undoes: with nothing waiting it says so and points at Undo.
+ */
+const CANCEL =
+  /^(ok,? |okay,? |please )?(cancel|never ?mind|scrap|drop|discard|forget)( (that|it|this|the change|that change|the last change|my last change|last change))?(,? please)?[.!]*$/i;
 
 /** The manager's earlier messages the model sees, for "her" and "that day". Replies are never sent. */
 export const HISTORY = 4;
@@ -145,13 +140,17 @@ function propose(interpretation: Interpretation, reading: Reading, ctx: Context,
   };
 }
 
-/** The newest reply's proposal when it is still waiting for Apply: "cancel that" sets it aside. */
-function pendingProposal(store: Store): number | null {
-  const [last] = listMessages(store, 0)
-    .filter((m) => m.role === 'assistant')
-    .slice(-1);
-  const proposal = last?.details.proposal;
-  return last && proposal && proposal.applied === null && !proposal.cancelled ? last.id : null;
+const waiting = (store: Store) => pendingProposal(listMessages(store))?.id ?? null;
+
+function nothingToCancel(store: Store): Outcome {
+  const target = undoTarget(store);
+  return {
+    kind: 'reply',
+    ok: false,
+    text: target
+      ? `No preview is waiting, so there's nothing to cancel. Applied changes stay until you undo them: Undo takes back "${target.summary}".`
+      : "No preview is waiting, so there's nothing to cancel.",
+  };
 }
 
 /**
@@ -179,14 +178,13 @@ export async function respond(
     const text = `That's over ${MAX_MESSAGE} characters. Send one change at a time.`;
     return runTurn(store, turn, () => ({ kind: 'reply', ok: false, text }));
   }
-  const waiting = DISMISS.test(message) ? pendingProposal(store) : null;
-  if (waiting !== null) return runTurn(store, turn, () => dismiss(store, waiting));
-  const cancelsChange =
-    CANCEL.test(message) &&
-    lastReplyChange(store) !== null &&
-    lastReplyChange(store) === undoTarget(store)?.id;
-  if (UNDO.test(message) || cancelsChange)
-    return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
+  if (CANCEL.test(message)) {
+    return runTurn(store, turn, () => {
+      const id = waiting(store);
+      return id === null ? nothingToCancel(store) : dismiss(store, id);
+    });
+  }
+  if (UNDO.test(message)) return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
 
   const reading = read(message, ctx, loadWorld(store).staff);
   if (!('intent' in reading)) return runTurn(store, turn, () => answer(reading));
@@ -238,6 +236,13 @@ export function apply(store: Store, request: ApplyRequest, now = new Date()): Ch
         text: 'That change was cancelled. Send it again to see it planned now.',
       };
     }
+    if (waiting(store) !== request.proposal) {
+      return {
+        kind: 'reply',
+        ok: false,
+        text: 'A newer preview replaced that one, so nothing was applied. Send it again to see it planned now.',
+      };
+    }
     const call = { name: proposal.operation, input: proposal.input };
     const outcome = execute(call.name, call.input, world, contextFor(proposal.week, now));
     if (outcome.kind !== 'write') return outcome;
@@ -266,6 +271,7 @@ function dismiss(store: Store, proposal: number): Outcome {
     kind: 'reply',
     ok: true,
     text: `Cancelled: ${shown.summary}. Nothing changed.`,
+    details: { cancels: proposal },
     dismisses: proposal,
   };
 }

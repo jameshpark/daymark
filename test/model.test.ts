@@ -109,24 +109,27 @@ test('a preview applied after the schedule moved is planned again and shown, not
   const { translator } = scripted([call('fill', { start: '2026-12-17', end: '2026-12-18' })]);
   const { store, send, applyTo, act, world } = await demo(translator);
 
-  const preview = await send('Sort out Thursday and Friday for me');
-  assert.equal(preview.reply, 'Fills 2 shifts');
   await act('Fill Friday', null);
-  const afterFill = world();
+  const preview = await send('Sort out Thursday and Friday for me');
+  assert.equal(preview.reply, 'Fills 1 shift');
+  await send('Undo', null);
+  const afterUndo = world();
 
   const stale = applyTo(preview.last?.id ?? 0);
   assert.equal(stale.ok, true);
   assert.match(
     stale.reply,
-    /^The schedule changed since that preview, so nothing was applied\. Planned again: Fills 1 shift$/,
+    /^The schedule changed since that preview, so nothing was applied\. Planned again: Fills 2 shifts$/,
   );
-  assert.deepEqual(world(), afterFill);
-  assert.equal(headChange(store), 1);
+  assert.deepEqual(world(), afterUndo);
+  assert.equal(headChange(store), 2);
 
   const fresh = stale.last;
   assert.ok(fresh?.details.proposal);
+  // The fresh preview replaced the stale one, which can no longer be applied.
+  assert.match(applyTo(preview.last?.id ?? 0).reply, /^A newer preview replaced that one/);
   assert.equal(applyTo(fresh.id).ok, true);
-  assert.equal(headChange(store), 2);
+  assert.equal(headChange(store), 3);
 });
 
 test('a command the local grammar reads in full runs without a model call', async () => {

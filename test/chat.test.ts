@@ -123,7 +123,7 @@ test('questions, negations and refusals change nothing', async () => {
       /^Fri Dec 18 evening\nEvening: Priya Rao \(CNA · memory care\), Dani Lewis \(CNA\), 1 LPN open\.$/,
     ],
     ["Don't fill anything yet", /^OK, I won't change anything\.$/],
-    ['never mind', /^OK, I won't change anything\.$/],
+    ['never mind', /^No preview is waiting, so there's nothing to cancel\.$/],
     ['Fill last week', /^Dec 7 – 13 is closed; I can change this week and later\.$/],
     ['12 RNs every night', /^Only 6 people work as RN, so 12 can never be met\. Pick up to 6\.$/],
     ['Zelda called out Saturday', /^I don't know anyone named Zelda\./],
@@ -151,25 +151,15 @@ test('lowering a total says whom to release, and saying so releases them', async
   assert.equal(over(), 0);
 });
 
-test('"cancel that" undoes the change just made, and otherwise changes nothing', async () => {
+test('"cancel that" never undoes: with no preview waiting it points at Undo and changes nothing', async () => {
   const { send, world } = await demo();
-  const before = world();
   await send('Weekends need 3 CNAs on day shift');
+  const after = world();
   assert.equal(
     (await send('Cancel that')).reply,
-    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on.',
+    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on".',
   );
-  assert.deepEqual(world(), before);
-
-  await send('Weekends need 3 CNAs on day shift');
-  await send('Maria called out sick');
-  assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
-  assert.equal(
-    (await send('undo')).reply,
-    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on.',
-  );
-  assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
-  assert.deepEqual(world(), before);
+  assert.deepEqual(world(), after);
 });
 
 test('"have Hannah cover for Jordan" is a request, and "this weekend" is Saturday and Sunday', async () => {
@@ -524,7 +514,10 @@ test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothin
   assert.deepEqual(world(), before);
   assert.equal(headChange(store), 0);
   // With nothing waiting, "cancel that" changes nothing either.
-  assert.equal((await ask('cancel that')).messages.at(-1)?.text, "OK, I won't change anything.");
+  assert.equal(
+    (await ask('cancel that')).messages.at(-1)?.text,
+    "No preview is waiting, so there's nothing to cancel.",
+  );
 });
 
 test('asking someone drafts a message and books nothing; a request off is an approval; "we have" changes no rule', async () => {

@@ -1,11 +1,18 @@
 import { Building2, CalendarDays, MessageCircle, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { ChangeView, ChatResponse, MessageView, ModeView, ScheduleView } from '../domain/api';
+import {
+  pendingProposal,
+  type ChangeView,
+  type ChatResponse,
+  type MessageView,
+  type ModeView,
+  type ScheduleView,
+} from '../domain/api';
 import { addDays, weekStartOf } from '../domain/dates';
 import type { IsoDate } from '../domain/model';
 import { api, HttpError } from './api';
-import { Chat, livePreview } from './Chat';
+import { Chat } from './Chat';
 import { Inspector, type Focus } from './Inspector';
 import { Team } from './Team';
 import { Week } from './Week';
@@ -97,7 +104,9 @@ export function App() {
       return;
     }
     const change = response.messages.findLast((m) => m.change)?.change ?? null;
-    if (!reread && response.head === (change?.id ?? schedule.head)) {
+    // A typed "cancel" sets aside a preview shown earlier, so its Apply has to go too.
+    const cancelled = response.messages.some((m) => m.details.cancels !== undefined);
+    if (!reread && !cancelled && response.head === (change?.id ?? schedule.head)) {
       setMessages((all) => [...all, ...response.messages]);
     } else {
       // Another tab changed the schedule first: show its turns too, so Undo's target makes sense here.
@@ -120,7 +129,7 @@ export function App() {
   const cancel = (proposal: number) => turn('Cancel', () => api.cancel({ proposal }), '', true);
 
   // The calendar sketches the preview waiting for Apply, only while it still fits the schedule shown.
-  const waiting = livePreview(messages)?.proposal;
+  const waiting = pendingProposal(messages)?.proposal;
   const proposed = waiting && waiting.head === schedule.head ? waiting.diff : null;
 
   /** Opens the chat (closing any drawer) and puts the cursor in the composer, with `text` drafted if given. */

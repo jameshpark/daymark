@@ -89,6 +89,8 @@ export const detailsSchema = z.object({
   outreach: z.object({ to: z.string(), text: z.string() }).optional(),
   /** What else a preview says, shown under its Apply: notes about the plan and the gap it leaves. */
   notes: z.array(z.string()).optional(),
+  /** The preview this reply set aside. */
+  cancels: z.number().int().optional(),
   /** On the manager's side: the button pressed, for a row the manager didn't type. */
   pressed: z.enum(['apply', 'cancel']).optional(),
   /** Why the local interpreter answered in model mode: "Answered by the local interpreter: OpenAI returned 400". */
@@ -116,6 +118,7 @@ export const detailsSchema = z.object({
     .optional(),
 });
 export type Details = z.infer<typeof detailsSchema>;
+export type Proposal = NonNullable<Details['proposal']>;
 
 export type HandledBy = 'local' | 'model' | 'fallback';
 
@@ -136,6 +139,17 @@ export interface MessageView {
   handledBy: HandledBy | null;
   change: ChangeView | null;
   details: Details;
+}
+
+/**
+ * The one preview waiting for Apply or Cancel: the newest proposal, unless it was
+ * applied or set aside. A newer preview replaces an older one, and replies in
+ * between (a question, an ask) leave it waiting. The server and the web app both ask this.
+ */
+export function pendingProposal(messages: MessageView[]): { id: number; proposal: Proposal } | null {
+  const m = messages.findLast((m) => m.details.proposal);
+  const proposal = m?.details.proposal;
+  return m && proposal && proposal.applied === null && !proposal.cancelled ? { id: m.id, proposal } : null;
 }
 
 /** Longer messages get a polite refusal; the composer stops at this length. */
