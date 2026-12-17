@@ -681,7 +681,7 @@ select:hover {
   text-decoration: line-through;
   white-space: nowrap;
   overflow: hidden;
-  color: #7c8983;
+  color: var(--muted);
   animation: fade 0.6s 0.2s backwards;
 }
 .ghost small {
@@ -1039,11 +1039,6 @@ form > .undo {
   font-size: 12.5px;
   background: white;
 }
-form > .undo span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 form > .undo:hover:not(:disabled) {
   border-color: var(--pine-bright);
   background: #f1f9f5;
@@ -1068,10 +1063,13 @@ form > .undo:disabled {
 textarea:focus-visible {
   outline: 0;
 }
+/* Grows with the draft from two lines to five, so the whole command shows before Enter. */
 textarea {
   flex: 1;
   min-width: 0;
-  height: 44px;
+  min-height: 2lh;
+  max-height: 5lh;
+  field-sizing: content;
   padding: 0;
   border: 0;
   outline: 0;
@@ -1080,7 +1078,7 @@ textarea {
   background: transparent;
 }
 textarea::placeholder {
-  color: #76857f;
+  color: var(--muted);
 }
 .compose button {
   padding: 8px;
@@ -1303,6 +1301,42 @@ article section h3::before {
   }
   .location span {
     display: none;
+  }
+}
+/* Laptops: the week and the chat still sit side by side, so tighten the grid before names clip. */
+@media (min-width: 1000px) and (max-width: 1230px) {
+  main {
+    gap: 10px;
+    padding-inline: 10px;
+  }
+  .grid {
+    grid-template-columns: 76px repeat(7, minmax(0, 1fr));
+  }
+  .cell {
+    padding-inline: 2px;
+  }
+  .position {
+    padding-inline: 6px 2px;
+  }
+  .position small {
+    gap: 1px;
+  }
+  .position small svg {
+    width: 12px;
+  }
+  .line {
+    padding-block: 4px;
+  }
+  .card,
+  .suggestion {
+    margin-left: 0;
+  }
+  .ghost,
+  .absence {
+    flex-direction: column;
+    height: auto;
+    padding: 3px;
+    gap: 0;
   }
 }
 @media (max-height: 810px) and (min-width: 1000px) {
