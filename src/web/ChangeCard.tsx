@@ -59,7 +59,6 @@ interface Props {
   week?: string;
   /** A later change rewrote the same people's days, or took this one back, so its messages are no longer true. */
   outOfDate?: boolean;
-  /** Weeks an undo left empty: nobody was told about the shifts it took away there. */
 }
 
 /**
