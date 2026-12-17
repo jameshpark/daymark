@@ -424,12 +424,21 @@ export const OPERATIONS = {
           }),
         )
         .min(1),
+      from: date
+        .optional()
+        .describe('Only when the manager names the day it starts; otherwise it starts today'),
       fill: z.boolean().default(false),
     }),
     run: (world, input, ctx) => {
       if (ctx.week < ctx.from) {
         throw new Refusal(
           `${formatWeek(ctx.week)} is closed. Rules apply from this week on, so change them from this week.`,
+        );
+      }
+      const from = input.from ?? ctx.today;
+      if (from < ctx.today) {
+        throw new Refusal(
+          `A rule starts today or later; days before ${formatDay(ctx.today)} keep what they needed.`,
         );
       }
       const targets = input.rules.flatMap((r) =>
@@ -442,7 +451,7 @@ export const OPERATIONS = {
         })),
       );
       const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.today) : null;
-      return fromPlan(world, planCoverage(world, targets, { from: ctx.from, fillDates }));
+      return fromPlan(world, planCoverage(world, targets, { from, fillDates }));
     },
   }),
 
@@ -463,21 +472,17 @@ export const OPERATIONS = {
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
       editable(ctx, dates);
-      // Days already past are filled only when every day named is past: a correction, asked for.
+      // A day already past is a record of what was worked; its gaps are never filled.
       const ahead = dates.filter((d) => d >= ctx.today);
-      const past = dates.filter((d) => d < ctx.today);
-      const plan = planFill(world, ahead.length ? ahead : dates, {
-        shifts: input.shifts ?? null,
-        roles: input.roles ?? null,
-      });
-      const only = { shifts: input.shifts ?? null, roles: input.roles ?? null };
-      const missed = ahead.length ? openOnly(world, past, only).posts.length : 0;
-      const passed = missed
-        ? [
-            `${formatDates(past)} ${past.length === 1 ? 'has' : 'have'} passed, so ${missed === 1 ? 'its open shift stays' : `${plural(missed, 'open shift')} stay`} as worked; name the day to fill it anyway.`,
-          ]
-        : [];
-      return fromPlan(world, plan.ok ? { ...plan, notes: [...plan.notes, ...passed] } : plan);
+      if (!ahead.length) {
+        throw new Refusal(
+          `${formatDates(dates)} ${dates.length === 1 ? 'has' : 'have'} passed, so ${dates.length === 1 ? 'it stays' : 'they stay'} as worked. To record who worked, name them: "Put Ben on ${formatDay(dates[0] ?? ctx.today)} day".`,
+        );
+      }
+      return fromPlan(
+        world,
+        planFill(world, ahead, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
+      );
     },
   }),
 
@@ -658,10 +663,10 @@ export const OPERATIONS = {
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
       const bookings = new Bookings(world);
-      // A closed week shows what was worked, as on the grid: nothing in it is open.
+      // A day already past shows what was worked, as on the grid: nothing in it is open.
       const { posts, what } = openOnly(
         world,
-        dates.filter((d) => d >= ctx.from),
+        dates.filter((d) => d >= ctx.today),
         { shifts: input.shifts ?? null, roles: input.roles ?? null },
       );
       if (!posts.length) return reply(`No open ${what}s ${formatDates(dates)}.`);

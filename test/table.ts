@@ -319,8 +319,7 @@ export const ROWS: Row[] = [
   },
   {
     message: 'Fill Tuesday evening',
-    before: ['Tuesdays need 2 CNAs on evening shift, 2 with memory care'],
-    expect: { asks: 'No open evening shifts Tue Dec 15.' },
+    expect: { asks: 'Tue Dec 15 has passed, so it stays as worked.' },
   },
   {
     message: 'Put Hana on Friday evening as LPN',

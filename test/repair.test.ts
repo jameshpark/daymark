@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Post } from '../src/domain/model';
 import { describeRepair, findRepair, noRepair, repairCommand } from '../src/scheduler/repair';
-import { MON, booking, person, world } from './fixtures';
+import { MON, SINCE, booking, person, world } from './fixtures';
 
 const TUE = '2026-12-15';
 const gap: Post = { date: TUE, shift: 'day', role: 'RN', skill: null };
@@ -10,6 +10,7 @@ const rn = (id: string, overrides = {}) => person(id, { roles: ['RN'], ...overri
 const evenings = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, shift: 'evening' as const }));
 const rule = (shift: 'day' | 'evening', total: number) => ({
   weekday: 2,
+  from: SINCE,
   shift,
   role: 'RN' as const,
   total,

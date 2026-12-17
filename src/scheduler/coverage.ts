@@ -1,4 +1,4 @@
-import { weekdayOf } from '../domain/dates';
+import { addDays, weekdayOf } from '../domain/dates';
 import {
   ROLES,
   SHIFTS,
@@ -7,7 +7,10 @@ import {
   type IsoDate,
   type Post,
   type Role,
+  type RuleChange,
+  type RuleCounts,
   type Shift,
+  type Weekday,
   type World,
 } from '../domain/model';
 
@@ -26,18 +29,69 @@ export interface Coverage {
   over: number;
 }
 
-function ruleFor(rules: readonly CoverageRule[], date: IsoDate, shift: Shift, role: Role): CoverageRule {
+type RuleKey = Pick<CoverageRule, 'weekday' | 'shift' | 'role'>;
+const sameKey = (a: RuleKey, b: RuleKey) =>
+  a.weekday === b.weekday && a.shift === b.shift && a.role === b.role;
+export const NO_RULE: RuleCounts = { total: 0, skill: null, skilled: 0 };
+export const countsOf = (r: RuleCounts): RuleCounts => ({
+  total: r.total,
+  skill: r.skill,
+  skilled: r.skilled,
+});
+export const sameCounts = (a: RuleCounts, b: RuleCounts) =>
+  a.total === b.total && a.skill === b.skill && a.skilled === b.skilled;
+
+/** The latest rule for `key` that starts on or before `date`, whatever weekday `date` is. */
+function latest(rules: readonly CoverageRule[], key: RuleKey, date: IsoDate): CoverageRule | null {
+  return rules
+    .filter((r) => sameKey(r, key) && r.from <= date)
+    .reduce<CoverageRule | null>((best, r) => (!best || r.from > best.from ? r : best), null);
+}
+
+/** The rule that holds on `date`: the latest one for its weekday shift and role that starts on or before it. */
+export function ruleFor(
+  rules: readonly CoverageRule[],
+  date: IsoDate,
+  shift: Shift,
+  role: Role,
+): CoverageRule {
   const weekday = weekdayOf(date);
-  return (
-    rules.find((r) => r.weekday === weekday && r.shift === shift && r.role === role) ?? {
-      weekday,
-      shift,
-      role,
-      total: 0,
-      skill: null,
-      skilled: 0,
+  return latest(rules, { weekday, shift, role }, date) ?? { weekday, shift, role, from: date, ...NO_RULE };
+}
+
+/**
+ * Required posts on `date` that a rule starting on or after `since` took away:
+ * shown apart, so a removed requirement never reads as a filled post.
+ */
+export function removedOn(rules: readonly CoverageRule[], date: IsoDate, since: IsoDate): number {
+  let removed = 0;
+  for (const shift of SHIFTS) {
+    for (const role of ROLES) {
+      const rule = ruleFor(rules, date, shift, role);
+      if (rule.from < since || rule.from > date) continue;
+      const held = latest(rules, rule, addDays(rule.from, -1)) ?? NO_RULE;
+      removed += Math.max(0, held.total - rule.total);
     }
-  );
+  }
+  return removed;
+}
+
+/** The first date on or after `from` that falls on `weekday`. */
+export function firstOn(from: IsoDate, weekday: Weekday): IsoDate {
+  return addDays(from, (weekday - weekdayOf(from) + 7) % 7);
+}
+
+/**
+ * The rules once `change` holds from its date: its row replaces any starting the
+ * same day, and is dropped when it says what already held, so undo leaves no trace.
+ * Later rows stay; they were set for their own dates.
+ */
+export function withRule(rules: readonly CoverageRule[], change: RuleChange): CoverageRule[] {
+  const others = rules.filter((r) => !(sameKey(r, change) && r.from === change.from));
+  const held = latest(others, change, addDays(change.from, -1)) ?? NO_RULE;
+  if (sameCounts(change.after, held)) return others;
+  const { weekday, shift, role, from } = change;
+  return [...others, { weekday, shift, role, from, ...change.after }];
 }
 
 type Schedule = Pick<World, 'staff' | 'rules' | 'assignments'>;

@@ -3,7 +3,7 @@ import { addDays, weekDates, weekStartOf } from '../domain/dates';
 import { SHIFT_HOURS, type Assignment, type IsoDate, type Post, type World } from '../domain/model';
 import { describeBlocker } from '../scheduler/constraints';
 import { noDirectCover, waysToClose, whoCanTake } from '../scheduler/cover';
-import { coverageOn, type Coverage } from '../scheduler/coverage';
+import { coverageOn, removedOn, type Coverage } from '../scheduler/coverage';
 import { describeCandidate } from '../scheduler/rank';
 import type { Store } from './db';
 import { earliestDate } from './diff';
@@ -28,21 +28,22 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   // An edit in a week that has since closed can't be undone; undo refuses it too.
   const undo = target && (earliestDate(target.diff) ?? from) >= from ? target : null;
 
-  const cells: CellView[] = days.flatMap((date) =>
-    coverageOn(world, date).map((c) => ({
+  const cells: CellView[] = days.flatMap((date) => {
+    // A day already past shows what was worked: nothing on it is open to fill.
+    const past = date < today;
+    return coverageOn(world, date).map((c) => ({
       date,
       shift: c.shift,
       role: c.role,
       skill: c.rule.skill,
       assigned: c.assigned,
       skilled: c.skilled,
-      // A closed week shows what was worked; a rule changed since doesn't reopen it.
-      openSkilled: closed ? 0 : c.openSkilled,
-      openGeneral: closed ? 0 : c.openGeneral,
-      over: closed ? 0 : c.over,
-      noBackup: closed ? [] : withoutBackup(world, c, today),
-    })),
-  );
+      openSkilled: past ? 0 : c.openSkilled,
+      openGeneral: past ? 0 : c.openGeneral,
+      over: past ? 0 : c.over,
+      noBackup: past ? [] : withoutBackup(world, c, today),
+    }));
+  });
   const inWeek = world.assignments.filter((a) => a.date >= week && a.date <= addDays(week, 6));
 
   return {
@@ -57,6 +58,9 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
       hours: inWeek.filter((a) => a.staffId === s.id).length * SHIFT_HOURS,
     })),
     cells,
+    removed: closed
+      ? 0
+      : days.filter((d) => d >= today).reduce((n, d) => n + removedOn(world.rules, d, week), 0),
     absences: world.absences.filter((a) => a.end >= week && a.start <= addDays(week, 6)),
     head: headChange(store),
     undo: undo && { id: undo.id, summary: undo.summary },

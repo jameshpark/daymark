@@ -6,11 +6,12 @@ import { Bookings, findBlocker } from '../src/scheduler/constraints';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { fill } from '../src/scheduler/fill';
 import { deciding, pickReason, rank } from '../src/scheduler/rank';
-import { MON, booking, person, world } from './fixtures';
+import { MON, SINCE, booking, person, world } from './fixtures';
 
 const dayCna: Post = { date: MON, shift: 'day', role: 'CNA', skill: null };
 const rule = (r: Partial<CoverageRule>): CoverageRule => ({
   weekday: 1,
+  from: SINCE,
   shift: 'day',
   role: 'CNA',
   total: 1,

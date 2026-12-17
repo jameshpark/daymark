@@ -40,7 +40,13 @@ test('the database refuses a role or certification the person does not hold', as
 
 test('the database refuses a skilled subset larger than its total', async () => {
   const store = await withTeam();
-  const rule = { weekday: 6, shift: 'day' as const, role: 'CNA' as const, skill: 'memory_care' as const };
+  const rule = {
+    weekday: 6,
+    from: MON,
+    shift: 'day' as const,
+    role: 'CNA' as const,
+    skill: 'memory_care' as const,
+  };
   assert.throws(() => saveRule(store, { ...rule, total: 1, skilled: 2 }), /CHECK/);
   assert.throws(() => saveRule(store, { ...rule, total: 2, skilled: 0 }), /CHECK/);
   saveRule(store, { ...rule, total: 3, skilled: 1 });

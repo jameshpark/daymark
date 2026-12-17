@@ -50,15 +50,17 @@ CREATE TABLE absence (
   CHECK (start_date <= end_date)
 );
 
+-- A rule holds from effective_from until a later row for the same weekday shift and role.
 CREATE TABLE coverage_rule (
-  weekday INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
-  shift   TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
-  role    TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
-  total   INTEGER NOT NULL CHECK (total >= 0),
-  skill   TEXT CHECK (skill IN ${among(SKILLS)}),
-  skilled INTEGER NOT NULL DEFAULT 0 CHECK (skilled BETWEEN 0 AND total),
+  weekday        INTEGER NOT NULL CHECK (weekday BETWEEN 1 AND 7),
+  shift          TEXT NOT NULL CHECK (shift IN ${among(SHIFTS)}),
+  role           TEXT NOT NULL CHECK (role IN ${among(ROLES)}),
+  effective_from TEXT NOT NULL,
+  total          INTEGER NOT NULL CHECK (total >= 0),
+  skill          TEXT CHECK (skill IN ${among(SKILLS)}),
+  skilled        INTEGER NOT NULL DEFAULT 0 CHECK (skilled BETWEEN 0 AND total),
   CHECK ((skill IS NULL) = (skilled = 0)),
-  PRIMARY KEY (weekday, shift, role)
+  PRIMARY KEY (weekday, shift, role, effective_from)
 );
 
 CREATE TABLE assignment (
@@ -103,7 +105,7 @@ CREATE TABLE clock (
 `;
 
 /** Bumped with every schema change. A file from an older version is refused, not half read. */
-const VERSION = 2;
+const VERSION = 3;
 
 export const DEFAULT_DB_PATH = 'data/daymark.sqlite';
 

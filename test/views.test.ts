@@ -58,7 +58,7 @@ test('a closed week stays as worked after a rule change, and the undo target is 
   assert.equal(open(now), 5);
   assert.deepEqual(now.undo, {
     id: 1,
-    summary: 'Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on',
+    summary: 'Day CNA 2 → 3 every Saturday and Sunday, from Wed Dec 16 on',
   });
   assert.equal(now.head, 1);
 });

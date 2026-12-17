@@ -29,7 +29,7 @@ import {
   type Post,
 } from '../domain/model';
 import type { Focus } from './Inspector';
-import { shortName } from '../domain/text';
+import { plural, shortName } from '../domain/text';
 import { ROLE_COLOR } from './ui';
 
 const SHIFT_ICON = { day: Sun, evening: Sunset, night: MoonStar };
@@ -182,6 +182,11 @@ export function Week({ schedule, lastChange, proposed, onWeek, onInspect, onDraf
               <span className={open ? 'warning' : ''}>
                 {open ? <CircleAlert size={13} /> : <Check size={13} />}
                 {open ? `${open} open` : 'Fully staffed'}
+                {schedule.removed > 0 && (
+                  <em title="Taken away by a rule change this week, not filled">
+                    · {plural(schedule.removed, 'post')} no longer required
+                  </em>
+                )}
                 {thin.size > 0 && (
                   <em title="Nobody else could take these without asking">· {thin.size} with no backup</em>
                 )}

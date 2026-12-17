@@ -1,6 +1,7 @@
 import type { Choice } from '../domain/api';
 import {
   addDays,
+  daysFrom,
   formatDates,
   formatDay,
   formatShift,
@@ -12,7 +13,9 @@ import { describePost, listOf, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
   ABSENCE_SENTENCE,
+  ROLES,
   ROLE_LABEL,
+  SHIFTS,
   SKILL_LABEL,
   WEEKDAY_NAMES,
   firstName,
@@ -20,6 +23,7 @@ import {
   samePost,
   type AbsenceKind,
   type Assignment,
+  type CoverageRule,
   type Edit,
   type IsoDate,
   type Post,
@@ -40,7 +44,7 @@ import {
   stretches,
   type Blocker,
 } from './constraints';
-import { comparePosts, coverageOn, openPosts } from './coverage';
+import { comparePosts, countsOf, coverageOn, firstOn, openPosts, ruleFor, withRule } from './coverage';
 import { fill, type Gap } from './fill';
 import { describeStretch, pickReason, rank } from './rank';
 
@@ -85,13 +89,9 @@ const ruleKey = (r: { weekday: Weekday; shift: Shift; role: Role }) => `${r.week
 export function afterEdit(world: World, edit: Edit): World {
   const removed = new Set(edit.remove.map((a) => a.id));
   const ended = new Set(edit.absencesRemoved.map((a) => a.id));
-  const changed = new Set(edit.rules.map(ruleKey));
   return {
     staff: world.staff,
-    rules: [
-      ...world.rules.filter((r) => !changed.has(ruleKey(r))),
-      ...edit.rules.map((c) => ({ weekday: c.weekday, shift: c.shift, role: c.role, ...c.after })),
-    ],
+    rules: edit.rules.reduce<readonly CoverageRule[]>(withRule, world.rules),
     absences: [
       ...world.absences.filter((a) => !ended.has(a.id)),
       ...edit.absences.map((a, i) => ({ ...a, id: -1 - i })),
@@ -133,10 +133,15 @@ const span = (start: IsoDate, end: IsoDate) =>
  * call an agency.
  */
 function beyondRoster(world: World, changed: readonly RuleChange[]): string[] {
-  const days = [...new Set(changed.map((c) => `${c.weekday}|${c.role}`))];
+  const days = [...new Set(changed.map((c) => `${c.weekday}|${c.role}|${c.from}`))];
   return days.flatMap((key) => {
-    const [weekday, role] = [Number(key.split('|')[0]), key.split('|')[1] as Role];
-    const rules = world.rules.filter((r) => r.weekday === weekday && r.role === role);
+    const [weekday, role, from] = [
+      Number(key.split('|')[0]),
+      key.split('|')[1] as Role,
+      key.split('|')[2] ?? '',
+    ];
+    const date = firstOn(from, weekday);
+    const rules = SHIFTS.map((shift) => ruleFor(world.rules, date, shift, role));
     const label = ROLE_LABEL[role];
     const holders = world.staff.filter((s) => s.roles.includes(role));
     const demand = [{ need: rules.reduce((n, r) => n + r.total, 0), have: holders.length, with: '' }];
@@ -645,8 +650,8 @@ export function planCoverage(
       const who = holders.length === 1 ? '1 person works' : `${holders.length} people work`;
       return refuse(`Only ${who} as ${role}, so ${t.total} can never be met. Pick up to ${holders.length}.`);
     }
-    const rule = world.rules.find((r) => ruleKey(r) === ruleKey(t)) ?? { total: 0, skill: null, skilled: 0 };
-    const before = { total: rule.total, skill: rule.skill, skilled: rule.skilled };
+    const rule = ruleFor(world.rules, firstOn(options.from, t.weekday), t.shift, t.role);
+    const before = countsOf(rule);
     const day = `${WEEKDAY_NAMES[t.weekday - 1]} ${t.shift}`;
     // A count of zero for some other certification leaves this one as it is.
     const keeps = !t.skilled || (t.skilled.count === 0 && t.skilled.skill !== rule.skill);
@@ -684,7 +689,7 @@ export function planCoverage(
     if (after.total === before.total && after.skill === before.skill && after.skilled === before.skilled) {
       unchanged.push(t);
     } else {
-      rules.push({ weekday: t.weekday, shift: t.shift, role: t.role, before, after });
+      rules.push({ weekday: t.weekday, shift: t.shift, role: t.role, from: options.from, before, after });
     }
   }
 
@@ -714,8 +719,21 @@ export function planCoverage(
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
   notes.push(...beyondRoster(after, rules));
   if (rules.length) {
-    const weeks = [...new Set([options.from, addDays(options.from, 7), ...booked.map(weekStartOf)])].sort();
-    notes.push(`It changes the weeks of ${listOf(weeks.map(formatWeek))}, and every week after.`);
+    const weeks = [
+      ...new Set([
+        weekStartOf(options.from),
+        addDays(weekStartOf(options.from), 7),
+        ...booked.map(weekStartOf),
+      ]),
+    ].sort();
+    const lines = weeks.map(
+      (w) => `${formatWeek(w)}: ${weekImpact(world, after, touches, w, options.from)}.`,
+    );
+    notes.push(
+      `Takes effect ${formatDay(options.from)}; days before it keep what they needed.`,
+      ...lines,
+      'Every week after changes the same way.',
+    );
   }
   if (already) notes.unshift(already);
 
@@ -729,5 +747,49 @@ export function planCoverage(
         })}, from ${formatDay(options.from)} on${openings.length ? `; ${of}` : ''}`
       : `${of.charAt(0).toUpperCase()}${of.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
   };
-  return done({ rules, add: added }, say('filled'), gaps, notes, say('fills'));
+  const first = weekImpact(world, after, touches, weekStartOf(options.from), options.from);
+  return done(
+    { rules, add: added },
+    say('filled'),
+    gaps,
+    notes,
+    rules.length ? `${say('fills')} · this week: ${first}` : say('fills'),
+  );
+}
+
+/**
+ * What a rule change does to one week, from the day it takes effect: posts it
+ * adds and how many of them are open, posts it removes and how many of those were
+ * open. A removed post is never counted as filled.
+ */
+function weekImpact(
+  before: World,
+  after: World,
+  touches: (c: { date: IsoDate; shift: Shift; role: Role }) => boolean,
+  week: IsoDate,
+  from: IsoDate,
+): string {
+  const parts: string[] = [];
+  for (const role of ROLES) {
+    const sum = (world: World, of: (c: ReturnType<typeof coverageOn>[number]) => number) =>
+      daysFrom(week < from ? from : week, addDays(week, 6))
+        .flatMap((d) => coverageOn(world, d))
+        .filter((c) => c.role === role && touches(c))
+        .reduce((n, c) => n + of(c), 0);
+    const required = sum(after, (c) => c.rule.total) - sum(before, (c) => c.rule.total);
+    const open = (c: ReturnType<typeof coverageOn>[number]) => c.openSkilled + c.openGeneral;
+    const label = ROLE_LABEL[role];
+    if (required > 0) {
+      const opens = sum(after, open) - sum(before, open);
+      parts.push(`adds ${plural(required, `${label} post`)}${opens ? `, ${opens} open` : ', all booked'}`);
+    } else if (required < 0) {
+      const closes = sum(before, open) - sum(after, open);
+      const over = sum(after, (c) => c.over) - sum(before, (c) => c.over);
+      const which = [closes && `${closes} open`, over && `${over} booked, now over the rule`].filter(Boolean);
+      parts.push(
+        `removes ${plural(-required, `required ${label} post`)}${which.length ? ` (${which.join(', ')})` : ''}`,
+      );
+    }
+  }
+  return parts.length ? parts.join('; ') : 'no change';
 }

@@ -9,6 +9,8 @@ import {
 } from '../src/domain/model';
 
 export const MON = '2026-12-14';
+/** When the fixtures' coverage rules start. */
+export const SINCE = '2026-12-07';
 
 export function person(id: string, overrides: Partial<Staff> = {}): Staff {
   return {

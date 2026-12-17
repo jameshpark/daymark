@@ -132,9 +132,10 @@ function toStaff(m: Member): Staff {
   };
 }
 
-const RULES: CoverageRule[] = [1, 2, 3, 4, 5, 6, 7].flatMap((weekday) =>
-  DAILY_NEEDS.map((n) => ({ weekday, ...n, skill: n.skill ?? null, skilled: n.skill ? 1 : 0 })),
-);
+const rules = (from: IsoDate): CoverageRule[] =>
+  [1, 2, 3, 4, 5, 6, 7].flatMap((weekday) =>
+    DAILY_NEEDS.map((n) => ({ weekday, from, ...n, skill: n.skill ?? null, skilled: n.skill ? 1 : 0 })),
+  );
 
 function postedWeek(monday: IsoDate): AssignmentDraft[] {
   return TEAM.flatMap((m) =>
@@ -146,7 +147,7 @@ function postedWeek(monday: IsoDate): AssignmentDraft[] {
         const weekday = dayIndex(day) + 1;
         const shift = shiftOf(code.replace('*', ''));
         const role = m.roles[0];
-        const rule = RULES.find((r) => r.weekday === weekday && r.shift === shift && r.role === role);
+        const rule = DAILY_NEEDS.find((n) => n.shift === shift && n.role === role);
         return {
           date: addDays(monday, weekday - 1),
           shift,
@@ -173,7 +174,7 @@ export function seed(store: Store, monday: IsoDate): void {
   store.transaction(() => {
     repo.saveToday(store, demoToday(monday));
     for (const m of TEAM) repo.insertStaff(store, toStaff(m));
-    for (const r of RULES) repo.saveRule(store, r);
+    for (const r of rules(lastWeek)) repo.saveRule(store, r);
     for (const a of absences) repo.insertAbsence(store, a);
     for (const a of postedWeek(monday)) repo.insertAssignment(store, a);
     // Last week is filled around this week's posted shifts, so rest across the boundary holds.

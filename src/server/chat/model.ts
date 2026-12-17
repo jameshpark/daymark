@@ -65,7 +65,7 @@ Skills: ${skills}. Absences: ${ABSENCE_KINDS.join(', ')}. Call-outs and "out" ar
 - To take back a change, use ask with the choice "Undo".
 - Fill always takes dates: for "fill all open shifts" pass the Monday and Sunday of the week on screen.
 - Questions about the schedule go to a read tool. Never answer them yourself.
-- Coverage rules repeat every week from this week on. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
+- Coverage rules start today and repeat every week after; pass from only when the manager names the day they start. Numbers are totals per shift; for "one more CNA" ask for the total. "3 CNAs, 1 with memory care" is total 3 with skilled count 1.
 - Use ask when the message could honestly mean two things (like "next Saturday"), is missing a day or person, leaves part of a range out, or asks for more than one change. Give complete messages as choices.
 - Earlier messages, when listed, were already handled. Use them only to resolve words like "her" or "that day", and act on the new message alone.`;
 }

@@ -51,6 +51,7 @@ export const diffSchema = z.object({
       weekday: weekdaySchema,
       shift: shiftSchema,
       role: roleSchema,
+      from: isoDateSchema,
       before: countsSchema,
       after: countsSchema,
     }),
@@ -220,6 +221,8 @@ export interface ScheduleView {
   community: { name: string; tagline: string };
   staff: StaffView[];
   cells: CellView[];
+  /** Required posts still to come this week that a rule starting this week took away. */
+  removed: number;
   absences: Absence[];
   head: number;
   undo: { id: number; summary: string } | null;

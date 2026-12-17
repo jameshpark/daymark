@@ -11,7 +11,7 @@ import {
   planReplace,
   planSwap,
 } from '../src/scheduler/plans';
-import { MON, booking, person, world } from './fixtures';
+import { MON, SINCE, booking, person, world } from './fixtures';
 
 const TUE = '2026-12-15';
 const ana = person('ana', { skills: ['memory_care'] });
@@ -26,15 +26,32 @@ function base(): World {
     rules: [1, 2].flatMap((weekday) => [
       {
         weekday,
+        from: SINCE,
         shift: 'day' as const,
         role: 'CNA' as const,
         total: 1,
         skill: 'memory_care' as const,
         skilled: 1,
       },
-      { weekday, shift: 'evening' as const, role: 'CNA' as const, total: 1, skill: null, skilled: 0 },
-      { weekday, shift: 'day' as const, role: 'RN' as const, total: 1, skill: null, skilled: 0 },
-      { weekday, shift: 'night' as const, role: 'RN' as const, total: 1, skill: null, skilled: 0 },
+      {
+        weekday,
+        from: SINCE,
+        shift: 'evening' as const,
+        role: 'CNA' as const,
+        total: 1,
+        skill: null,
+        skilled: 0,
+      },
+      { weekday, from: SINCE, shift: 'day' as const, role: 'RN' as const, total: 1, skill: null, skilled: 0 },
+      {
+        weekday,
+        from: SINCE,
+        shift: 'night' as const,
+        role: 'RN' as const,
+        total: 1,
+        skill: null,
+        skilled: 0,
+      },
     ]),
     assignments: [
       booking('ana', TUE, 'day', 'CNA', 'memory_care'),
@@ -174,7 +191,10 @@ test('raising a total keeps the skilled subset and fills only when asked', () =>
   );
   assert.deepEqual(plan.notes, [
     'Night RN is already 1 every Monday and Tuesday.',
-    'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
+    'Takes effect Mon Dec 14; days before it keep what they needed.',
+    'Dec 14 – 20: adds 2 CNA posts, 2 open.',
+    'Dec 21 – 27: adds 2 CNA posts, 2 open.',
+    'Every week after changes the same way.',
   ]);
   assert.deepEqual(plan.edit.add, []);
 
@@ -195,15 +215,18 @@ test('lowering a total never takes anyone off; it says who is over and how to re
   assert.deepEqual(plan.edit.remove, []);
   assert.deepEqual(plan.notes, [
     'Tue Dec 15 evening: 1 CNA booked, 1 over the rule. Say "take Bo Test off Tue Dec 15" to release them.',
-    'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
+    'Takes effect Mon Dec 14; days before it keep what they needed.',
+    'Dec 14 – 20: removes 1 required CNA post (1 booked, now over the rule).',
+    'Dec 21 – 27: removes 1 required CNA post (1 open).',
+    'Every week after changes the same way.',
   ]);
 
   test('someone over the rule comes off with no backfill, and the note never names the skilled post', () => {
     const start = world({
       staff: [ana, bo, cy],
       rules: [
-        { weekday: 2, shift: 'day', role: 'CNA', total: 2, skill: 'memory_care', skilled: 1 },
-        { weekday: 2, shift: 'evening', role: 'CNA', total: 1, skill: null, skilled: 0 },
+        { weekday: 2, from: SINCE, shift: 'day', role: 'CNA', total: 2, skill: 'memory_care', skilled: 1 },
+        { weekday: 2, from: SINCE, shift: 'evening', role: 'CNA', total: 1, skill: null, skilled: 0 },
       ],
       assignments: [booking('cy', TUE, 'day'), booking('ana', TUE, 'day', 'CNA', 'memory_care')],
     });
@@ -214,7 +237,10 @@ test('lowering a total never takes anyone off; it says who is over and how to re
     assert.ok(lowered.ok);
     assert.deepEqual(lowered.notes, [
       'Tue Dec 15 day: 2 CNAs booked, 1 over the rule. Say "take Cy Test off Tue Dec 15" to release them.',
-      'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
+      'Takes effect Mon Dec 14; days before it keep what they needed.',
+      'Dec 14 – 20: removes 1 required CNA post (1 booked, now over the rule).',
+      'Dec 21 – 27: removes 1 required CNA post (1 open).',
+      'Every week after changes the same way.',
     ]);
     const over = afterEdit(start, lowered.edit);
     const overNote = 'Tue Dec 15 day was over its CNA rule, so nobody needs to cover it.';

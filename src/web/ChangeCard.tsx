@@ -1,7 +1,15 @@
 import { Copy } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
-import { addDays, formatDates, formatRange, formatWeek, runsOf, weekStartOf } from '../domain/dates';
+import {
+  addDays,
+  formatDates,
+  formatDay,
+  formatRange,
+  formatWeek,
+  runsOf,
+  weekStartOf,
+} from '../domain/dates';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
@@ -107,7 +115,7 @@ export function ChangeCard({
     ...(diff?.rules ?? []).map((r) => ({
       key: `r${r.weekday}${r.shift}${r.role}`,
       tone: 'rule' as const,
-      text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift}: ${counts(r.role, r.before)} → ${counts(r.role, r.after)}`,
+      text: `${WEEKDAY_NAMES[r.weekday - 1]?.slice(0, 3)} ${r.shift} from ${formatDay(r.from)}: ${counts(r.role, r.before)} → ${counts(r.role, r.after)}`,
     })),
     ...(diff?.removed ?? []).map((a) => {
       const out = outFor(a);

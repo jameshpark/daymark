@@ -50,6 +50,7 @@ const ruleRow = z.object({
   weekday: weekdaySchema,
   shift: shiftSchema,
   role: roleSchema,
+  effective_from: isoDateSchema,
   total: z.number().int(),
   skill: skillSchema.nullable(),
   skilled: z.number().int(),
@@ -90,7 +91,9 @@ function listStaff(store: Store): Staff[] {
 export function loadWorld(store: Store): World {
   return {
     staff: listStaff(store),
-    rules: store.all('SELECT * FROM coverage_rule ORDER BY weekday, shift, role', null, ruleRow),
+    rules: store
+      .all('SELECT * FROM coverage_rule ORDER BY weekday, shift, role, effective_from', null, ruleRow)
+      .map(({ effective_from, ...r }) => ({ ...r, from: effective_from })),
     absences: store
       .all('SELECT * FROM absence ORDER BY start_date, id', null, absenceRow)
       .map((a) => ({ id: a.id, staffId: a.staff_id, start: a.start_date, end: a.end_date, kind: a.kind })),
@@ -128,14 +131,29 @@ export function insertStaff(store: Store, staff: Staff): void {
 }
 
 export function saveRule(store: Store, r: CoverageRule): void {
-  store.run('INSERT OR REPLACE INTO coverage_rule VALUES (?, ?, ?, ?, ?, ?)', [
+  store.run('INSERT INTO coverage_rule VALUES (?, ?, ?, ?, ?, ?, ?)', [
     r.weekday,
     r.shift,
     r.role,
+    r.from,
     r.total,
     r.skill,
     r.skilled,
   ]);
+}
+
+/** Replaces every row for one weekday shift and role. */
+export function replaceRules(
+  store: Store,
+  key: Pick<CoverageRule, 'weekday' | 'shift' | 'role'>,
+  rows: readonly CoverageRule[],
+): void {
+  store.run('DELETE FROM coverage_rule WHERE weekday = ? AND shift = ? AND role = ?', [
+    key.weekday,
+    key.shift,
+    key.role,
+  ]);
+  for (const r of rows) saveRule(store, r);
 }
 
 /** Inserts an absence, or restores a deleted one under its old id. */

@@ -6,7 +6,7 @@ import { fill } from '../src/scheduler/fill';
 import { afterEdit, planAgreed } from '../src/scheduler/plans';
 import { describeAsk, whoToAsk } from '../src/scheduler/rank';
 import { fixesFor } from '../src/scheduler/repair';
-import { MON, booking, person, world } from './fixtures';
+import { MON, SINCE, booking, person, world } from './fixtures';
 
 // Usual availability and contracted hours are the person's to stretch; every other rule holds.
 
@@ -14,6 +14,7 @@ const TUE = '2026-12-15';
 const gap: Post = { date: TUE, shift: 'day', role: 'RN', skill: null };
 const rule = (shift: 'day' | 'evening', total: number): CoverageRule => ({
   weekday: 2,
+  from: SINCE,
   shift,
   role: 'RN',
   total,

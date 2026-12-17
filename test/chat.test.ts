@@ -13,12 +13,14 @@ import { sendAndApply } from './session';
 // The README tour, end to end through the local interpreter, checked against the schedule rather than the reply.
 
 const NOW = new Date(2026, 11, 16, 9);
+/** For rules that have to reach Monday and Tuesday: a rule starts today. */
+const MONDAY = new Date(2026, 11, 14, 9);
 
-async function demo() {
+async function demo(now = NOW) {
   const { store } = await Store.open(null);
   seed(store, MON);
   const send = async (message: string, week = MON) => {
-    const response = await sendAndApply(store, null, { message, head: headChange(store), week }, NOW);
+    const response = await sendAndApply(store, null, { message, head: headChange(store), week }, now);
     return { ...response, reply: response.messages.at(-1)?.text ?? '' };
   };
   const world = () => loadWorld(store);
@@ -105,7 +107,7 @@ test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', a
   const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
   assert.equal(
     rule.reply,
-    'Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on. Night RN is already 1 every Saturday and Sunday. It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
+    'Day CNA 2 → 3 every Saturday and Sunday, from Wed Dec 16 on. Night RN is already 1 every Saturday and Sunday. Takes effect Wed Dec 16; days before it keep what they needed. Dec 14 – 20: adds 2 CNA posts, 2 open. Dec 21 – 27: adds 2 CNA posts, 2 open. Every week after changes the same way.',
   );
   assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
 });
@@ -140,7 +142,7 @@ test('questions, negations and refusals change nothing', async () => {
 });
 
 test('lowering a total says whom to release, and saying so releases them', async () => {
-  const { send, world } = await demo();
+  const { send, world } = await demo(MONDAY);
   const over = () => coverageOn(world(), MON).find((c) => c.shift === 'day' && c.role === 'CNA')?.over;
   const lowered = await send('Weekdays need 1 CNA on day shift');
   assert.equal(over(), 1);
@@ -157,7 +159,7 @@ test('"cancel that" never undoes: with no preview waiting it points at Undo and 
   const after = world();
   assert.equal(
     (await send('Cancel that')).reply,
-    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on".',
+    'No preview is waiting, so there\'s nothing to cancel. Applied changes stay until you undo them: Undo takes back "Day CNA 2 → 3 every Saturday and Sunday, from Wed Dec 16 on".',
   );
   assert.deepEqual(world(), after);
 });
@@ -262,7 +264,7 @@ test('asking to fill a rule that already matches still fills its openings', asyn
 });
 
 test('a certified minimum counts who holds the certification, not how their post was tagged', async () => {
-  const { send, world } = await demo();
+  const { send, world } = await demo(MONDAY);
   const tue = '2026-12-15';
   const cell = () => coverageOn(world(), tue).find((c) => c.shift === 'evening' && c.role === 'CNA');
 
@@ -453,12 +455,12 @@ test('leave comes off however the manager puts it', async () => {
   }
 });
 
-test('a fill that names no past day starts today, and a rule says which weeks it changes', async () => {
+test('a fill starts today, a day already past is never filled, and a rule says when it starts', async () => {
   const { send } = await demo();
   const rule = await send('Weekdays need 3 CNAs on day shift');
   assert.match(
     rule.reply,
-    /from Mon Dec 14 on\. .*It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after\.$/,
+    /from Wed Dec 16 on\. Takes effect Wed Dec 16; days before it keep what they needed\. Dec 14 – 20: adds 3 CNA posts, 3 open\. Dec 21 – 27: adds 5 CNA posts, 5 open\. Every week after changes the same way\.$/,
   );
   const rest = await send('Fill the rest of the week');
   const dates = rest.messages.at(-1)?.change?.diff.added.map((a) => a.date) ?? [];
@@ -467,16 +469,13 @@ test('a fill that names no past day starts today, and a rule says which weeks it
     dates.every((d) => d >= '2026-12-16'),
     dates.join(),
   );
-  assert.match(
-    rest.reply,
-    /Mon Dec 14 – Tue Dec 15 have passed, so 2 open shifts stay as worked; name the day to fill it anyway\./,
-  );
-  // Naming the past day is a correction, and it is filled.
+  // A day already past is a record: it isn't filled, even when named.
   const monday = await send('Fill Monday');
-  assert.deepEqual(
-    [...new Set(monday.messages.at(-1)?.change?.diff.added.map((a) => a.date))],
-    ['2026-12-14'],
+  assert.equal(
+    monday.reply,
+    'Mon Dec 14 has passed, so it stays as worked. To record who worked, name them: "Put Ben on Mon Dec 14 day".',
   );
+  assert.equal(monday.messages.at(-1)?.change, null);
 });
 
 test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothing moves', async () => {

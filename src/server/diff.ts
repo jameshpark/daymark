@@ -1,5 +1,7 @@
 import { diffSchema, type Diff } from '../domain/api';
+import { daysFrom } from '../domain/dates';
 import type { Edit, IsoDate, RuleChange } from '../domain/model';
+import { withRule } from '../scheduler/coverage';
 import type { Store } from './db';
 import * as repo from './repo';
 
@@ -28,7 +30,12 @@ export function applyDiff(store: Store, diff: Diff): void {
 }
 
 function saveAfter(store: Store, r: RuleChange): void {
-  repo.saveRule(store, { weekday: r.weekday, shift: r.shift, role: r.role, ...r.after });
+  const rules = withRule(repo.loadWorld(store).rules, r);
+  repo.replaceRules(
+    store,
+    r,
+    rules.filter((x) => x.weekday === r.weekday && x.shift === r.shift && x.role === r.role),
+  );
 }
 
 export function invertDiff(diff: Diff): Diff {
@@ -41,13 +48,26 @@ export function invertDiff(diff: Diff): Diff {
   };
 }
 
-/** The earliest date a diff touches. Rules are per weekday, so they have none. */
+/**
+ * The earliest day a diff changes. Leave counts by the days it actually adds or
+ * takes away: splitting a stretch rewrites its row, but the days kept are unchanged.
+ */
 export function earliestDate(diff: Diff): IsoDate | null {
   const dates = [
     ...[...diff.added, ...diff.removed].map((a) => a.date),
-    ...[...diff.absencesAdded, ...diff.absencesRemoved].map((a) => a.start),
+    ...changedLeave(diff),
+    ...diff.rules.map((r) => r.from),
   ];
   return dates.sort()[0] ?? null;
+}
+
+/** Days someone is away on one side of the diff and not the other. */
+function changedLeave(diff: Diff): IsoDate[] {
+  const days = (rows: Diff['absencesAdded']) =>
+    rows.flatMap((a) => daysFrom(a.start, a.end).map((d) => `${a.staffId} ${a.kind} ${d}`));
+  const [was, now] = [days(diff.absencesRemoved), days(diff.absencesAdded)];
+  const only = (a: string[], b: string[]) => a.filter((key) => !b.includes(key));
+  return [...only(was, now), ...only(now, was)].map((key) => key.slice(-10));
 }
 
 /** What `edit` would write, with placeholder ids for the rows it adds. A preview shows this and Apply compares against it. */

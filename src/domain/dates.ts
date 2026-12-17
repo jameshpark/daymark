@@ -27,6 +27,13 @@ export function weekDates(weekStart: IsoDate): IsoDate[] {
   return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 }
 
+/** Every date from `start` to `end`, both included. */
+export function daysFrom(start: IsoDate, end: IsoDate): IsoDate[] {
+  return Array.from({ length: Math.max(0, dayNumber(end) - dayNumber(start) + 1) }, (_, i) =>
+    addDays(start, i),
+  );
+}
+
 export function dayName(date: IsoDate): string {
   return WEEKDAY_NAMES[weekdayOf(date) - 1] ?? '';
 }

@@ -83,12 +83,15 @@ export type AbsenceDraft = Omit<Absence, 'id'>;
 
 /**
  * Staffing for one role on one weekday shift: `total` people, of whom `skilled`
- * must hold `skill`. "3 CNAs, 1 with memory care" is total 3, skilled 1.
+ * must hold `skill`. "3 CNAs, 1 with memory care" is total 3, skilled 1. It holds
+ * from its `from` date until a later rule for the same weekday shift and role takes over,
+ * so a change never rewrites what earlier days needed.
  */
 export interface CoverageRule {
   weekday: Weekday;
   shift: Shift;
   role: Role;
+  from: IsoDate;
   total: number;
   skill: Skill | null;
   skilled: number;
@@ -137,10 +140,12 @@ export function postOf(a: Post): Post {
 
 export type RuleCounts = Pick<CoverageRule, 'total' | 'skill' | 'skilled'>;
 
+/** New counts for one weekday shift and role from `from` on; `before` is what held on that date. */
 export interface RuleChange {
   weekday: Weekday;
   shift: Shift;
   role: Role;
+  from: IsoDate;
   before: RuleCounts;
   after: RuleCounts;
 }
