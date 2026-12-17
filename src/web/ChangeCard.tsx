@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
-import { formatDates } from '../domain/dates';
+import { formatRange } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
@@ -53,8 +53,7 @@ export function ChangeCard({ diff, gaps, staff, gapState, preview }: Props) {
     const person = staff.find((s) => s.id === staffId);
     return person ? shortName(person) : staffId;
   };
-  const away = (a: Absence) =>
-    `${name(a.staffId)} ${ABSENCE_PHRASE[a.kind]} ${formatDates([a.start, a.end])}`;
+  const away = (a: Absence) => `${name(a.staffId)} ${ABSENCE_PHRASE[a.kind]} ${formatRange(a.start, a.end)}`;
   const outFor = (a: Assignment) =>
     diff?.absencesAdded.find((x) => x.staffId === a.staffId && x.start <= a.date && a.date <= x.end);
 

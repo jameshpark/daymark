@@ -1,5 +1,5 @@
 import type { ScheduleView, StaffView } from '../domain/api';
-import { formatDates, formatWeekdays } from '../domain/dates';
+import { formatRange, formatWeekdays } from '../domain/dates';
 import {
   ABSENCE_LABEL,
   EMPLOYMENT_LABEL,
@@ -84,7 +84,7 @@ function Member({ person, role, away }: { person: StaffView; role: Role; away: A
         {away.map((a) => (
           <span key={a.id} className="away-note">
             <br />
-            {ABSENCE_LABEL[a.kind]} {formatDates([a.start, a.end])}
+            {ABSENCE_LABEL[a.kind]} {formatRange(a.start, a.end)}
           </span>
         ))}
       </small>

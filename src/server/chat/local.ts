@@ -1,4 +1,4 @@
-import { addDays, dayNumber, formatDates, formatDay, formatShift } from '../../domain/dates';
+import { addDays, dayNumber, formatDates, formatDay, formatShift, runsOf } from '../../domain/dates';
 import {
   ROLE_LABEL,
   ROLES,
@@ -624,18 +624,6 @@ function listOpen(scope: Scope): Interpretation {
   if (!scope.datesNamed) return call('list_open', only);
   const [start = '', end = start] = [scope.dates[0], scope.dates.at(-1)];
   return call('list_open', { start, ...(end !== start ? { end } : {}), ...only });
-}
-
-/** Runs of consecutive dates. */
-function runsOf(dates: readonly IsoDate[]): IsoDate[][] {
-  const runs: IsoDate[][] = [];
-  for (const date of dates) {
-    const run = runs.at(-1);
-    const last = run?.at(-1);
-    if (run && last && dayNumber(date) - dayNumber(last) === 1) run.push(date);
-    else runs.push([date]);
-  }
-  return runs;
 }
 
 function attempt(build: () => Interpretation | null): Interpretation | null {

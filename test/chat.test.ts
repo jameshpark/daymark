@@ -212,6 +212,18 @@ test('the suggested fix leaves out the backfill when the move frees a post nobod
   assert.deepEqual(openPosts(world(), ['2026-12-20']), []);
 });
 
+test('"Fill Monday and Wednesday next week" names exactly the days it filled', async () => {
+  const { send, world } = await demo();
+  const fill = await send('Fill Monday and Wednesday next week');
+  assert.match(fill.reply, /^Filled \d+ of \d+ open shifts, Mon Dec 21 and Wed Dec 23\.$/);
+  const dates = new Set(fill.messages.at(-1)?.change?.diff.added.map((a) => a.date));
+  assert.deepEqual([...dates].sort(), ['2026-12-21', '2026-12-23']);
+  assert.equal(
+    world().assignments.some((a) => a.date === '2026-12-22'),
+    false,
+  );
+});
+
 test('asking to fill a rule that already matches still fills its openings', async () => {
   const { send, world } = await demo();
   await send('Weekends need 3 CNAs on day shift');
