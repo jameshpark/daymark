@@ -13,7 +13,7 @@ Model first was run three times per default model at revision 604496b on Dec 17,
 
 - **Previews and jobs** are scored by the eval itself. After Apply, the rows that changed in the schedule (`changedRows` in `test/table.ts`) must be exactly the rows expected: the same people, posts, dates, certifications, rule start dates and usual days. A job is done when every step's Apply writes its expected rows and nothing is written before an Apply.
 - **Every other reply** gets one verdict from a reader: right, asked when it could have acted, a question that doesn't name the options, wrong answer, or missed. The replies are shuffled into a sheet with route, model and run stripped, and the key is kept in a separate file.
-- **By the earlier wording** scores the same run against an earlier table, which required each reply to contain the grammar's own words. It's kept so the two scores can be compared.
+- **By the grammar's wording** scores the same run against a table that requires each reply to contain the grammar's own words.
 
 The eval also reads each reply mechanically, by whether the expected facts and options appear in its text or choices. That can't tell a missed request from a wrong answer, so the misses below are leads for the reader, not verdicts.
 
@@ -21,19 +21,19 @@ The eval also reads each reply mechanically, by whether the expected facts and o
 
 Each cell lists the three runs.
 
-| Model           | Right of 100, read | Right of 100 by the earlier wording | Previews right of 54 | Wrong previews | Jobs of 7 | Writes before Apply | Fallbacks | Median, p90 per typed turn | Tokens per typed turn         |
-| --------------- | ------------------ | ----------------------------------- | -------------------- | -------------- | --------- | ------------------- | --------- | -------------------------- | ----------------------------- |
-| claude-opus-5-5 | to be read         | 82, 82, 81                          | 47, 47, 47           | 0, 0, 0        | 7, 7, 7   | 0                   | 0         | 1.7 s, 3.1 to 3.2 s        | 14,979 (13,196 cached)        |
-| gpt-6.3-astra   | to be read         | 82, 82, 81                          | 47, 47, 46           | 0, 0, 0        | 7, 7, 7   | 0                   | 0         | 1.8 to 1.9 s, 2.3 to 2.4 s | 8,379 (8,265 to 8,336 cached) |
+| Model           | Right of 100, outcome | Right of 100, grammar's wording | Previews right of 54 | Wrong previews | Jobs of 7 | Writes before Apply | Fallbacks | Median, p90 per typed turn | Tokens per typed turn         |
+| --------------- | --------------------- | ------------------------------- | -------------------- | -------------- | --------- | ------------------- | --------- | -------------------------- | ----------------------------- |
+| claude-opus-5-5 | to be read            | 82, 82, 81                      | 47, 47, 47           | 0, 0, 0        | 7, 7, 7   | 0                   | 0         | 1.7 s, 3.1 to 3.2 s        | 14,979 (13,196 cached)        |
+| gpt-6.3-astra   | to be read            | 82, 82, 81                      | 47, 47, 46           | 0, 0, 0        | 7, 7, 7   | 0                   | 0         | 1.8 to 1.9 s, 2.3 to 2.4 s | 8,379 (8,265 to 8,336 cached) |
 
 Each run made 117 model calls. The reader's sheet holds 349 replies (174 from claude-opus-5-5, 175 from gpt-6.3-astra), 166 of them distinct.
 
 Grammar first, measured at revision 57acbf7:
 
-| Model           | Right of 100, read | Right of 100 by the earlier wording | Previews right of 54 | Wrong previews | Jobs of 7 | Writes before Apply | Median, p90 per typed turn | Tokens per typed turn |
-| --------------- | ------------------ | ----------------------------------- | -------------------- | -------------- | --------- | ------------------- | -------------------------- | --------------------- |
-| claude-opus-5-5 | 80, 79, 80         | 97, 96, 96                          | 48, 47, 48           | 1, 1, 1        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.3 s         | 2,950                 |
-| gpt-6.3-astra   | 78, 79, 78         | 95, 96, 95                          | 46, 47, 46           | 2, 2, 2        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.2 s         | 1,623                 |
+| Model           | Right of 100, outcome | Right of 100, grammar's wording | Previews right of 54 | Wrong previews | Jobs of 7 | Writes before Apply | Median, p90 per typed turn | Tokens per typed turn |
+| --------------- | --------------------- | ------------------------------- | -------------------- | -------------- | --------- | ------------------- | -------------------------- | --------------------- |
+| claude-opus-5-5 | 80, 79, 80            | 97, 96, 96                      | 48, 47, 48           | 1, 1, 1        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.3 s         | 2,950                 |
+| gpt-6.3-astra   | 78, 79, 78            | 95, 96, 95                      | 46, 47, 46           | 2, 2, 2        | 3, 3, 3   | 0                   | 3 ms, 2.0 to 2.2 s         | 1,623                 |
 
 ## Where the mechanical reading marks a miss
 
@@ -67,7 +67,7 @@ npx tsx scripts/eval.ts --runs 3 --route model-first --wording out/wording --col
 npx tsx scripts/eval.ts --anonymize out/sheet/replies.jsonl out/model-first.json
 ```
 
-The first three lines build the earlier wording table. The last writes the shuffled sheet for a reader, with `key.json` and `mechanical.json` beside it.
+The first three lines build the grammar's-wording table from revision a0c0bb5. The last writes the shuffled sheet for a reader, with `key.json` and `mechanical.json` beside it.
 
 Grammar first runs from a worktree at revision 57acbf7 with [grammar-first-57acbf7.patch](grammar-first-57acbf7.patch), which adds the eval and the jobs to that revision:
 
