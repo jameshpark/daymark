@@ -117,14 +117,14 @@ test('undo reverses exactly the latest edit, names it, then walks back', async (
   const swapped = snapshot(store);
   send(store, 'Bo Monday night', write('Bo Test on Mon Dec 14 night', addOn(MON, 'bo')));
 
-  const first = send(store, 'undo', { kind: 'undo' });
+  const first = send(store, 'undo', { kind: 'undo', from: MON });
   assert.equal(first.messages.at(-1)?.text, 'Undid: Bo Test on Mon Dec 14 night.');
   assert.deepEqual(snapshot(store), swapped);
 
-  send(store, 'undo', { kind: 'undo' });
+  send(store, 'undo', { kind: 'undo', from: MON });
   assert.deepEqual(snapshot(store), original, 'the swap is reversed with the original row ids');
 
-  const none = send(store, 'undo', { kind: 'undo' });
+  const none = send(store, 'undo', { kind: 'undo', from: MON });
   assert.equal(none.ok, false);
   assert.equal(none.messages.at(-1)?.text, "There's nothing to undo.");
 });
@@ -138,7 +138,7 @@ test('undo removes an absence that came without any shift changes', async () => 
     return write(plan.summary, plan.edit);
   });
   assert.equal(repo.loadWorld(store).absences.length, 1);
-  send(store, 'undo', { kind: 'undo' });
+  send(store, 'undo', { kind: 'undo', from: MON });
   assert.deepEqual(repo.loadWorld(store).absences, []);
 });
 
@@ -156,6 +156,6 @@ test('the transcript, cards, undo target and schedule survive a restart', async 
   assert.deepEqual(repo.listMessages(reopened), transcript);
   assert.deepEqual(snapshot(reopened), schedule);
   assert.equal(repo.undoTarget(reopened)?.summary, 'Ana Test on Mon Dec 14 night');
-  send(reopened, 'undo that', { kind: 'undo' });
+  send(reopened, 'undo that', { kind: 'undo', from: MON });
   assert.ok(!repo.loadWorld(reopened).assignments.some((a) => a.date === MON));
 });

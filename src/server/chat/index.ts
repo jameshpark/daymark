@@ -72,7 +72,8 @@ export async function respond(
     CANCEL.test(message) &&
     lastReplyChange(store) !== null &&
     lastReplyChange(store) === undoTarget(store)?.id;
-  if (UNDO.test(message) || cancelsChange) return runTurn(store, turn, () => ({ kind: 'undo' }));
+  if (UNDO.test(message) || cancelsChange)
+    return runTurn(store, turn, () => ({ kind: 'undo', from: ctx.from }));
   if (isNegated(message)) {
     return runTurn(store, turn, () => ({ kind: 'reply', ok: true, text: "OK, I won't change anything." }));
   }

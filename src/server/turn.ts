@@ -1,14 +1,16 @@
 import type { ChatResponse, Details, HandledBy } from '../domain/api';
-import type { Edit, World } from '../domain/model';
+import { formatWeek, weekStartOf } from '../domain/dates';
+import type { Edit, IsoDate, World } from '../domain/model';
 import type { Store } from './db';
-import { applyDiff, applyEdit, invertDiff, isEmptyEdit } from './diff';
+import { applyDiff, applyEdit, earliestDate, invertDiff, isEmptyEdit } from './diff';
 import * as repo from './repo';
 
 /** What a message comes to once it's been understood and planned against the current schedule. */
 export type Outcome =
   | { kind: 'reply'; ok: boolean; text: string; details?: Details }
   | { kind: 'write'; summary: string; edit: Edit; text: string; details?: Details }
-  | { kind: 'undo' };
+  /** `from` is the first editable date; undo leaves closed weeks as worked. */
+  | { kind: 'undo'; from: IsoDate };
 
 export interface TurnInput {
   message: string;
@@ -66,17 +68,25 @@ export function runTurn(store: Store, input: TurnInput, decide: (world: World) =
             });
         say(outcome.text, change?.id ?? null, outcome.details);
       } else {
-        ok = undo(store, say);
+        ok = undo(store, outcome.from, say);
       }
     }
     return { ok, messages: repo.listMessages(store, userId - 1), head: repo.headChange(store) };
   });
 }
 
-function undo(store: Store, say: (text: string, changeId: number | null) => void): boolean {
+function undo(store: Store, from: IsoDate, say: (text: string, changeId: number | null) => void): boolean {
   const target = repo.undoTarget(store);
   if (!target) {
     say("There's nothing to undo.", null);
+    return false;
+  }
+  const earliest = earliestDate(target.diff);
+  if (earliest && earliest < from) {
+    say(
+      `"${target.summary}" changed ${formatWeek(weekStartOf(earliest))}, which is closed, so it stays.`,
+      null,
+    );
     return false;
   }
   const diff = invertDiff(target.diff);

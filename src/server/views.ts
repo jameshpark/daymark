@@ -6,6 +6,7 @@ import { coverageOn, openPosts } from '../scheduler/coverage';
 import { describeCandidate, rank } from '../scheduler/rank';
 import { describeRepair, findRepair, noRepair, repairCommand } from '../scheduler/repair';
 import type { Store } from './db';
+import { earliestDate } from './diff';
 import { headChange, loadWorld, undoTarget } from './repo';
 import { COMMUNITY } from './seed';
 
@@ -20,7 +21,9 @@ export function scheduleView(store: Store, requested: IsoDate | null, today: Iso
   const week = wanted < first ? first : wanted > last ? last : wanted;
   const days = weekDates(week);
   const closed = week < from;
-  const undo = undoTarget(store);
+  const target = undoTarget(store);
+  // An edit in a week that has since closed can't be undone; undo refuses it too.
+  const undo = target && (earliestDate(target.diff) ?? from) >= from ? target : null;
 
   const cells: CellView[] = days.flatMap((date) =>
     coverageOn(world, date).map((c) => ({

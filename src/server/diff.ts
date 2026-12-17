@@ -1,5 +1,5 @@
 import type { Diff } from '../domain/api';
-import type { Edit, RuleChange } from '../domain/model';
+import type { Edit, IsoDate, RuleChange } from '../domain/model';
 import type { Store } from './db';
 import * as repo from './repo';
 
@@ -38,6 +38,15 @@ export function invertDiff(diff: Diff): Diff {
     absencesRemoved: diff.absencesAdded,
     rules: diff.rules.map((r) => ({ ...r, before: r.after, after: r.before })),
   };
+}
+
+/** The earliest date a diff touches. Rules are per weekday, so they have none. */
+export function earliestDate(diff: Diff): IsoDate | null {
+  const dates = [
+    ...[...diff.added, ...diff.removed].map((a) => a.date),
+    ...[...diff.absencesAdded, ...diff.absencesRemoved].map((a) => a.start),
+  ];
+  return dates.sort()[0] ?? null;
 }
 
 export function isEmptyEdit(edit: Edit): boolean {

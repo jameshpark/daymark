@@ -303,22 +303,23 @@ export const OPERATIONS = {
     description: 'Reverse the most recent change that has not been undone.',
     readOnly: false,
     input: z.object({}),
-    run: () => ({ kind: 'undo' }),
+    run: (_world, _input, ctx) => ({ kind: 'undo', from: ctx.from }),
   }),
 
   who_is_working: operation({
     description: 'Answer who is working on a date, optionally one shift, and who is out.',
     readOnly: true,
     input: z.object({ date, shift: shiftSchema.optional() }),
-    run: (world, input) => {
+    run: (world, input, ctx) => {
       const coverage = coverageOn(world, input.date);
+      const closed = input.date < ctx.from;
       const text = SHIFTS.filter((shift) => !input.shift || shift === input.shift).flatMap((shift) => {
         const here = coverage.filter((c) => c.shift === shift);
         const people = here.flatMap((c) =>
           c.assigned.map((a) => `${nameOf(world, a.staffId)} (${postLabel(a)})`),
         );
         const open = here
-          .filter((c) => c.openSkilled + c.openGeneral > 0)
+          .filter((c) => !closed && c.openSkilled + c.openGeneral > 0)
           .map((c) => `${c.openSkilled + c.openGeneral} ${ROLE_LABEL[c.role]} open`);
         const all = [...people, ...open];
         return all.length ? [`${SHIFT_INFO[shift].label}: ${all.join(', ')}.`] : [];
@@ -346,7 +347,8 @@ export const OPERATIONS = {
       absent: name.optional(),
       candidate: name.optional(),
     }),
-    run: (world, input) => {
+    run: (world, input, ctx) => {
+      editable(ctx, [input.date]);
       const { post, others } = postToCover(world, input);
       const bookings = new Bookings(others);
       const ranking = rank(bookings, others.staff, post);
@@ -369,7 +371,11 @@ export const OPERATIONS = {
     run: (world, input, ctx) => {
       const dates = input.start ? span(input.start, input.end) : weekDates(ctx.week);
       const bookings = new Bookings(world);
-      const posts = openPosts(world, dates);
+      // A closed week shows what was worked, as on the grid: nothing in it is open.
+      const posts = openPosts(
+        world,
+        dates.filter((d) => d >= ctx.from),
+      );
       if (!posts.length) return reply(`Nothing is open ${formatDates(dates)}.`);
       const lines = posts.map(
         (p) => `• ${describePost(p)}: ${explainGap(world.staff, p, rank(bookings, world.staff, p))}`,
