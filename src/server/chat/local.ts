@@ -305,12 +305,7 @@ function replace(p: Parts): Interpretation | null {
     `Which day is that for ${staff}?`,
     (d) => `Take ${staff} off ${d}${shift ? ` ${shift}` : ''}${to ? ` and have ${to} cover` : ''}`,
   );
-  return call('replace', {
-    staff,
-    date,
-    ...(shift ? { shift } : {}),
-    ...(to ? { replacement: to } : {}),
-  });
+  return call('replace', { staff, date, ...(shift ? { shift } : {}), ...(to ? { replacement: to } : {}) });
 }
 const TAKER = ` ${ASKS}(?<to>${N})(?: (?:to|can|will|should))?(?: (?:${DOING}|on it|instead|in))?${FOR_THEM}`;
 command(`^give (?<who>${N}) 's (?:shift )?(?<when>${WHEN}) to (?<to>${N})$`, replace);
@@ -402,11 +397,7 @@ function exactDates(dates: readonly IsoDate[], draft: (days: string) => string) 
       runs.length <= 4 ? runs.map((r) => ({ label: r, message: draft(r) })) : [],
     );
   }
-  return {
-    start,
-    ...(end !== start ? { end } : {}),
-    ...(between.length > dates.length ? { weekdays } : {}),
-  };
+  return { start, ...(end !== start ? { end } : {}), ...(between.length > dates.length ? { weekdays } : {}) };
 }
 
 const FILL_WORD =

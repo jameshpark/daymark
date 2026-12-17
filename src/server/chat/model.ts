@@ -89,10 +89,7 @@ export async function translate(
       ? `Earlier messages, already handled:\n${turn.history.map((text) => `- ${text}`).join('\n')}\n\nNew message:\n${turn.message}`
       : turn.message,
     tools,
-    providerOptions: {
-      anthropic: { disableParallelToolUse: true },
-      openai: { parallelToolCalls: false },
-    },
+    providerOptions: { anthropic: { disableParallelToolUse: true }, openai: { parallelToolCalls: false } },
     maxRetries: 1,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
   });

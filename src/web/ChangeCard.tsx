@@ -99,12 +99,7 @@ export function ChangeCard({
       if (state === 'removed')
         return { key, tone: 'filled' as const, text: `Requirement removed since: ${post}` };
       const label = { open: 'Still open', unknown: 'Left open', projected: 'Would stay open' }[state];
-      return {
-        key,
-        tone: 'open' as const,
-        text: `${label}: ${post}`,
-        why: g.reason,
-      };
+      return { key, tone: 'open' as const, text: `${label}: ${post}`, why: g.reason };
     }),
     ...(diff?.absencesAdded ?? []).map((a) => ({ key: `a${a.id}`, tone: 'add' as const, text: away(a) })),
     ...(diff?.absencesRemoved ?? []).map((a) => ({

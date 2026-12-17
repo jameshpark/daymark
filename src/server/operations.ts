@@ -1070,10 +1070,7 @@ export const OPERATIONS = {
     description:
       'Answer who is working on each date asked about (every day of a range, or only the days named), optionally one shift, and who is out.',
     readOnly: true,
-    input: z.strictObject({
-      dates: z.array(date).min(1).max(7),
-      shift: shiftSchema.optional(),
-    }),
+    input: z.strictObject({ dates: z.array(date).min(1).max(7), shift: shiftSchema.optional() }),
     run: (world, input, ctx) =>
       reply(
         [...new Set(input.dates)]
