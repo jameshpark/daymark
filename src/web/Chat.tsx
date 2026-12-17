@@ -89,14 +89,9 @@ export function Chat({
   const latestChange = messages.findLastIndex((m) => m.change);
   const stale = outOfDate(messages.flatMap((m) => (m.change ? [m.change] : [])));
   const live = pendingProposal(messages)?.id;
-  const handler = (m: MessageView, i: number) => {
-    const asked = messages[i - 1];
-    // Apply and Cancel are buttons, not something anything had to read.
-    if (asked?.details.pressed) return null;
-    if (m.handledBy === 'fallback') return m.details.fallback ?? 'Local interpreter';
-    if (m.handledBy === 'model') return `Read by ${mode?.kind === 'model' ? mode.label : 'the model'}`;
-    return m.handledBy === 'local' ? 'Read by the local interpreter' : null;
-  };
+  // The header names who reads messages; a reply says so only when that reader was down.
+  const handler = (m: MessageView) =>
+    m.handledBy === 'fallback' ? (m.details.fallback ?? 'Local interpreter') : null;
 
   return (
     <aside>
@@ -162,7 +157,7 @@ export function Chat({
                     messages.slice(i + 1).flatMap((l) => (l.change ? [l.change] : [])),
                   ),
               )}
-              handler={handler(m, i)}
+              handler={handler(m)}
               schedule={schedule}
               gapState={(g) => gapNow(schedule, messages, g, i)}
               busy={!!pending}
