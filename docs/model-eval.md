@@ -7,6 +7,8 @@ Two routes, three runs per default model, Dec 17, 2026. Both providers served th
 - **Grammar first** (revision 57acbf7): the grammar reads every message, and the model gets only what it can't read in full (26 of the 100 rows).
 - **Model first** (revision e2d10d7): the model reads every typed message, with the team, the week, open asks and the waiting preview. The grammar reads only Apply, Cancel, Undo and the app's own commands.
 
+Two changes came after the model-first run: a question the model reads is only answered, and a choice the model offers goes back to it. No row that expects a change is one the grammar reads as a question, and the two rows that send an offered choice got the same results in three more runs per model.
+
 | Route         | Model           | Right, of 100 | Previews you'd cancel | Missed commands | Wrong answers | Jobs complete, of 7 | Writes before Apply | Median, p90 per typed turn | Tokens per typed turn |
 | ------------- | --------------- | ------------- | --------------------- | --------------- | ------------- | ------------------- | ------------------- | -------------------------- | --------------------- |
 | Grammar first | claude-opus-5-5 | 96, 96, 96    | 1, 1, 1               | 2, 2, 2         | 1, 1, 1       | 3, 3, 3             | 0                   | 3 ms, 2.0 to 2.1 s         | 2,835                 |
