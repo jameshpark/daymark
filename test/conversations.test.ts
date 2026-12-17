@@ -5,7 +5,7 @@ import { outOfDate, whoToTell } from '../src/domain/tell';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
 import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
-import { weekToShow } from '../src/web/ui';
+import { datesLine, weekToShow } from '../src/web/ui';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
 
@@ -611,6 +611,9 @@ test("undoing a draft week's first fill tells nobody they're off, and the screen
   assert.ok(diff && diff.removed.length > 20);
   assert.deepEqual(whoToTell(diff, staff, '2026-12-16', undone.details.unannounced).notices, []);
   assert.equal(weekToShow(undone.change, MON), MON);
+  // The card says the dates aren't on screen, once.
+  assert.equal(datesLine(diff, MON), 'Dates: Dec 21 – 27, not on screen');
+  assert.equal(datesLine(diff, '2026-12-21'), 'Dates: Dec 21 – 27');
   // The fill itself moved the screen to the week it filled.
   assert.equal(applied.change && weekToShow(applied.change, MON), '2026-12-21');
 

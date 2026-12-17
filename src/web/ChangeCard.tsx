@@ -1,15 +1,7 @@
 import { Copy } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Details, Diff, StaffView } from '../domain/api';
-import {
-  addDays,
-  formatDates,
-  formatDay,
-  formatRange,
-  formatWeek,
-  runsOf,
-  weekStartOf,
-} from '../domain/dates';
+import { formatDay, formatRange } from '../domain/dates';
 import {
   ABSENCE_PHRASE,
   ROLE_LABEL,
@@ -22,6 +14,7 @@ import {
 } from '../domain/model';
 import { describePost, describeUsual, plural, shortName } from '../domain/text';
 import { messagesText, whoToTell } from '../domain/tell';
+import { datesLine } from './ui';
 
 type Tone = 'add' | 'remove' | 'rule' | 'open' | 'filled';
 const MARK: Record<Tone, string> = { add: '+', remove: '−', rule: '±', open: '!', filled: '✓' };
@@ -142,7 +135,7 @@ export function ChangeCard({
     })),
   ];
   const shown = expanded ? lines : lines.slice(0, COLLAPSED);
-  const dates = diff && week ? reach(diff, week) : null;
+  const dates = diff && week ? datesLine(diff, week) : null;
 
   return (
     <div className={preview ? 'card preview' : 'card'}>
@@ -178,27 +171,6 @@ export function ChangeCard({
       )}
     </div>
   );
-}
-
-/** The days a change touches, and the other weeks among them, which the calendar isn't showing. */
-function reach(diff: Diff, week: string): string | null {
-  const days = [
-    ...diff.added.map((a) => a.date),
-    ...diff.removed.map((a) => a.date),
-    ...[...diff.absencesAdded, ...diff.absencesRemoved].flatMap(({ start, end }) => {
-      const span: string[] = [];
-      for (let d = start; d <= end; d = addDays(d, 1)) span.push(d);
-      return span;
-    }),
-  ];
-  const dated = [...new Set(days)].sort();
-  const [first, last] = [dated[0], dated.at(-1)];
-  if (!first || !last) return null;
-  const others = [...new Set(dated.map(weekStartOf))].filter((w) => w !== week);
-  const when = runsOf(dated).length > 3 ? formatRange(first, last) : formatDates(dated);
-  return others.length
-    ? `Dates: ${when}, including the week of ${others.map(formatWeek).join(' and ')}, not on screen`
-    : `Dates: ${when}`;
 }
 
 /** Who has to hear about a change, or whom to ask, and the messages to copy. The app sends nothing. */
