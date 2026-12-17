@@ -133,7 +133,7 @@ function situation(world: World, ctx: Context, pending: Proposal | null, lastRep
     `Away this week: ${away.join('; ') || 'nobody'}`,
     `Asks on record: ${asks.join('; ') || 'none'}`,
     ctx.opened.length
-      ? `The newest change left open: ${ctx.opened.map(describePost).join('; ')}. In a cover question, "it", "her shift" or "that shift" means ${ctx.opened.length > 1 ? 'one of these: ask which' : 'that post'}.`
+      ? `The newest change left open: ${ctx.opened.map(describePost).join('; ')}. In a cover question or a fill request, "it", "her shift" or "that shift" means ${ctx.opened.length > 1 ? 'one of these: ask which' : 'that post'}.`
       : 'The newest change left nothing open.',
     `Proven shortages (more posts than people who could possibly work them, so asking and moving can't close them; outside_cover drafts a request): ${short.join(' ') || 'none'}`,
     pending

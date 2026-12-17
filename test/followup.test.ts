@@ -78,7 +78,7 @@ test('the model is told which post the newest change left open', async () => {
   await asked.say('who could I get for her shift');
   assert.match(
     systems.at(-1) ?? '',
-    /^The newest change left open: Sat Dec 19 day CNA · memory care\. In a cover question, "it", "her shift" or "that shift" means that post\.$/m,
+    /^The newest change left open: Sat Dec 19 day CNA · memory care\. In a cover question or a fill request, "it", "her shift" or "that shift" means that post\.$/m,
   );
   // Who is out and when, never the kind of leave.
   const away = /^Away this week: (.*)$/m.exec(systems.at(-1) ?? '')?.[1] ?? '';
@@ -253,4 +253,33 @@ test('what the app wrote reaches the model with no reason for leave; what the ma
   assert.match(user, /New message:\\nHow about Monday\?/);
   const appWritten = `${situation}\n${user.replace('Tessa is sick, is she working Sunday?', '')}`;
   assert.doesNotMatch(appWritten, /sick|pto|personal/i);
+});
+
+test('"fill it" fills what the newest change left open, and asks when that is several or nothing', async () => {
+  const added = (reply: {
+    details: {
+      proposal?: { diff: { added: { staffId: string; date: string; shift: string; role: string }[] } };
+    };
+  }) => (reply.details.proposal?.diff.added ?? []).map((a) => `${a.staffId} ${a.date} ${a.shift} ${a.role}`);
+  for (const message of ['and fill it', 'fill that opening', 'Fill them']) {
+    const c = await conversation();
+    await c.say('This Saturday day shift needs 3 CNAs');
+    c.apply();
+    const fill = await c.say(message);
+    assert.deepEqual(added(fill), ['lily-chen 2026-12-19 day CNA'], message);
+    assert.equal(fill.details.proposal?.diff.removed.length, 0, message);
+  }
+
+  const c = await conversation();
+  const nothing = await c.say('fill it');
+  assert.equal(nothing.details.proposal, undefined);
+  assert.match(nothing.text, /^Which shifts\?/);
+  await c.say('Maria is on PTO Thursday through Sunday');
+  c.apply();
+  const which = await c.say('fill it');
+  assert.equal(which.text, 'Which one: Thu Dec 17 day CNAs or Sat Dec 19 day CNAs?');
+  const saturday = await c.press(which, 'Fill Sat Dec 19 day CNAs');
+  assert.ok(added(saturday).every((a) => a.includes('2026-12-19 day CNA')));
+  // "Fill all that are left" is the week, not a reference.
+  assert.ok(added(await c.say('Fill all that are left')).some((a) => !a.includes('2026-12-19')));
 });

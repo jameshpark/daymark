@@ -18,6 +18,7 @@ import {
   postOf,
   type AbsenceKind,
   type IsoDate,
+  type Post,
   type Role,
   type Shift,
   type Skill,
@@ -474,12 +475,45 @@ function exactDates(dates: readonly IsoDate[], draft: (days: string) => string) 
   return { start, ...(end !== start ? { end } : {}), ...(between.length > dates.length ? { weekdays } : {}) };
 }
 
+/** "Fill it", "fill that opening": the posts just referred to, not the whole week. "Fill all that are left" isn't one. */
+const FILL_REF = /(?:^| )(?:it|them|those|that(?! (?:are|is|still|left)))(?: |$)/;
+const FILL_ALL = /(?:^| )(?:all|any|every|everything|rest|remaining|whole|entire|week's)(?: |$)/;
+
+/** "Fill it" after a change: the post it left open, or which of them when it left several. */
+function fillOpened(ctx: Context): Interpretation {
+  const shifts = ctx.opened.filter(
+    (p, i) =>
+      ctx.opened.findIndex((q) => q.date === p.date && q.shift === p.shift && q.role === p.role) === i,
+  );
+  const fill = (p: Post) => `Fill ${formatShift(p.date, p.shift)} ${ROLE_LABEL[p.role]}s`;
+  const [post, ...more] = shifts;
+  if (!post)
+    throw new Ask('Which shifts? Name them, like "Fill Saturday day CNAs", or say "Fill all open shifts".');
+  if (more.length)
+    throw new Ask(
+      `Which one: ${listOf(
+        shifts.map(fill).map((f) => f.replace(/^Fill /, '')),
+        'or',
+      )}?`,
+      shifts.map((p) => ({ label: fill(p), message: fill(p) })),
+    );
+  return call('fill', { start: post.date, shifts: [post.shift], roles: [post.role] });
+}
+
 const FILL_WORD =
   "(?:@d\\d+|@s\\d+|@r\\d+|open|all|any|every|shifts?|posts?|gaps?|holes?|openings?|spots?|slots?|positions?|unfilled|remaining|empty|uncovered|vacancies|vacant|on|for|in|of|at|and|&|with|up|out|schedule|draft|rest|everything|it|them|left|still|that|are|is|only|just|week's|whole|entire|people)";
 command(
   `^(?:(?:auto )?fill|autofill|auto-fill|refill|staff|cover|backfill|schedule)(?<tail>(?: ${FILL_WORD})*)$`,
   (p) => {
     const w = when(p, 'tail');
+    if (
+      !w.named &&
+      !w.shifts.length &&
+      !w.roles.length &&
+      FILL_REF.test(p.scope.shape) &&
+      !FILL_ALL.test(p.scope.shape)
+    )
+      return fillOpened(p.ctx);
     const only = `${w.shifts.length ? ` ${listOf(w.shifts)}` : ''}${w.roles.length ? ` ${listOf(w.roles.map((r) => `${ROLE_LABEL[r]}s`))}` : ''}`;
     return call('fill', {
       ...(w.dates.length ? exactDates(w.dates, (days) => `Fill${only} ${days}`) : { start: p.ctx.week }),
