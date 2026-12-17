@@ -726,7 +726,8 @@ function endLeave(p: Parts): Interpretation | null {
     );
   }
   const [start = '', end = start] = [w.dates[0], w.dates.at(-1)];
-  return call('end_leave', { staff, start, ...(end !== start ? { end } : {}) });
+  const kind = namedKind(p.scope);
+  return call('end_leave', { staff, start, ...(end !== start ? { end } : {}), ...(kind ? { kind } : {}) });
 }
 const AFTER_ALL = '(?: (?:after all|anymore|any more|then))?';
 for (const pattern of [

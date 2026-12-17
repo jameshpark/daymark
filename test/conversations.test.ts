@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { weekDates } from '../src/domain/dates';
 import { outOfDate } from '../src/domain/tell';
 import { coverageOn, openPosts } from '../src/scheduler/coverage';
-import { listMessages } from '../src/server/repo';
+import { insertAbsence, listMessages } from '../src/server/repo';
 import { inspectView, scheduleView } from '../src/server/views';
 import { conversation } from './conversation';
 import { MON } from './fixtures';
@@ -344,4 +344,66 @@ test("a who-to-tell draft goes out of date once a later change rewrites the same
   assert.equal(c.undo(), handoff?.summary);
   await c.say('Undo');
   assert.deepEqual([...outOfDate(changes())].sort(), [callout.id, handoff?.id].sort());
+});
+
+test('"cancel her PTO" refuses sick leave and names it, while "isn\'t out after all" takes it back', async () => {
+  const c = await conversation();
+  const pto = await c.say("Cancel Tessa's PTO Sunday");
+  assert.equal(
+    pto.text,
+    'Tessa Martin is logged out sick Sat Dec 19 – Sun Dec 20, not on PTO, so nothing changed. If Tessa isn\'t out at all, say "Tessa Martin isn\'t out Sun Dec 20 after all".',
+  );
+  assert.equal(c.pending(), null);
+  const back = await c.say("Tessa isn't out Sunday after all");
+  assert.equal(back.text, 'Tessa Martin is no longer out Sun Dec 20');
+  c.apply();
+  assert.deepEqual(
+    c
+      .world()
+      .absences.filter((a) => a.staffId === 'tessa-martin')
+      .map((a) => [a.start, a.end, a.kind]),
+    [['2026-12-19', '2026-12-19', 'sick']],
+  );
+});
+
+test('a day out after a night shift says the night stays booked and asks whether it needs cover', async () => {
+  const c = await conversation();
+  const out = await c.say('Kevin is out Saturday');
+  assert.equal(
+    out.details.notes?.at(-1),
+    "Kevin's Fri Dec 18 night ends at 7am Sat Dec 19 and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?",
+  );
+  assert.deepEqual(
+    out.details.choices?.map((x) => x.message),
+    ['Kevin Tran called out sick Fri Dec 18 through Sat Dec 19'],
+  );
+  // Instead of applying, the manager says the night needs cover too.
+  const both = await c.say(out.details.choices?.[0]?.message ?? '');
+  assert.equal(c.pending()?.id, both.id);
+  assert.deepEqual(
+    both.details.proposal?.diff.removed.map((a) => [a.staffId, a.date, a.shift]),
+    [['kevin-tran', '2026-12-18', 'night']],
+  );
+  c.apply();
+  assert.equal(c.holders('2026-12-18', 'night', 'CNA').includes('kevin-tran'), false);
+  assert.ok(c.holders('2026-12-18', 'night', 'CNA').includes('caleb-reed'));
+});
+
+test('undoing a split of leave that began in a closed week takes back only the day it freed', async () => {
+  const c = await conversation();
+  insertAbsence(c.store, { staffId: 'ben-hall', start: '2026-12-10', end: '2026-12-16', kind: 'pto' });
+  const ben = () =>
+    c
+      .world()
+      .absences.filter((a) => a.staffId === 'ben-hall')
+      .map((a) => [a.start, a.end, a.kind]);
+  await c.say("Ben isn't out Tuesday after all");
+  c.apply();
+  assert.deepEqual(ben(), [
+    ['2026-12-10', '2026-12-14', 'pto'],
+    ['2026-12-16', '2026-12-16', 'pto'],
+  ]);
+  const undo = await c.say('Undo');
+  assert.equal(undo.text, 'Undid: Ben Hall is no longer out Tue Dec 15.');
+  assert.deepEqual(ben(), [['2026-12-10', '2026-12-16', 'pto']]);
 });

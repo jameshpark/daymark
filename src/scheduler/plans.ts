@@ -252,10 +252,25 @@ export function planCallout(
  * longer stretch outside it. Nothing else moves: whoever covered keeps the shift,
  * and the person is simply bookable again.
  */
-export function planEndLeave(world: World, staff: Staff, start: IsoDate, end: IsoDate): Plan {
+export function planEndLeave(
+  world: World,
+  staff: Staff,
+  start: IsoDate,
+  end: IsoDate,
+  kind: AbsenceKind | null = null,
+): Plan {
   const when = span(start, end);
   const logged = world.absences.filter((a) => a.staffId === staff.id && a.start <= end && start <= a.end);
   if (!logged.length) return refuse(`${staff.name} isn't logged out ${when}.`);
+  // "Cancel her PTO" takes back PTO; leave recorded as something else is a different fact, so it stays.
+  const other = kind && logged.find((a) => a.kind !== kind);
+  if (other) {
+    const draft = `${staff.name} isn't out ${when} after all`;
+    return refuse(
+      `${staff.name} is logged ${ABSENCE_PHRASE[other.kind]} ${span(other.start, other.end)}, not ${ABSENCE_PHRASE[kind]}, so nothing changed. If ${firstName(staff)} isn't out at all, say "${draft}".`,
+      [{ label: `Not out ${when}`, message: draft }],
+    );
+  }
   const kept = logged.flatMap((a) => [
     ...(a.start < start
       ? [{ staffId: a.staffId, start: a.start, end: addDays(start, -1), kind: a.kind }]

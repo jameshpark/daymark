@@ -45,7 +45,9 @@ export function Team({ schedule, onClose }: Props) {
       onClose={onClose}
     >
       <p>
-        One shift a day, at least 10 hours off between shifts, and no more than each person’s weekly hours.
+        One shift a day, at least 10 hours off between shifts, and each person’s weekly hours as their
+        ordinary weekly limit; an agreement can exceed it. A night belongs to the day it starts, for leave and
+        for the week’s hours.
       </p>
       {ROLES.map((role) => (
         <section key={role} className={ROLE_COLOR[role]}>

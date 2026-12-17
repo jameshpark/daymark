@@ -178,6 +178,43 @@ function fromPlan(world: World, plan: Plan): Exclude<Outcome, { kind: 'undo' }> 
 type Write = Extract<Outcome, { kind: 'write' }>;
 
 /**
+ * Leave follows the day a shift starts, so a night that starts the evening
+ * before someone's first day out stays booked though it ends that morning. The
+ * reply says so and asks whether it needs cover too.
+ */
+function withOvernight(
+  world: World,
+  outcome: Write,
+  staff: Staff,
+  start: IsoDate,
+  end: IsoDate,
+  kind: AbsenceKind,
+): Write {
+  const eve = addDays(start, -1);
+  const night = world.assignments.find(
+    (a) => a.staffId === staff.id && a.date === eve && a.shift === 'night',
+  );
+  if (!night) return outcome;
+  const first = firstName(staff);
+  const note = `${first}'s ${formatShift(eve, 'night')} ends at 7am ${formatDay(start)} and stays booked: leave covers shifts that start on its days. Does that overnight need cover too?`;
+  const days = `${formatDay(eve)} through ${formatDay(end)}`;
+  return {
+    ...outcome,
+    text: `${outcome.text} ${note}`,
+    notes: [...outcome.notes, note],
+    details: {
+      ...outcome.details,
+      ...choices([
+        {
+          label: `Out from ${formatDay(eve)} night too`,
+          message: `${staff.name} ${ABSENCE_SENTENCE[kind]} ${days}`,
+        },
+      ]),
+    },
+  };
+}
+
+/**
  * A post this change books that nobody else could take is the next call-out
  * nobody can cover. When one trade elsewhere in the week fixes that, the reply
  * says so with what it costs, and once applied offers to draft it.
@@ -703,10 +740,13 @@ export const OPERATIONS = {
       const cover = input.cover ? person(world, input.cover) : null;
       const staff = person(world, input.staff);
       const end = dates.at(-1) ?? input.start;
-      return fromPlan(
+      const outcome = fromPlan(
         world,
         planCallout(world, staff, input.start, end, input.kind, cover, input.requested ?? false),
       );
+      return outcome.kind === 'write'
+        ? withOvernight(world, outcome, staff, input.start, end, input.kind)
+        : outcome;
     },
   }),
 
@@ -714,12 +754,22 @@ export const OPERATIONS = {
     description:
       'Take back leave logged by mistake ("Maria isn\'t out Saturday after all"). Keeps whoever covered; the person is bookable again.',
     readOnly: false,
-    input: z.strictObject({ staff: name, start: date, end: date.optional() }),
+    input: z.strictObject({
+      staff: name,
+      start: date,
+      end: date.optional(),
+      kind: absenceKindSchema
+        .optional()
+        .describe('Only when the manager names the kind they take back, like "cancel her PTO"'),
+    }),
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end);
       editable(ctx, dates);
       const end = dates.at(-1) ?? input.start;
-      return fromPlan(world, planEndLeave(world, person(world, input.staff), input.start, end));
+      return fromPlan(
+        world,
+        planEndLeave(world, person(world, input.staff), input.start, end, input.kind ?? null),
+      );
     },
   }),
 
