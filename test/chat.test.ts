@@ -192,7 +192,7 @@ test('"have Hannah cover for Jordan" is a request, and "this weekend" is Saturda
   assert.equal(cover.ok, true, cover.reply);
   assert.equal(holder('2026-12-15', 'day', 'CNA').includes('jordan-park'), false);
   const fill = await send('Fill this weekend');
-  assert.match(fill.reply, /^Filled \d+ of \d+ open shifts?, Sat Dec 19 – Sun Dec 20\b/);
+  assert.match(fill.reply, /^Can't fill the 1 open shift, Sat Dec 19 – Sun Dec 20, so nothing changed\./);
 });
 
 test('"can you…" is a request and runs', async () => {
@@ -498,6 +498,13 @@ test('a fill starts today, a day already past is never filled, and a rule says w
     'Mon Dec 14 has passed, so it stays as worked. To record who worked, name them: "Put Ben on Mon Dec 14 day".',
   );
   assert.equal(monday.messages.at(-1)?.change, null);
+  // A fill that finds nobody says so, with the ways to close the gap.
+  const sunday = await send('Fill Sunday');
+  assert.equal(
+    sunday.reply,
+    "Can't fill the 1 open shift, Sun Dec 20, so nothing changed. Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:",
+  );
+  assert.equal(sunday.messages.at(-1)?.change, null);
 });
 
 test('a change waits for Apply: Cancel or "cancel that" sets it aside and nothing moves', async () => {

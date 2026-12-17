@@ -642,9 +642,12 @@ export function planFill(world: World, dates: readonly IsoDate[], only: Only): P
   const when = formatDates(dates);
   if (posts.length === 0) return refuse(`No open ${what}s ${when}.`);
   const { added, gaps } = fill(world, posts);
+  const open = plural(posts.length, `open ${what}`);
   return done(
     { add: added },
-    `Filled ${added.length} of ${plural(posts.length, `open ${what}`)}, ${when}`,
+    added.length
+      ? `Filled ${added.length} of ${open}, ${when}`
+      : `Can't fill ${posts.length === 1 ? 'the' : 'any of the'} ${open}, ${when}, so nothing changed`,
     gaps,
     [],
     `Fills ${plural(added.length, what)}`,
