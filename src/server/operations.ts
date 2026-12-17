@@ -46,7 +46,7 @@ import {
   type Weekday,
   type World,
 } from '../domain/model';
-import type { Choice, Details } from '../domain/api';
+import type { Call, Choice, Details } from '../domain/api';
 import { describePost, listOf, plural } from '../domain/text';
 import { Bookings, describeBlocker, isAskable, stretches } from '../scheduler/constraints';
 import { comparePosts, coverageOn, firstOn, openPosts } from '../scheduler/coverage';
@@ -99,6 +99,8 @@ export interface Context {
   opened: readonly Post[];
   /** The ask the last reply drafted, not yet sent as far as the record goes: what "Nina agreed" answers then. */
   drafted?: { staff: string; post: Post } | null;
+  /** The booking the last reply suggested, and who it books: what "put her on it" means then. */
+  suggested?: { staff: string; call: Call } | null;
 }
 
 /** A reason to change nothing, raised anywhere inside `run` and turned into a reply. */
@@ -788,7 +790,14 @@ function coverFor(
   }
   const command = `Give ${absent.name}'s ${formatDay(q.date)} to ${candidate.name}`;
   return reply(`Yes, ${candidate.name} could take ${firstName(absent)}'s ${describePost(post)}.`, true, {
-    suggestion: { label: 'Draft it', message: command },
+    suggestion: {
+      label: 'Draft it',
+      message: command,
+      call: {
+        operation: 'replace',
+        input: { staff: absent.name, date: q.date, replacement: candidate.name },
+      },
+    },
   });
 }
 
@@ -843,6 +852,10 @@ function coverOpen(
       suggestion: {
         label: left && backfill ? 'Draft the move' : 'Draft it',
         message: `Put ${candidate.name} on ${formatShift(q.date, shift)} as ${ROLE_LABEL[placed.role]}`,
+        call: {
+          operation: 'assign',
+          input: { staff: candidate.name, date: q.date, shift, role: placed.role },
+        },
       },
     });
   }
@@ -876,6 +889,10 @@ function coverOpen(
         suggestion: {
           label: 'Draft it',
           message: `Give ${from?.name ?? ''}'s ${formatDay(q.date)} to ${candidate.name}`,
+          call: {
+            operation: 'replace',
+            input: { staff: from?.name ?? '', date: q.date, replacement: candidate.name },
+          },
         },
       },
     );

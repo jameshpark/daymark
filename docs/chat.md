@@ -37,7 +37,7 @@ The in-app **Examples** and every step of the tour read the same way with or wit
 - **The past.** Days before today, and shifts that already ended, are the record of what was worked. Edits, asks and undo that touch them get one plain refusal ("Mon Dec 14 is past, so it stays as worked").
 - **Leave** is by whole day unless it names a shift, and a shift belongs to the day it starts: leave on Saturday frees Saturday's shifts, while Friday's night stays booked, and the call-out asks whether it needs cover too.
 - **Asks.** "Caleb agreed" books exactly the post he was asked about; with two asks out it asks which, and if that post changed since, it asks again. An ask nobody has answered keeps that person out of auto-fill for that day. A no after the person was booked reads as a call-out and takes them off.
-- **Pronouns.** "Who could I get for her shift", "who can cover it" and "fill it" mean the post the newest change left open, and ask which if it left several. Without a model these are the only pronouns read.
+- **Pronouns.** "Who could I get for her shift", "who can cover it" and "fill it" mean the post the newest change left open, and ask which if it left several. After a reply that suggests booking someone ("Yes, Lily Chen could take the open Thu Dec 17 day CNA"), "put her on it" or "book her" previews that booking. Without a model these are the only pronouns read.
 - **A cover who can't take it.** "Maria called out sick Saturday, Lily covers" changes nothing when Lily can't, and offers to log Maria out on her own or with someone who can.
 
 ## Not supported

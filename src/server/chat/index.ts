@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   MAX_MESSAGE,
   pendingProposal,
@@ -48,10 +49,15 @@ export function createChat(config: ChatConfig): Chat {
   return { mode: { kind: 'model', label: translator.label }, translator };
 }
 
+/** Who a suggested booking puts on: the replacement in a handoff, else the person named. */
+const BOOKS = z.object({ staff: z.string(), replacement: z.string().optional() });
+
 function contextFor(week: string, now: Date, store?: Store): Context {
   const today = localIsoDate(now);
   const last = store && listMessages(store).findLast((m) => m.role === 'assistant');
   const ask = last?.details.outreach;
+  const next = last?.details.suggestion?.call;
+  const booking = BOOKS.safeParse(next?.input);
   return {
     today,
     week: weekStartOf(week),
@@ -60,6 +66,8 @@ function contextFor(week: string, now: Date, store?: Store): Context {
     rate: agencyRate(process.env),
     opened: store ? openedByLast(store) : [],
     drafted: ask ? { staff: ask.to, post: ask.post } : null,
+    suggested:
+      next && booking.success ? { staff: booking.data.replacement ?? booking.data.staff, call: next } : null,
   };
 }
 

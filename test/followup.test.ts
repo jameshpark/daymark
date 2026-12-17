@@ -297,3 +297,23 @@ test('each choice of which post "it" means answers for its own post, certified o
   assert.match(answers[0] ?? '', /^For Thu Dec 17 day CNA · memory care: no direct cover/);
   assert.match(answers[1] ?? '', /^For Thu Dec 17 day CNA \(2 open\): Lily Chen .* could\.$/);
 });
+
+test('"put her on it" after a yes to "can Lily cover" previews the booking that answer suggested', async () => {
+  const added = (reply: {
+    details: { proposal?: { diff: { added: { staffId: string; date: string; shift: string }[] } } };
+  }) => (reply.details.proposal?.diff.added ?? []).map((a) => `${a.staffId} ${a.date} ${a.shift}`);
+  for (const follow of ['Great, put her on it', 'put them on it', 'book her', 'ok, put him on that shift']) {
+    const c = await conversation();
+    assert.equal(
+      (await c.say('Can Lily cover Thursday day?')).text,
+      'Yes, Lily Chen could take the open Thu Dec 17 day CNA.',
+    );
+    const booked = await c.say(follow);
+    assert.deepEqual(added(booked), ['lily-chen 2026-12-17 day'], follow);
+    assert.deepEqual(booked.details.proposal?.diff.removed, [], follow);
+  }
+  // With nothing suggested, a pronoun still asks for the name.
+  const c = await conversation();
+  await c.say('Who is working Friday?');
+  assert.match((await c.say('put her on it')).text, /^Say who you mean by name/);
+});

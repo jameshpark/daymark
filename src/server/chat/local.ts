@@ -26,7 +26,7 @@ import {
   type Weekday,
 } from '../../domain/model';
 import { describePost, listOf, plural } from '../../domain/text';
-import { WEEKDAYS, weekdayName, type Context, type OperationName } from '../operations';
+import { WEEKDAYS, isOperation, weekdayName, type Context, type OperationName } from '../operations';
 import type { Choice } from '../../domain/api';
 import { Ask, datesIn, readScope, termsIn, type Item, type Scope } from './lexer';
 
@@ -234,6 +234,16 @@ function oneDate(w: When, question: string, draft: (day: string) => string): Iso
   }
   return only;
 }
+
+/** "Put her on it" or "book him" right after a reply that suggested booking someone: that booking. */
+command(
+  `^(?:put|book|schedule|assign|add) (?:her|him|them)(?: (?:on|in|for) (?:it|that|this|that shift|the shift|that one))?(?: then)?$`,
+  (p) => {
+    const next = p.ctx.suggested?.call;
+    if (!next || !isOperation(next.operation)) return null;
+    return { kind: 'call', name: next.operation, input: next.input };
+  },
+);
 
 function swap(p: Parts): Interpretation | null {
   const [first, second, w] = [p.name('a'), p.name('b'), when(p, 'when')];
@@ -1313,7 +1323,10 @@ export function read(message: string, ctx: Context, staff: readonly Staff[]): Re
     throw error;
   }
   // "so who could I get…" reads as the question it is.
-  const shape = scope.shape.replace(/^(?:(?:so|well|alright|hmm|and),? )+/, '');
+  const shape = scope.shape.replace(
+    /^(?:(?:so|well|alright|hmm|and|great|ok|okay|perfect|sure|yes|yeah|cool|thanks|nice),? )+/,
+    '',
+  );
   const polite = POLITE.exec(shape)?.[1];
   const looksLikeQuestion =
     /\?\s*$/.test(message) ||
@@ -1367,9 +1380,7 @@ function leftover(scope: Scope, ctx: Context, staff: readonly Staff[]): Interpre
   const words = wordsIn(scope);
   const pronoun = ['her', 'him', 'them', 'she', 'he', 'they'].find((p) => words.has(p));
   if (pronoun) {
-    return answer(
-      `Say who you mean by name. I read each message on its own, so I don't know who "${pronoun}" is.`,
-    );
+    return answer(`Say who you mean by name. Nothing just before this tells me who "${pronoun}" is.`);
   }
   if (/^(@d\d+ ?)+$/.test(scope.shape)) {
     const when = formatDates(scope.dates);
