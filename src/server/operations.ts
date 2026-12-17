@@ -79,6 +79,7 @@ export const WEEKDAYS = [
   'saturday',
   'sunday',
 ] as const;
+const weekdayName = (d: IsoDate) => WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday';
 const name = z.string().min(1).describe("A team member's name as the manager wrote it, e.g. 'Maria'");
 const date = isoDateSchema.describe('YYYY-MM-DD');
 
@@ -397,7 +398,7 @@ export const OPERATIONS = {
     }),
     run: (world, input, ctx) => {
       const dates = datesBetween(input.start, input.end).filter(
-        (d) => !input.weekdays || input.weekdays.includes(WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'),
+        (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
       editable(ctx, dates);
       return fromPlan(
@@ -527,18 +528,21 @@ export const OPERATIONS = {
 
   list_open: operation({
     description:
-      'List open shifts with why each is open. Without dates it covers the week on screen. Optionally only some shifts or roles.',
+      'List open shifts with why each is open. Without dates it covers the week on screen. Optionally only some weekdays, shifts or roles.',
     readOnly: true,
     input: z
       .strictObject({
         start: date.optional(),
         end: date.optional(),
+        weekdays: z.array(z.enum(WEEKDAYS)).min(1).optional(),
         shifts: z.array(shiftSchema).min(1).optional(),
         roles: z.array(roleSchema).min(1).optional(),
       })
       .refine((i) => !i.end || i.start, 'An end date needs a start date'),
     run: (world, input, ctx) => {
-      const dates = input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week);
+      const dates = (input.start ? datesBetween(input.start, input.end) : weekDates(ctx.week)).filter(
+        (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
+      );
       const bookings = new Bookings(world);
       // A closed week shows what was worked, as on the grid: nothing in it is open.
       const { posts, what } = openOnly(

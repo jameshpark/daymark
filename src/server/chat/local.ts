@@ -375,19 +375,44 @@ command(
   },
 );
 
+/**
+ * Dates as an operation takes them: a first and last day, and the weekdays when
+ * not every day between. Only a set that reads back exactly passes; "Dec 21 and
+ * Dec 30" would come back as every Monday and Wednesday between, so it asks which
+ * stretch, one draft per run of days.
+ */
+function exactDates(dates: readonly IsoDate[], draft: (days: string) => string) {
+  const [start = '', end = start] = [dates[0], dates.at(-1)];
+  const weekdays = [...new Set(dates.map((d) => WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'))];
+  const between = Array.from({ length: dayNumber(end) - dayNumber(start) + 1 }, (_, i) => addDays(start, i));
+  const back = between.filter((d) => weekdays.includes(WEEKDAYS[(dayNumber(d) + 3) % 7] ?? 'monday'));
+  if (back.length !== dates.length) {
+    const runs = runsOf(dates).map((run) =>
+      run.length === 1
+        ? formatDay(run[0] ?? '')
+        : `${formatDay(run[0] ?? '')} through ${formatDay(run.at(-1) ?? '')}`,
+    );
+    throw new Ask(
+      `I can only do those one stretch at a time: ${listOf(runs, 'or')}?`,
+      runs.length <= 4 ? runs.map((r) => ({ label: r, message: draft(r) })) : [],
+    );
+  }
+  return {
+    start,
+    ...(end !== start ? { end } : {}),
+    ...(between.length > dates.length ? { weekdays } : {}),
+  };
+}
+
 const FILL_WORD =
   "(?:@d\\d+|@s\\d+|@r\\d+|open|all|any|every|shifts?|posts?|gaps?|holes?|openings?|spots?|slots?|positions?|unfilled|remaining|empty|uncovered|vacancies|vacant|on|for|in|of|at|and|&|with|up|out|schedule|draft|rest|everything|it|them|left|still|that|are|is|only|just|week's|whole|entire|people)";
 command(
   `^(?:(?:auto )?fill|autofill|auto-fill|refill|staff|cover|backfill|schedule)(?<tail>(?: ${FILL_WORD})*)$`,
   (p) => {
     const w = when(p, 'tail');
-    const [start = p.ctx.week, end = start] = [w.dates[0], w.dates.at(-1)];
-    const span = dayNumber(end) - dayNumber(start) + 1;
-    const weekdays = [...new Set(w.dates.map((d) => WEEKDAYS[(dayNumber(d) + 3) % 7]))];
+    const only = `${w.shifts.length ? ` ${listOf(w.shifts)}` : ''}${w.roles.length ? ` ${listOf(w.roles.map((r) => `${ROLE_LABEL[r]}s`))}` : ''}`;
     return call('fill', {
-      start,
-      ...(end !== start ? { end } : {}),
-      ...(w.dates.length < span ? { weekdays } : {}),
+      ...(w.dates.length ? exactDates(w.dates, (days) => `Fill${only} ${days}`) : { start: p.ctx.week }),
       ...(w.shifts.length ? { shifts: w.shifts } : {}),
       ...(w.roles.length ? { roles: w.roles } : {}),
     });
@@ -645,8 +670,7 @@ function listOpen(scope: Scope): Interpretation {
     ...(scope.roles ? { roles: scope.roles } : {}),
   };
   if (!scope.datesNamed) return call('list_open', only);
-  const [start = '', end = start] = [scope.dates[0], scope.dates.at(-1)];
-  return call('list_open', { start, ...(end !== start ? { end } : {}), ...only });
+  return call('list_open', { ...exactDates(scope.dates, (days) => `What is open ${days}?`), ...only });
 }
 
 function attempt(build: () => Interpretation | null): Interpretation | null {

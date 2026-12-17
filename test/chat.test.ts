@@ -356,3 +356,42 @@ test('a day whose shifts need more people than hold the role says so', async () 
     /Saturday's shifts together need 7 RNs, but the roster has 6: at least 1 will stay open every Saturday\./,
   );
 });
+
+test('named dates are exactly the dates filled or listed, or it asks which stretch', async () => {
+  const { send, world } = await demo();
+  const before = world().assignments.length;
+  const split = await send('Fill Dec 21 and Dec 30');
+  assert.equal(world().assignments.length, before);
+  assert.equal(split.reply, 'I can only do those one stretch at a time: Mon Dec 21 or Wed Dec 30?');
+  const drafts = split.messages.at(-1)?.details.choices ?? [];
+  assert.deepEqual(
+    drafts.map((c) => c.message),
+    ['Fill Mon Dec 21', 'Fill Wed Dec 30'],
+  );
+  const filled = await send(drafts[0]?.message ?? '');
+  const dates = new Set(filled.messages.at(-1)?.change?.diff.added.map((a) => a.date));
+  assert.deepEqual([...dates], ['2026-12-21']);
+
+  const across = await send('Fill RNs Dec 21 and Jan 4');
+  assert.deepEqual(
+    across.messages.at(-1)?.details.choices?.map((c) => c.message),
+    ['Fill RNs Mon Dec 21', 'Fill RNs Mon Jan 4'],
+  );
+
+  const runs = await send('Fill Dec 22, Dec 23 and Dec 30');
+  const [run] = runs.messages.at(-1)?.details.choices ?? [];
+  assert.equal(run?.message, 'Fill Tue Dec 22 through Wed Dec 23');
+  const both = await send(run?.message ?? '');
+  assert.deepEqual([...new Set(both.messages.at(-1)?.change?.diff.added.map((a) => a.date))].sort(), [
+    '2026-12-22',
+    '2026-12-23',
+  ]);
+
+  const open = await send('What is open Monday and Friday next week?');
+  const listed = open.reply.split('\n').slice(1);
+  assert.ok(listed.length > 0);
+  assert.ok(
+    listed.every((line) => /^• (Mon Dec 21|Fri Dec 25) /.test(line)),
+    open.reply,
+  );
+});
