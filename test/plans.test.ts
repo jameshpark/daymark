@@ -167,12 +167,15 @@ test('raising a total keeps the skilled subset and fills only when asked', () =>
   ]);
   const plan = planCoverage(base(), targets, { from: MON, fillDates: null });
   assert.ok(plan.ok);
-  assert.equal(plan.summary, 'Day CNA 1 → 2 every Monday and Tuesday, from this week on');
+  assert.equal(plan.summary, 'Day CNA 1 → 2 every Monday and Tuesday, from Mon Dec 14 on');
   assert.deepEqual(
     plan.edit.rules.map((r) => r.after),
     [1, 2].map(() => ({ total: 2, skill: 'memory_care', skilled: 1 })),
   );
-  assert.deepEqual(plan.notes, ['Night RN is already 1 every Monday and Tuesday.']);
+  assert.deepEqual(plan.notes, [
+    'Night RN is already 1 every Monday and Tuesday.',
+    'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
+  ]);
   assert.deepEqual(plan.edit.add, []);
 
   const filled = planCoverage(base(), targets, { from: MON, fillDates: [TUE] });
@@ -192,6 +195,7 @@ test('lowering a total never takes anyone off; it says who is over and how to re
   assert.deepEqual(plan.edit.remove, []);
   assert.deepEqual(plan.notes, [
     'Tue Dec 15 evening: 1 CNA booked, 1 over the rule. Say "take Bo Test off Tue Dec 15" to release them.',
+    'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
   ]);
 
   test('someone over the rule comes off with no backfill, and the note never names the skilled post', () => {
@@ -210,6 +214,7 @@ test('lowering a total never takes anyone off; it says who is over and how to re
     assert.ok(lowered.ok);
     assert.deepEqual(lowered.notes, [
       'Tue Dec 15 day: 2 CNAs booked, 1 over the rule. Say "take Cy Test off Tue Dec 15" to release them.',
+      'It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
     ]);
     const over = afterEdit(start, lowered.edit);
     const overNote = 'Tue Dec 15 day was over its CNA rule, so nobody needs to cover it.';

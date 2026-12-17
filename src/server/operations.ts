@@ -380,7 +380,7 @@ export const OPERATIONS = {
           skilled: r.skilled ?? null,
         })),
       );
-      const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.from) : null;
+      const fillDates = input.fill ? weekDates(ctx.week).filter((d) => d >= ctx.today) : null;
       return fromPlan(world, planCoverage(world, targets, { from: ctx.from, fillDates }));
     },
   }),
@@ -402,10 +402,21 @@ export const OPERATIONS = {
         (d) => !input.weekdays || input.weekdays.includes(weekdayName(d)),
       );
       editable(ctx, dates);
-      return fromPlan(
-        world,
-        planFill(world, dates, { shifts: input.shifts ?? null, roles: input.roles ?? null }),
-      );
+      // Days already past are filled only when every day named is past: a correction, asked for.
+      const ahead = dates.filter((d) => d >= ctx.today);
+      const past = dates.filter((d) => d < ctx.today);
+      const plan = planFill(world, ahead.length ? ahead : dates, {
+        shifts: input.shifts ?? null,
+        roles: input.roles ?? null,
+      });
+      const only = { shifts: input.shifts ?? null, roles: input.roles ?? null };
+      const missed = ahead.length ? openOnly(world, past, only).posts.length : 0;
+      const passed = missed
+        ? [
+            `${formatDates(past)} ${past.length === 1 ? 'has' : 'have'} passed, so ${missed === 1 ? 'its open shift stays' : `${plural(missed, 'open shift')} stay`} as worked; name the day to fill it anyway.`,
+          ]
+        : [];
+      return fromPlan(world, plan.ok ? { ...plan, notes: [...plan.notes, ...passed] } : plan);
     },
   }),
 

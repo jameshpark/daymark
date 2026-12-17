@@ -1,5 +1,13 @@
 import type { Choice } from '../domain/api';
-import { addDays, formatDates, formatDay, formatShift, weekdayOf } from '../domain/dates';
+import {
+  addDays,
+  formatDates,
+  formatDay,
+  formatShift,
+  formatWeek,
+  weekdayOf,
+  weekStartOf,
+} from '../domain/dates';
 import { describePost, listOf, plural } from '../domain/text';
 import {
   ABSENCE_PHRASE,
@@ -661,6 +669,10 @@ export function planCoverage(
   if (over.length > 3)
     notes.push(`${plural(over.length - 3, 'more shift')} over the rule; the grid marks them.`);
   notes.push(...beyondRoster(after, rules));
+  if (rules.length) {
+    const weeks = [...new Set([options.from, addDays(options.from, 7), ...booked.map(weekStartOf)])].sort();
+    notes.push(`It changes the weeks of ${listOf(weeks.map(formatWeek))}, and every week after.`);
+  }
   if (already) notes.unshift(already);
 
   const { added, gaps } = fill(after, openings);
@@ -669,7 +681,7 @@ export function planCoverage(
     ? `${describeByDays(rules, (c) => {
         const [from, to] = describeCounts(c.before, c.after);
         return `${c.shift} ${ROLE_LABEL[c.role]} ${from} → ${to}`;
-      })}, from this week on${openings.length ? `; ${filled}` : ''}`
+      })}, from ${formatDay(options.from)} on${openings.length ? `; ${filled}` : ''}`
     : `${filled.charAt(0).toUpperCase()}${filled.slice(1)}, ${formatDates([...new Set(openings.map((p) => p.date))].sort())}`;
   return done({ rules, add: added }, summary, gaps, notes);
 }

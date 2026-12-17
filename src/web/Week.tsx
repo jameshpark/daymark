@@ -85,6 +85,7 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
   const total = schedule.cells.reduce((n, c) => n + required(c), 0);
   const open = schedule.cells.reduce((n, c) => n + c.openSkilled + c.openGeneral, 0);
   const thin = new Set(schedule.cells.flatMap((c) => c.noBackup));
+  const recorded = schedule.cells.reduce((n, c) => n + c.assigned.length, 0);
   const percent = total ? Math.round((100 * (total - open)) / total) : 100;
   const [range, year] = period(schedule.week);
   const draft = !schedule.closed && total > 0 && open === total;
@@ -144,35 +145,47 @@ export function Week({ schedule, lastChange, onWeek, onInspect, onDraft }: Props
             </button>
           </div>
         </div>
-        <div className={open ? 'coverage' : 'coverage full'}>
-          <div className="ring">
-            <svg viewBox="0 0 44 44" aria-hidden="true">
-              <circle cx="22" cy="22" r="19" />
-              <circle
-                cx="22"
-                cy="22"
-                r="19"
-                pathLength="100"
-                strokeDasharray="100"
-                strokeDashoffset={100 - percent}
-                strokeLinecap={percent ? 'round' : 'butt'}
-              />
-            </svg>
-            <span>{percent}%</span>
+        {schedule.closed ? (
+          // A closed week is a record: it says what was worked, not whether demand was met.
+          <div className="coverage record">
+            <div>
+              <b>{recorded} recorded</b>
+              <span>
+                <Lock size={13} /> As worked
+              </span>
+            </div>
           </div>
-          <div>
-            <b key={open}>
-              {total - open} of {total} filled
-            </b>
-            <span className={open ? 'warning' : ''}>
-              {open ? <CircleAlert size={13} /> : <Check size={13} />}
-              {open ? `${open} open` : 'Fully staffed'}
-              {thin.size > 0 && (
-                <em title="Nobody else could take these without asking">· {thin.size} with no backup</em>
-              )}
-            </span>
+        ) : (
+          <div className={open ? 'coverage' : 'coverage full'}>
+            <div className="ring">
+              <svg viewBox="0 0 44 44" aria-hidden="true">
+                <circle cx="22" cy="22" r="19" />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  pathLength="100"
+                  strokeDasharray="100"
+                  strokeDashoffset={100 - percent}
+                  strokeLinecap={percent ? 'round' : 'butt'}
+                />
+              </svg>
+              <span>{percent}%</span>
+            </div>
+            <div>
+              <b key={open}>
+                {total - open} of {total} filled
+              </b>
+              <span className={open ? 'warning' : ''}>
+                {open ? <CircleAlert size={13} /> : <Check size={13} />}
+                {open ? `${open} open` : 'Fully staffed'}
+                {thin.size > 0 && (
+                  <em title="Nobody else could take these without asking">· {thin.size} with no backup</em>
+                )}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className={draft ? 'sheet draft' : 'sheet'}>

@@ -36,7 +36,7 @@ test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', a
   assert.equal(fill.ok, true);
   assert.equal(
     fill.reply,
-    'Filled 2 of 3 open shifts, Dec 14 – 20. Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
+    'Filled 2 of 3 open shifts, Wed Dec 16 – Sun Dec 20. Nobody can take Sun Dec 20 day RN as things stand. Ways to close it, fewest people first:',
   );
   assert.deepEqual(fill.messages.at(-1)?.details.gaps, [
     {
@@ -104,7 +104,7 @@ test('the tour: fill, ask who agreed, call-out, swap, undo and a rule change', a
   const rule = await send('Weekends need 3 CNAs on day shift and 1 RN on nights');
   assert.equal(
     rule.reply,
-    'Day CNA 2 → 3 every Saturday and Sunday, from this week on. Night RN is already 1 every Saturday and Sunday.',
+    'Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on. Night RN is already 1 every Saturday and Sunday. It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after.',
   );
   assert.equal(openPosts(world(), ['2026-12-19', '2026-12-20']).filter((p) => p.role === 'CNA').length, 2);
 });
@@ -156,7 +156,7 @@ test('"cancel that" undoes the change just made, and otherwise changes nothing',
   await send('Weekends need 3 CNAs on day shift');
   assert.equal(
     (await send('Cancel that')).reply,
-    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from this week on.',
+    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on.',
   );
   assert.deepEqual(world(), before);
 
@@ -165,7 +165,7 @@ test('"cancel that" undoes the change just made, and otherwise changes nothing',
   assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
   assert.equal(
     (await send('undo')).reply,
-    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from this week on.',
+    'Undid: Day CNA 2 → 3 every Saturday and Sunday, from Mon Dec 14 on.',
   );
   assert.equal((await send('cancel that')).reply, "OK, I won't change anything.");
   assert.deepEqual(world(), before);
@@ -440,4 +440,30 @@ test('a refused cover still offers to log the absence, and leave logged by mista
   ]);
   const none = await send("Maria isn't out Dec 24 after all");
   assert.equal(none.reply, "Maria Garcia isn't logged out Thu Dec 24.");
+});
+
+test('a fill that names no past day starts today, and a rule says which weeks it changes', async () => {
+  const { send } = await demo();
+  const rule = await send('Weekdays need 3 CNAs on day shift');
+  assert.match(
+    rule.reply,
+    /from Mon Dec 14 on\. .*It changes the weeks of Dec 14 – 20 and Dec 21 – 27, and every week after\.$/,
+  );
+  const rest = await send('Fill the rest of the week');
+  const dates = rest.messages.at(-1)?.change?.diff.added.map((a) => a.date) ?? [];
+  assert.ok(dates.length > 0);
+  assert.ok(
+    dates.every((d) => d >= '2026-12-16'),
+    dates.join(),
+  );
+  assert.match(
+    rest.reply,
+    /Mon Dec 14 – Tue Dec 15 have passed, so 2 open shifts stay as worked; name the day to fill it anyway\./,
+  );
+  // Naming the past day is a correction, and it is filled.
+  const monday = await send('Fill Monday');
+  assert.deepEqual(
+    [...new Set(monday.messages.at(-1)?.change?.diff.added.map((a) => a.date))],
+    ['2026-12-14'],
+  );
 });
