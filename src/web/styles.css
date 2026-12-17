@@ -118,7 +118,8 @@ svg {
   display: grid;
   justify-items: center;
   gap: 14px;
-  margin: 30vh auto 0;
+  /* Padding, not margin: a margin here collapses into the body and moves it when the app replaces this. */
+  padding-top: 30vh;
   color: var(--soft);
 }
 .loading .logo {
